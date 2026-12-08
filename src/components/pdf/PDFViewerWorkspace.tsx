@@ -209,6 +209,7 @@ const MemoizedPdfPage = React.memo(function MemoizedPdfPage({
   return (
     <Document
       file={fileUrl}
+      suspense={false}
       onLoadSuccess={({ numPages }) => onDocumentLoadSuccess(numPages)}
       onLoadError={onDocumentLoadError}
       loading={
@@ -221,8 +222,15 @@ const MemoizedPdfPage = React.memo(function MemoizedPdfPage({
       <Page
         pageNumber={pageNumber}
         width={renderedWidth}
+        suspense={false}
         renderTextLayer
         renderAnnotationLayer
+        loading={
+          <div className="flex min-h-[420px] w-[320px] items-center justify-center text-sm text-muted-foreground">
+            <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+            Đang tải trang {pageNumber}...
+          </div>
+        }
       />
     </Document>
   );

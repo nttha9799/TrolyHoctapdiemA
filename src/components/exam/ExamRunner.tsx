@@ -39,6 +39,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { resolveClientRepository } from "@/lib/data/repository";
 import { isAnswerCorrect } from "@/lib/exam-engine";
+import { playSfx } from "@/lib/sfx";
 import { cn, getCourseColorToken } from "@/lib/utils";
 import type {
   Chapter,
@@ -342,6 +343,7 @@ export function ExamRunner({ sessionId }: ExamRunnerProps) {
         setPausedExam((prev) =>
           prev?.sessionId === sessionData.session.id ? null : prev
         );
+        playSfx(isAutoTimeout ? "timeup" : "submit");
         toast.success(
           isAutoTimeout
             ? "Đã hết giờ! Hệ thống đã tự động nộp bài của bạn."
@@ -581,6 +583,8 @@ export function ExamRunner({ sessionId }: ExamRunnerProps) {
       toast.info("Hãy chọn ít nhất 1 đáp án trước khi kiểm tra.");
       return;
     }
+    const correct = isAnswerCorrect(currentQuestion, selected, currentAnswer?.self_grade);
+    playSfx(correct ? "correct" : "wrong");
     setCheckedMap((prev) => ({ ...prev, [currentQuestion.id]: true }));
     const nextAnswers = answersRef.current.map((ans) =>
       ans.question_id === currentQuestion.id ? { ...ans, checked: true } : ans

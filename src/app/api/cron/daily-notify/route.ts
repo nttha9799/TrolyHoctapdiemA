@@ -92,27 +92,27 @@ function buildDailyNotificationMessage(params: {
 
   if (tomorrowClassCount > 0 && dueReviewCount > 0) {
     return {
-      title: "H-Study — Nhắc học & Chuẩn bị ngày mai",
+      title: "THA — Nhắc học & Chuẩn bị ngày mai",
       body: `Ngày mai (${tomorrowVn}) có ${tomorrowClassCount} buổi học (${tomorrowCourseCount} môn) và hôm nay có ${dueReviewCount} chương đến hạn ôn tập Ebbinghaus.${milestoneSuffix}`,
     };
   }
 
   if (tomorrowClassCount > 0) {
     return {
-      title: "H-Study — Chuẩn bị bài ngày mai",
+      title: "THA — Chuẩn bị bài ngày mai",
       body: `Ngày mai (${tomorrowVn}) có ${tomorrowClassCount} buổi học (${tomorrowCourseCount} môn). Checklist chuẩn bị bài đã sẵn sàng!${milestoneSuffix}`,
     };
   }
 
   if (dueReviewCount > 0) {
     return {
-      title: "H-Study — Nhắc ôn tập Ebbinghaus",
+      title: "THA — Nhắc ôn tập Ebbinghaus",
       body: `Hôm nay có ${dueReviewCount} chương đến hạn ôn tập Ebbinghaus. Hãy dành vài phút ôn lại nhé!${milestoneSuffix}`,
     };
   }
 
   return {
-    title: "H-Study — Cột mốc học tập sắp tới",
+    title: "THA — Cột mốc học tập sắp tới",
     body: nextMilestoneTitle
       ? `Nhắc lịch Điều dưỡng: "${nextMilestoneTitle}" sẽ diễn ra trong vòng 3 ngày tới.`
       : `Bạn có ${upcomingMilestoneCount} cột mốc thi / đi lâm sàng trong vòng 3 ngày tới.`,

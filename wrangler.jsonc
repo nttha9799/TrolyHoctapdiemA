@@ -7,8 +7,9 @@
     "nodejs_compat",
     "global_fetch_strictly_public"
   ],
+  "keep_vars": true,
   "vars": {
-    "NEXT_PUBLIC_DEMO_MODE": "true"
+    "NEXT_PUBLIC_DEMO_MODE": "false"
   },
   "assets": {
     "directory": ".open-next/assets",

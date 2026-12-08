@@ -298,6 +298,27 @@ export function ExcalidrawWrapper({
     onSnapshotInserted?.();
   }, [pendingSnapshot, excalidrawAPI, onSnapshotInserted]);
 
+  // Keep Excalidraw canvas dimensions synced when container expands/resizes (e.g., Full-Width toggle)
+  useEffect(() => {
+    const container = stageRef.current;
+    if (!container || !excalidrawAPI || typeof ResizeObserver === "undefined") return;
+
+    let rafId = 0;
+    const observer = new ResizeObserver(() => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        excalidrawAPI.refresh();
+      });
+    });
+
+    observer.observe(container);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
+  }, [excalidrawAPI]);
+
   // Cleanup save timer on unmount
   useEffect(() => {
     return () => {

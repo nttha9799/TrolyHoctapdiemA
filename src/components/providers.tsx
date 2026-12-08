@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MotionConfig } from "framer-motion";
 import { AlertTriangle, BookmarkCheck, Loader2, Play, Send } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +17,16 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { suppressNextOverlayHistoryBack } from "@/hooks/useMobileBackDismiss";
+import {
+  playSfx,
+  readMotionPreference,
+  readSoundEnabled,
+  resolveReduceMotion,
+  setSoundEnabledRuntime,
+  writeMotionPreference,
+  writeSoundEnabled,
+  type MotionPreference,
+} from "@/lib/sfx";
 
 export type ThemeMode = "light" | "dark" | "system";
 export type ResolvedTheme = "light" | "dark";
@@ -30,6 +41,16 @@ interface ThemeContextValue {
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
+
+interface PreferencesContextValue {
+  soundEnabled: boolean;
+  setSoundEnabled: (enabled: boolean) => void;
+  motionPreference: MotionPreference;
+  setMotionPreference: (pref: MotionPreference) => void;
+  reduceMotion: boolean;
+}
+
+const PreferencesContext = createContext<PreferencesContextValue | null>(null);
 
 export interface ActiveExamState {
   sessionId: string;
@@ -285,6 +306,121 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   const [theme, setThemeState] = useState<ThemeMode>("system");
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>("light");
+  const [soundEnabled, setSoundEnabledState] = useState<boolean>(true);
+  const [motionPreference, setMotionPreferenceState] = useState<MotionPreference>("auto");
+  const [systemPrefersReducedMotion, setSystemPrefersReducedMotion] = useState<boolean>(false);
+
+  const reduceMotion = useMemo(
+    () => resolveReduceMotion(motionPreference, systemPrefersReducedMotion),
+    [motionPreference, systemPrefersReducedMotion]
+  );
+
+  // Hydrate sound & reduced-motion preferences on mount and listen to OS reduced-motion setting
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const initialSound = readSoundEnabled();
+    const initialMotion = readMotionPreference();
+    setSoundEnabledState(initialSound);
+    setSoundEnabledRuntime(initialSound);
+    setMotionPreferenceState(initialMotion);
+
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setSystemPrefersReducedMotion(media.matches);
+
+    const onMediaChange = () => {
+      setSystemPrefersReducedMotion(media.matches);
+    };
+    media.addEventListener("change", onMediaChange);
+    return () => media.removeEventListener("change", onMediaChange);
+  }, []);
+
+  // Keep <html data-reduce-motion> synchronized
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.documentElement.dataset.reduceMotion = reduceMotion ? "true" : "false";
+  }, [reduceMotion]);
+
+  // Delegated light tap sound on interactive controls (ignoring canvases, inputs, and disabled controls)
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+
+    const INTERACTIVE_SELECTOR =
+      'button, a[href], [role="tab"], [role="switch"], [role="radio"], [role="menuitem"]';
+
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.button !== 0 && event.pointerType === "mouse") return;
+      const target = event.target as HTMLElement | null;
+      if (!target || typeof target.closest !== "function") return;
+      if (
+        target.closest(".excalidraw") ||
+        target.closest('[data-no-sfx="true"]') ||
+        target.tagName === "CANVAS"
+      ) {
+        return;
+      }
+
+      const interactive = target.closest(INTERACTIVE_SELECTOR) as HTMLElement | null;
+      if (!interactive) return;
+      if (
+        (interactive as HTMLButtonElement).disabled ||
+        interactive.getAttribute("aria-disabled") === "true"
+      ) {
+        return;
+      }
+      if (interactive.matches("input, textarea, select")) return;
+
+      playSfx("tap");
+    };
+
+    document.addEventListener("pointerdown", onPointerDown, { capture: true, passive: true });
+    return () => document.removeEventListener("pointerdown", onPointerDown, { capture: true });
+  }, []);
+
+  const setSoundEnabled = useCallback((enabled: boolean) => {
+    setSoundEnabledState(enabled);
+    writeSoundEnabled(enabled);
+  }, []);
+
+  const setMotionPreference = useCallback((pref: MotionPreference) => {
+    setMotionPreferenceState(pref);
+    writeMotionPreference(pref);
+  }, []);
+
+  const preferencesValue = useMemo<PreferencesContextValue>(
+    () => ({
+      soundEnabled,
+      setSoundEnabled,
+      motionPreference,
+      setMotionPreference,
+      reduceMotion,
+    }),
+    [soundEnabled, setSoundEnabled, motionPreference, setMotionPreference, reduceMotion]
+  );
+
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "development" || typeof window === "undefined") {
+      return;
+    }
+    if (!("serviceWorker" in navigator)) return;
+
+    const hadController = Boolean(navigator.serviceWorker.controller);
+
+    void navigator.serviceWorker
+      .getRegistrations()
+      .then(async (registrations) => {
+        if (registrations.length === 0) return;
+        await Promise.all(registrations.map((reg) => reg.unregister()));
+        if ("caches" in window) {
+          const keys = await window.caches.keys();
+          await Promise.all(keys.map((key) => window.caches.delete(key)));
+        }
+        if (hadController && !window.sessionStorage.getItem("hstudy_dev_sw_cleared")) {
+          window.sessionStorage.setItem("hstudy_dev_sw_cleared", "1");
+          window.location.reload();
+        }
+      })
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     let initial: ThemeMode = "system";
@@ -348,14 +484,29 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <ThemeContext.Provider value={value}>
-        <ExamGuardProvider>
-          {children}
-          <Toaster richColors position="top-right" theme={resolvedTheme} />
-        </ExamGuardProvider>
-      </ThemeContext.Provider>
+      <PreferencesContext.Provider value={preferencesValue}>
+        <MotionConfig reducedMotion={reduceMotion ? "always" : "never"}>
+          <ThemeContext.Provider value={value}>
+            <ExamGuardProvider>
+              {children}
+              <Toaster richColors position="top-right" theme={resolvedTheme} />
+            </ExamGuardProvider>
+          </ThemeContext.Provider>
+        </MotionConfig>
+      </PreferencesContext.Provider>
     </QueryClientProvider>
   );
+}
+
+/**
+ * Access current THA sound & animation preferences.
+ */
+export function usePreferences(): PreferencesContextValue {
+  const ctx = useContext(PreferencesContext);
+  if (!ctx) {
+    throw new Error("usePreferences must be used within Providers");
+  }
+  return ctx;
 }
 
 /**

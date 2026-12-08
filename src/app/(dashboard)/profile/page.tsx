@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   CheckCircle2,
+  KeyRound,
   Loader2,
   Save,
   Sparkles,
@@ -26,6 +27,11 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { resolveClientRepository } from "@/lib/data/repository";
+import { playSfx } from "@/lib/sfx";
+import {
+  createSupabaseBrowserClient,
+  isSupabaseConfigured,
+} from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 
 const AVATAR_EMOJI_PRESETS = [
@@ -62,6 +68,12 @@ function ProfilePageInner() {
   const [nameError, setNameError] = useState<string | null>(null);
   const [nameTouched, setNameTouched] = useState(false);
 
+  // App password state (linked to Google / Supabase user)
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [savingPassword, setSavingPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+
   const { data: profileData, isLoading } = useQuery({
     queryKey: ["user-profile-data"],
     queryFn: async () => {
@@ -70,7 +82,7 @@ function ProfilePageInner() {
         repo.getUserSettings(),
         repo.getCurrentSessionUser(),
       ]);
-      return { settings, sessionUser };
+      return { settings, sessionUser, repoMode: repo.mode };
     },
   });
 
@@ -122,10 +134,12 @@ function ProfilePageInner() {
       queryClient.invalidateQueries({ queryKey: ["session-user"] });
 
       if (isSetup) {
-        toast.success("Đã hoàn tất hồ sơ! Chào mừng bạn đến với H-Study.");
+        playSfx("success");
+        toast.success("Đã hoàn tất hồ sơ! Chào mừng bạn đến với THA.");
         router.push("/");
         router.refresh();
       } else {
+        playSfx("success");
         toast.success("Đã lưu hồ sơ cá nhân.");
       }
     } catch (submitErr) {
@@ -140,6 +154,51 @@ function ProfilePageInner() {
   };
 
   const email = profileData?.sessionUser?.email ?? null;
+  const isCloudAccountReady =
+    isSupabaseConfigured() && profileData?.repoMode !== "demo";
+
+  const handleSavePassword = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setPasswordError(null);
+
+    if (!isCloudAccountReady) {
+      setPasswordError("Cần kết nối Supabase để đặt mật khẩu tài khoản thật.");
+      return;
+    }
+
+    if (newPassword.length < 6) {
+      setPasswordError("Mật khẩu mới cần tối thiểu 6 ký tự.");
+      return;
+    }
+
+    if (newPassword !== confirmPassword) {
+      setPasswordError("Hai lần nhập mật khẩu chưa khớp.");
+      return;
+    }
+
+    setSavingPassword(true);
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const { error } = await supabase.auth.updateUser({
+        password: newPassword,
+      });
+      if (error) {
+        setPasswordError(error.message || "Không thể lưu mật khẩu lúc này.");
+        return;
+      }
+
+      setNewPassword("");
+      setConfirmPassword("");
+      playSfx("success");
+      toast.success(
+        "Đã lưu mật khẩu. Lần sau bạn có thể đăng nhập bằng email Google + mật khẩu này."
+      );
+    } catch {
+      setPasswordError("Có lỗi kết nối máy chủ xác thực. Vui lòng thử lại.");
+    } finally {
+      setSavingPassword(false);
+    }
+  };
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -175,7 +234,7 @@ function ProfilePageInner() {
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="font-heading text-base font-bold text-foreground sm:text-lg">
-                  Chào mừng bạn! Hãy hoàn tất thông tin cá nhân để bắt đầu với H-Study
+                  Chào mừng bạn! Hãy hoàn tất thông tin cá nhân để bắt đầu với THA
                 </h2>
                 {fromGoogle && (
                   <Badge variant="success" className="gap-1">
@@ -230,7 +289,7 @@ function ProfilePageInner() {
                       school.trim() || null,
                     ]
                       .filter(Boolean)
-                      .join(" · ") || "Sinh viên H-Study"}
+                      .join(" · ") || "Sinh viên THA"}
                   </p>
                 </div>
               </div>
@@ -441,6 +500,113 @@ function ProfilePageInner() {
               </div>
             </form>
           )}
+        </CardContent>
+      </Card>
+
+      {/* App Login Password Card (Google account + password fallback, no OTP) */}
+      <Card>
+        <CardHeader>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-lg sm:text-xl">
+                <KeyRound className="h-5 w-5 text-primary" />
+                Mật khẩu đăng nhập
+              </CardTitle>
+              <CardDescription>
+                {isSetup
+                  ? "Tuỳ chọn (có thể bỏ qua): đặt thêm mật khẩu để lần sau đăng nhập nhanh bằng email Google + mật khẩu này."
+                  : "Đặt hoặc đổi mật khẩu app cho tài khoản Google của bạn. Nếu quên mật khẩu, chỉ cần đăng nhập lại bằng Google rồi đặt mật khẩu mới (không cần OTP)."}
+              </CardDescription>
+            </div>
+            {email && (
+              <Badge variant="outline" className="font-mono text-xs">
+                {email}
+              </Badge>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent>
+          {!isCloudAccountReady && (
+            <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-200">
+              Cần kết nối Supabase (đăng nhập tài khoản thật) để đặt mật khẩu. Hiện tại đang ở chế độ dùng thử trên máy.
+            </p>
+          )}
+
+          {passwordError && (
+            <p
+              role="alert"
+              className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 dark:border-red-900/70 dark:bg-red-950/50 dark:text-red-300"
+            >
+              {passwordError}
+            </p>
+          )}
+
+          <form onSubmit={handleSavePassword} className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor={`${formId}-new-password`}
+                  className="block text-sm font-medium text-foreground"
+                >
+                  Mật khẩu mới (tối thiểu 6 ký tự)
+                </label>
+                <Input
+                  id={`${formId}-new-password`}
+                  type="password"
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => {
+                    setNewPassword(e.target.value);
+                    if (passwordError) setPasswordError(null);
+                  }}
+                  placeholder="••••••••"
+                  disabled={!isCloudAccountReady || savingPassword}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor={`${formId}-confirm-password`}
+                  className="block text-sm font-medium text-foreground"
+                >
+                  Nhập lại mật khẩu
+                </label>
+                <Input
+                  id={`${formId}-confirm-password`}
+                  type="password"
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => {
+                    setConfirmPassword(e.target.value);
+                    if (passwordError) setPasswordError(null);
+                  }}
+                  placeholder="••••••••"
+                  disabled={!isCloudAccountReady || savingPassword}
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end">
+              <Button
+                type="submit"
+                variant="secondary"
+                disabled={!isCloudAccountReady || savingPassword}
+                className="min-h-[44px]"
+              >
+                {savingPassword ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Đang lưu mật khẩu...
+                  </>
+                ) : (
+                  <>
+                    <KeyRound className="h-4 w-4" />
+                    Lưu mật khẩu đăng nhập
+                  </>
+                )}
+              </Button>
+            </div>
+          </form>
         </CardContent>
       </Card>
     </div>

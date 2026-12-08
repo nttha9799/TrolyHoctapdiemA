@@ -93,7 +93,7 @@ self.addEventListener("push", (event) => {
     payload = { body: event.data.text() };
   }
 
-  const title = payload.title || "H-Study — Nhắc lịch học";
+  const title = payload.title || "THA — Nhắc lịch học";
   const body =
     payload.body || "Bạn có bài cần chuẩn bị hoặc ôn tập Ebbinghaus hôm nay.";
   const url = payload.url || "/";

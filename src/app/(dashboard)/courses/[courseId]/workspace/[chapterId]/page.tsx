@@ -7,10 +7,12 @@ import { useParams, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   BookOpen,
+  Columns2,
   FilePlus2,
   FileText,
   FolderOpen,
   Loader2,
+  Maximize2,
   PenTool,
   Plus,
   StickyNote,
@@ -142,7 +144,11 @@ function ChapterWorkspaceInner() {
   const [activeCanvasId, setActiveCanvasId] = useState<string>("");
 
   const [rightTab, setRightTab] = useState<RightTab>("note");
+  const [rightPaneExpanded, setRightPaneExpanded] = useState<boolean>(false);
   const [mobileView, setMobileView] = useState<MobileFocusView>("pdf");
+  const [isDesktopViewport, setIsDesktopViewport] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 1024 : true
+  );
 
   // Resizable desktop split pane (default 55% PDF left)
   const [splitPct, setSplitPct] = useState<number>(55);
@@ -255,15 +261,46 @@ function ChapterWorkspaceInner() {
     };
   }, []);
 
-  // Trigger resize when switching to Canvas so Excalidraw fits container cleanly
+  // Track responsive Desktop vs Tablet/Mobile breakpoint so only 1 PDF/Editor/Canvas mounts
   useEffect(() => {
-    if (rightTab === "canvas" || mobileView === "canvas") {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const syncViewport = () => setIsDesktopViewport(mq.matches);
+    syncViewport();
+    mq.addEventListener("change", syncViewport);
+    return () => mq.removeEventListener("change", syncViewport);
+  }, []);
+
+  // Trigger resize when switching to Canvas or toggling full width so Excalidraw fits container cleanly
+  useEffect(() => {
+    if (rightTab === "canvas" || mobileView === "canvas" || rightPaneExpanded) {
       const raf = requestAnimationFrame(() => {
         window.dispatchEvent(new Event("resize"));
       });
       return () => cancelAnimationFrame(raf);
     }
-  }, [rightTab, mobileView]);
+  }, [rightTab, mobileView, rightPaneExpanded]);
+
+  // Sync Desktop Full-Width mode with AppShell main container
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.dispatchEvent(
+      new CustomEvent("hstudy:workspace-fullwidth", {
+        detail: { fullWidth: isDesktopViewport && rightPaneExpanded },
+      })
+    );
+  }, [isDesktopViewport, rightPaneExpanded]);
+
+  useEffect(() => {
+    return () => {
+      if (typeof window === "undefined") return;
+      window.dispatchEvent(
+        new CustomEvent("hstudy:workspace-fullwidth", {
+          detail: { fullWidth: false },
+        })
+      );
+    };
+  }, []);
 
   const activeDocument: StudyDocument | null = useMemo(() => {
     if (!workspace) return null;
@@ -765,81 +802,187 @@ function ChapterWorkspaceInner() {
         </div>
       )}
 
-      {/* Desktop (>= 1024px): Resizable Horizontal Split-Pane (55% PDF Left | 45% Tabbed Right) */}
-      <div
-        ref={splitContainerRef}
-        className="hidden min-h-0 flex-1 items-stretch lg:flex"
-      >
-        {/* Left Pane: PDF Viewer */}
+      {isDesktopViewport ? (
+        /* Desktop (>= 1024px): Resizable Horizontal Split-Pane (55% PDF Left | 45% Tabbed Right) or Full-Width Right Pane */
         <div
-          style={{ width: `${splitPct}%` }}
-          className="flex min-h-0 flex-col pr-1.5"
+          ref={splitContainerRef}
+          className="flex min-h-0 flex-1 items-stretch"
         >
-          {renderPdfPane()}
-        </div>
+          {/* Left Pane: PDF Viewer (kept mounted via CSS hidden when right pane expands) */}
+          <div
+            style={rightPaneExpanded ? undefined : { width: `${splitPct}%` }}
+            className={cn(
+              "min-h-0 flex-col pr-1.5",
+              rightPaneExpanded ? "hidden" : "flex"
+            )}
+          >
+            {renderPdfPane()}
+          </div>
 
-        {/* Resizable Vertical Divider */}
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Kéo để điều chỉnh tỷ lệ PDF và Ghi chú"
-          aria-valuemin={30}
-          aria-valuemax={75}
-          aria-valuenow={splitPct}
-          tabIndex={0}
-          onPointerDown={(e) => {
-            e.preventDefault();
-            draggingSplitRef.current = true;
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowLeft") {
-              e.preventDefault();
-              setSplitPct((p) => Math.max(30, p - 3));
-            } else if (e.key === "ArrowRight") {
-              e.preventDefault();
-              setSplitPct((p) => Math.min(75, p + 3));
+          {/* Resizable Vertical Divider */}
+          {!rightPaneExpanded && (
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Kéo để điều chỉnh tỷ lệ PDF và Ghi chú"
+              aria-valuemin={30}
+              aria-valuemax={75}
+              aria-valuenow={splitPct}
+              tabIndex={0}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                draggingSplitRef.current = true;
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowLeft") {
+                  e.preventDefault();
+                  setSplitPct((p) => Math.max(30, p - 3));
+                } else if (e.key === "ArrowRight") {
+                  e.preventDefault();
+                  setSplitPct((p) => Math.min(75, p + 3));
+                }
+              }}
+              className="group flex w-3 shrink-0 cursor-col-resize items-center justify-center rounded-full transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span className="h-12 w-1 rounded-full bg-border transition-colors group-hover:bg-primary" />
+            </div>
+          )}
+
+          {/* Right Pane: Tabbed Note / Canvas */}
+          <div
+            style={
+              rightPaneExpanded
+                ? { width: "100%" }
+                : { width: `calc(${100 - splitPct}% - 0.75rem)` }
             }
-          }}
-          className="group flex w-3 shrink-0 cursor-col-resize items-center justify-center rounded-full transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <span className="h-12 w-1 rounded-full bg-border transition-colors group-hover:bg-primary" />
-        </div>
+            className={cn(
+              "flex min-h-0 flex-col",
+              rightPaneExpanded ? "pl-0" : "pl-1.5"
+            )}
+          >
+            {/* Tab Header + Full-Width Toggle */}
+            <div className="mb-2 flex items-center gap-2">
+              <div
+                role="tablist"
+                aria-label="Không gian ghi chú song song"
+                className="grid flex-1 grid-cols-2 gap-1 rounded-xl border border-border bg-muted/70 p-1"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={rightTab === "note"}
+                  onClick={() => setRightTab("note")}
+                  className={cn(
+                    "inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    rightTab === "note"
+                      ? "bg-card text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <StickyNote className="h-4 w-4" />
+                  Ghi chú Rich-Text
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={rightTab === "canvas"}
+                  onClick={() => setRightTab("canvas")}
+                  className={cn(
+                    "inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    rightTab === "canvas"
+                      ? "bg-card text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <PenTool className="h-4 w-4" />
+                  Bảng vẽ Pencil
+                </button>
+              </div>
 
-        {/* Right Pane: Tabbed Note / Canvas */}
-        <div
-          style={{ width: `calc(${100 - splitPct}% - 0.75rem)` }}
-          className="flex min-h-0 flex-col pl-1.5"
-        >
-          {/* Tab Header */}
+              <Button
+                type="button"
+                size="sm"
+                variant={rightPaneExpanded ? "default" : "outline"}
+                aria-pressed={rightPaneExpanded}
+                title={
+                  rightPaneExpanded
+                    ? "Thu gọn về chế độ chia đôi với PDF"
+                    : "Ẩn tạm cột PDF và mở rộng hết chiều ngang"
+                }
+                onClick={() => setRightPaneExpanded((prev) => !prev)}
+                className="min-h-[46px] shrink-0 gap-1.5 px-3 text-xs font-semibold"
+              >
+                {rightPaneExpanded ? (
+                  <>
+                    <Columns2 className="h-4 w-4" />
+                    Chia đôi PDF
+                  </>
+                ) : (
+                  <>
+                    <Maximize2 className="h-4 w-4" />
+                    Mở rộng ngang
+                  </>
+                )}
+              </Button>
+            </div>
+
+            {/* Keep both mounted via CSS hidden so state/scroll never resets */}
+            <div className={cn("min-h-0 flex-1 flex-col", rightTab === "note" ? "flex" : "hidden")}>
+              {renderNoteToolbarAndEditor()}
+            </div>
+            <div className={cn("min-h-0 flex-1 flex-col", rightTab === "canvas" ? "flex" : "hidden")}>
+              {renderCanvasToolbarAndBoard()}
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* iPad Mini 7 & Mobile (< 1024px): Fullscreen Focus Mode + Floating 1-Tap Switcher */
+        <div className="flex min-h-[520px] flex-1 flex-col gap-2">
+          {/* Floating 1-Tap Switcher */}
           <div
             role="tablist"
-            aria-label="Không gian ghi chú song song"
-            className="mb-2 grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted/70 p-1"
+            aria-label="Chế độ Focus toàn màn hình"
+            className="sticky top-14 z-20 grid grid-cols-3 gap-1 rounded-2xl border border-border bg-card/95 p-1 shadow-md backdrop-blur-md"
           >
             <button
               type="button"
               role="tab"
-              aria-selected={rightTab === "note"}
-              onClick={() => setRightTab("note")}
+              aria-selected={mobileView === "pdf"}
+              onClick={() => setMobileView("pdf")}
               className={cn(
-                "inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                rightTab === "note"
-                  ? "bg-card text-foreground shadow-sm"
+                "inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition-all",
+                mobileView === "pdf"
+                  ? "bg-primary text-primary-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
               )}
             >
-              <StickyNote className="h-4 w-4" />
-              Ghi chú Rich-Text
+              <FileText className="h-4 w-4" />
+              PDF
             </button>
             <button
               type="button"
               role="tab"
-              aria-selected={rightTab === "canvas"}
-              onClick={() => setRightTab("canvas")}
+              aria-selected={mobileView === "note"}
+              onClick={() => setMobileView("note")}
               className={cn(
-                "inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                rightTab === "canvas"
-                  ? "bg-card text-foreground shadow-sm"
+                "inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition-all",
+                mobileView === "note"
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <StickyNote className="h-4 w-4" />
+              Ghi chú
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobileView === "canvas"}
+              onClick={() => setMobileView("canvas")}
+              className={cn(
+                "inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition-all",
+                mobileView === "canvas"
+                  ? "bg-primary text-primary-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
               )}
             >
@@ -848,82 +991,18 @@ function ChapterWorkspaceInner() {
             </button>
           </div>
 
-          {/* Keep both mounted via CSS hidden so state/scroll never resets */}
-          <div className={cn("min-h-0 flex-1 flex-col", rightTab === "note" ? "flex" : "hidden")}>
+          {/* Focus Views: kept mounted with CSS hidden so PDF scroll/page never resets */}
+          <div className={cn("min-h-[480px] flex-1 flex-col", mobileView === "pdf" ? "flex" : "hidden")}>
+            {renderPdfPane()}
+          </div>
+          <div className={cn("min-h-[480px] flex-1 flex-col", mobileView === "note" ? "flex" : "hidden")}>
             {renderNoteToolbarAndEditor()}
           </div>
-          <div className={cn("min-h-0 flex-1 flex-col", rightTab === "canvas" ? "flex" : "hidden")}>
+          <div className={cn("min-h-[480px] flex-1 flex-col", mobileView === "canvas" ? "flex" : "hidden")}>
             {renderCanvasToolbarAndBoard()}
           </div>
         </div>
-      </div>
-
-      {/* iPad Mini 7 & Mobile (< 1024px): Fullscreen Focus Mode + Floating 1-Tap Switcher */}
-      <div className="flex min-h-[520px] flex-1 flex-col gap-2 lg:hidden">
-        {/* Floating 1-Tap Switcher */}
-        <div
-          role="tablist"
-          aria-label="Chế độ Focus toàn màn hình"
-          className="sticky top-14 z-20 grid grid-cols-3 gap-1 rounded-2xl border border-border bg-card/95 p-1 shadow-md backdrop-blur-md"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mobileView === "pdf"}
-            onClick={() => setMobileView("pdf")}
-            className={cn(
-              "inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition-all",
-              mobileView === "pdf"
-                ? "bg-primary text-primary-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <FileText className="h-4 w-4" />
-            PDF
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mobileView === "note"}
-            onClick={() => setMobileView("note")}
-            className={cn(
-              "inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition-all",
-              mobileView === "note"
-                ? "bg-primary text-primary-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <StickyNote className="h-4 w-4" />
-            Ghi chú
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mobileView === "canvas"}
-            onClick={() => setMobileView("canvas")}
-            className={cn(
-              "inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition-all",
-              mobileView === "canvas"
-                ? "bg-primary text-primary-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <PenTool className="h-4 w-4" />
-            Bảng vẽ Pencil
-          </button>
-        </div>
-
-        {/* Focus Views: kept mounted with CSS hidden so PDF scroll/page never resets */}
-        <div className={cn("min-h-[480px] flex-1 flex-col", mobileView === "pdf" ? "flex" : "hidden")}>
-          {renderPdfPane()}
-        </div>
-        <div className={cn("min-h-[480px] flex-1 flex-col", mobileView === "note" ? "flex" : "hidden")}>
-          {renderNoteToolbarAndEditor()}
-        </div>
-        <div className={cn("min-h-[480px] flex-1 flex-col", mobileView === "canvas" ? "flex" : "hidden")}>
-          {renderCanvasToolbarAndBoard()}
-        </div>
-      </div>
+      )}
     </div>
   );
 }

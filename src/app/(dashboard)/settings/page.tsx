@@ -32,9 +32,12 @@ import {
   Unlink,
   UserCheck,
   UserPen,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { toast } from "sonner";
-import { useTheme, type ThemeMode } from "@/components/providers";
+import { usePreferences, useTheme, type ThemeMode } from "@/components/providers";
+import { playSfx, type MotionPreference } from "@/lib/sfx";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -77,7 +80,7 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
 }
 
 function detectPushDeviceLabel(): string {
-  if (typeof navigator === "undefined") return "Thiết bị H-Study";
+  if (typeof navigator === "undefined") return "Thiết bị THA";
   const ua = navigator.userAgent;
   if (/iPad/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) {
     return "iPadOS Safari";
@@ -136,6 +139,13 @@ function SettingsPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { theme, resolvedTheme, setTheme } = useTheme();
+  const {
+    soundEnabled,
+    setSoundEnabled,
+    motionPreference,
+    setMotionPreference,
+    reduceMotion,
+  } = usePreferences();
 
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [userEmail, setUserEmail] = useState<string | null>(null);
@@ -722,7 +732,7 @@ function SettingsPageInner() {
                 </span>
                 <div className="min-w-0">
                   <p className="truncate font-heading text-[15px] font-bold text-foreground">
-                    {profilePreview.displayName || "Sinh viên H-Study"}
+                    {profilePreview.displayName || "Sinh viên THA"}
                   </p>
                   <p className="truncate text-xs text-muted-foreground">
                     {[
@@ -1065,6 +1075,114 @@ function SettingsPageInner() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Sound Effects & Smooth Animations Settings Card */}
+      <Card>
+        <CardHeader>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-[19px]">
+                {soundEnabled ? (
+                  <Volume2 className="h-5 w-5 text-primary" />
+                ) : (
+                  <VolumeX className="h-5 w-5 text-muted-foreground" />
+                )}
+                Âm thanh &amp; Hiệu ứng
+              </CardTitle>
+              <CardDescription className="text-[14px]">
+                Điều chỉnh âm thanh tương tác nhẹ và hiệu ứng chuyển động mượt mà trong THA.
+              </CardDescription>
+            </div>
+            <Badge variant={soundEnabled ? "success" : "secondary"}>
+              {soundEnabled ? "Đang bật tiếng" : "Đã tắt tiếng"}
+            </Badge>
+          </div>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <div className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-background/60 p-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <label
+                  htmlFor="tha-mute-switch"
+                  className="text-[15px] font-semibold text-foreground"
+                >
+                  Tắt tiếng
+                </label>
+                <p className="text-[13px] text-muted-foreground">
+                  Tắt toàn bộ tiếng chạm nút, tick hoàn thành bài và thông báo thi thử.
+                </p>
+              </div>
+              <Switch
+                id="tha-mute-switch"
+                checked={!soundEnabled}
+                onCheckedChange={(muted) => setSoundEnabled(!muted)}
+                aria-label="Tắt tiếng âm thanh tương tác"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="min-h-[44px]"
+                onClick={() => playSfx("success", { force: true })}
+              >
+                <Volume2 className="h-4 w-4" />
+                Nghe thử
+              </Button>
+              <span className="text-xs text-muted-foreground">
+                {soundEnabled ? "Âm lượng nhẹ mặc định" : "Nút Nghe thử vẫn phát được để kiểm tra"}
+              </span>
+            </div>
+          </div>
+
+          <div className="space-y-2.5 rounded-xl border border-border bg-background/60 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[15px] font-semibold text-foreground">Giảm hiệu ứng</p>
+              <Badge variant="outline" className="text-xs">
+                {reduceMotion ? "Đang giảm chuyển động" : "Hiệu ứng mượt"}
+              </Badge>
+            </div>
+            <p className="text-[13px] text-muted-foreground">
+              Tắt hoặc giảm bớt hiệu ứng trượt, nảy và chuyển trang cho dịu mắt hơn.
+            </p>
+            <div
+              role="radiogroup"
+              aria-label="Chọn chế độ giảm hiệu ứng"
+              className="grid grid-cols-1 gap-2 sm:grid-cols-3"
+            >
+              {(
+                [
+                  { value: "auto", label: "Tự động", hint: "Theo thiết bị" },
+                  { value: "on", label: "Bật", hint: "Luôn giảm" },
+                  { value: "off", label: "Tắt", hint: "Luôn mượt" },
+                ] as Array<{ value: MotionPreference; label: string; hint: string }>
+              ).map((opt) => {
+                const selected = motionPreference === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => setMotionPreference(opt.value)}
+                    className={cn(
+                      "flex min-h-[48px] flex-col items-start justify-center rounded-xl border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      selected
+                        ? "border-primary bg-primary/10 text-foreground shadow-sm"
+                        : "border-border bg-card text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+                    )}
+                  >
+                    <span className="text-sm font-semibold text-foreground">{opt.label}</span>
+                    <span className="text-xs text-muted-foreground">{opt.hint}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Collapsible Advanced Options */}
       <details className="group rounded-2xl border border-border bg-card p-5 shadow-sm">

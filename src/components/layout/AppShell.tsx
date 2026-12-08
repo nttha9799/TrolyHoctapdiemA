@@ -81,6 +81,7 @@ export function AppShell({ children }: AppShellProps) {
   const { isExamActive, pausedExam, setPausedExam, guardedNavigate } = useExamGuard();
 
   const [collapsed, setCollapsed] = useState(false);
+  const [workspaceFullWidth, setWorkspaceFullWidth] = useState(false);
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
@@ -124,8 +125,23 @@ export function AppShell({ children }: AppShellProps) {
     router.push("/");
   };
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onToggleFullWidth = (event: Event) => {
+      const custom = event as CustomEvent<{ fullWidth?: boolean }>;
+      setWorkspaceFullWidth(Boolean(custom.detail?.fullWidth));
+    };
+    window.addEventListener("hstudy:workspace-fullwidth", onToggleFullWidth);
+    return () => {
+      window.removeEventListener("hstudy:workspace-fullwidth", onToggleFullWidth);
+    };
+  }, []);
+
   // Reveal chrome when route changes or overlay modals open
   useEffect(() => {
+    if (!pathname.includes("/workspace/")) {
+      setWorkspaceFullWidth(false);
+    }
     setChromeHidden(false);
     scrollAccumRef.current = 0;
     if (typeof window !== "undefined") {
@@ -339,17 +355,17 @@ export function AppShell({ children }: AppShellProps) {
             >
               <img
                 src="/icons/logo-mark.png"
-                alt="Logo H-Study"
+                alt="Logo THA"
                 width={36}
                 height={36}
                 className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-sm"
               />
               <div className="leading-tight">
-                <span className="font-heading text-base font-bold tracking-tight text-foreground">
-                  H-Study
+                <span className="font-heading text-base font-extrabold tracking-tight text-foreground">
+                  THA
                 </span>
-                <span className="block text-[13px] font-medium text-muted-foreground">
-                  Trợ lý học tập cá nhân
+                <span className="block text-[12px] font-medium text-muted-foreground">
+                  Thietbi Hotro diemA
                 </span>
               </div>
             </Link>
@@ -576,14 +592,19 @@ export function AppShell({ children }: AppShellProps) {
             >
               <img
                 src="/icons/logo-mark.png"
-                alt="Logo H-Study"
+                alt="Logo THA"
                 width={32}
                 height={32}
                 className="h-8 w-8 shrink-0 rounded-xl object-cover shadow-sm"
               />
-              <span className="font-heading text-base font-bold tracking-tight text-foreground">
-                H-Study
-              </span>
+              <div className="leading-tight">
+                <span className="block font-heading text-base font-extrabold tracking-tight text-foreground">
+                  THA
+                </span>
+                <span className="hidden text-[11px] font-medium text-muted-foreground sm:block">
+                  Thietbi Hotro diemA
+                </span>
+              </div>
             </Link>
             {isDemoMode && !showMobileBack && (
               <Badge variant="warning" className="shrink-0 text-[12px]">
@@ -621,7 +642,12 @@ export function AppShell({ children }: AppShellProps) {
         </header>
 
         {/* Main Bento Workspace */}
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 pt-[4.5rem] pb-[calc(6rem+env(safe-area-inset-bottom,0px))] sm:px-6 lg:px-8 lg:py-7 lg:pb-10">
+        <main
+          className={cn(
+            "mx-auto w-full flex-1 px-4 pt-[4.5rem] pb-[calc(6rem+env(safe-area-inset-bottom,0px))] sm:px-6 lg:py-7 lg:pb-10",
+            workspaceFullWidth ? "max-w-none lg:px-4" : "max-w-7xl lg:px-8"
+          )}
+        >
           {showPausedBanner && pausedExam && (
             <div
               role="region"
@@ -658,7 +684,15 @@ export function AppShell({ children }: AppShellProps) {
             </div>
           )}
 
-          {children}
+          <div
+            key={pathname}
+            className={cn(
+              "animate-tha-page-in",
+              pathname.includes("/workspace/") && "h-full"
+            )}
+          >
+            {children}
+          </div>
         </main>
       </div>
 

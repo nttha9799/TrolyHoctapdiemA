@@ -6,6 +6,8 @@ import {
   AlertCircle,
   ArrowRight,
   BookOpenCheck,
+  HelpCircle,
+  KeyRound,
   Loader2,
   Moon,
   Sparkles,
@@ -53,6 +55,7 @@ function LoginFormInner() {
   );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const [forgotOpen, setForgotOpen] = useState(false);
 
   useEffect(() => {
     setSupabaseReady(isSupabaseConfigured());
@@ -101,7 +104,14 @@ function LoginFormInner() {
       });
 
       if (error) {
-        setErrorMsg(error.message || "Đăng nhập thất bại. Vui lòng kiểm tra lại thông tin.");
+        const lower = (error.message || "").toLowerCase();
+        if (lower.includes("invalid login credentials")) {
+          setErrorMsg(
+            "Email hoặc mật khẩu chưa đúng, hoặc tài khoản chưa đặt mật khẩu app. Hãy đăng nhập bằng Google lần đầu rồi đặt mật khẩu trong Hồ sơ."
+          );
+        } else {
+          setErrorMsg(error.message || "Đăng nhập thất bại. Vui lòng kiểm tra lại thông tin.");
+        }
         return;
       }
 
@@ -208,16 +218,16 @@ function LoginFormInner() {
         <div className="flex items-center gap-2.5">
           <img
             src="/icons/logo-mark.png"
-            alt="Logo H-Study"
+            alt="Logo THA"
             width={40}
             height={40}
             className="h-10 w-10 shrink-0 rounded-xl object-cover shadow-sm"
           />
           <div>
-            <p className="font-heading text-lg font-bold tracking-tight text-foreground">
-              H-Study
+            <p className="font-heading text-lg font-extrabold tracking-tight text-foreground">
+              THA
             </p>
-            <p className="text-xs text-muted-foreground">Trợ lý học tập cá nhân</p>
+            <p className="text-xs text-muted-foreground">Thietbi Hotro diemA</p>
           </div>
         </div>
 
@@ -239,7 +249,7 @@ function LoginFormInner() {
         <div className="space-y-5 lg:col-span-6">
           <Badge variant="default" className="px-3.5 py-1.5 text-[14px]">
             <BookOpenCheck className="h-4 w-4" />
-            Sổ tay học Điều dưỡng · Nhẹ mắt &amp; Dễ dùng
+            THA · T – Terminal · H – Helping · A – Apparatus
           </Badge>
 
           <div className="space-y-2.5">
@@ -305,7 +315,7 @@ function LoginFormInner() {
               >
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
                 <div className="space-y-1">
-                  <p className="font-semibold">Chế độ đồng bộ tài khoản chưa được bật trên máy này</p>
+                  <p className="font-semibold">Cần kết nối Supabase để dùng mật khẩu hoặc Google</p>
                   <p>
                     Bạn hãy bấm nút <strong>Bắt đầu dùng thử ngay</strong> bên cạnh để trải nghiệm
                     trọn vẹn toàn bộ ứng dụng mà không cần đăng nhập.
@@ -333,6 +343,58 @@ function LoginFormInner() {
               </div>
             )}
 
+            {/* Primary Login Action: Google One-Tap */}
+            <div className="space-y-2">
+              <Button
+                type="button"
+                variant="default"
+                size="lg"
+                className="min-h-[48px] w-full text-[15px] font-semibold"
+                onClick={handleGoogleLogin}
+                disabled={!supabaseReady || loadingAction !== null}
+              >
+                {loadingAction === "google" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-white shadow-sm">
+                    <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        fill="#4285F4"
+                        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                      />
+                      <path
+                        fill="#34A853"
+                        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+                      />
+                      <path
+                        fill="#FBBC05"
+                        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+                      />
+                      <path
+                        fill="#EA4335"
+                        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+                      />
+                    </svg>
+                  </span>
+                )}
+                Đăng nhập bằng Google
+              </Button>
+              <p className="text-center text-xs text-muted-foreground">
+                Lần đầu đăng nhập bằng Google để tạo hồ sơ và đặt mật khẩu app.
+              </p>
+            </div>
+
+            <div className="relative py-1">
+              <div className="absolute inset-0 flex items-center">
+                <span className="w-full border-t border-border" />
+              </div>
+              <div className="relative flex justify-center text-xs uppercase">
+                <span className="bg-card px-2.5 text-muted-foreground">
+                  Hoặc Email Google &amp; Mật khẩu app
+                </span>
+              </div>
+            </div>
+
             <Tabs
               value={authTab}
               onValueChange={(v) => {
@@ -350,13 +412,13 @@ function LoginFormInner() {
                 <form onSubmit={handleSignIn} className="space-y-3.5">
                   <div className="space-y-1.5">
                     <label htmlFor="signin-email" className="text-xs font-medium text-foreground">
-                      Email sinh viên / cá nhân
+                      Email Google
                     </label>
                     <Input
                       id="signin-email"
                       type="email"
                       autoComplete="email"
-                      placeholder="ban@sv.university.edu.vn"
+                      placeholder="tenban@gmail.com"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       disabled={!supabaseReady || loadingAction !== null}
@@ -364,12 +426,23 @@ function LoginFormInner() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label
-                      htmlFor="signin-password"
-                      className="text-xs font-medium text-foreground"
-                    >
-                      Mật khẩu
-                    </label>
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="signin-password"
+                        className="text-xs font-medium text-foreground"
+                      >
+                        Mật khẩu app
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setForgotOpen((prev) => !prev)}
+                        aria-expanded={forgotOpen}
+                        className="inline-flex min-h-[32px] items-center gap-1 rounded-lg px-1.5 text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <HelpCircle className="h-3.5 w-3.5" />
+                        Quên mật khẩu?
+                      </button>
+                    </div>
                     <Input
                       id="signin-password"
                       type="password"
@@ -381,13 +454,41 @@ function LoginFormInner() {
                     />
                   </div>
 
+                  {forgotOpen && (
+                    <div
+                      role="region"
+                      aria-label="Hướng dẫn lấy lại mật khẩu không cần OTP"
+                      className="space-y-2.5 rounded-xl border border-primary/25 bg-accent/50 p-3 text-xs leading-relaxed text-foreground"
+                    >
+                      <p className="flex items-start gap-2">
+                        <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                        <span>
+                          <strong>Không cần mã OTP:</strong> bấm{" "}
+                          <strong>Đăng nhập bằng Google</strong> bằng đúng email đó, sau đó vào{" "}
+                          <strong>Hồ sơ cá nhân</strong> → đặt lại mật khẩu mới.
+                        </span>
+                      </p>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="min-h-[40px] w-full"
+                        onClick={handleGoogleLogin}
+                        disabled={!supabaseReady || loadingAction !== null}
+                      >
+                        Đăng nhập bằng Google để đặt lại mật khẩu
+                      </Button>
+                    </div>
+                  )}
+
                   <Button
                     type="submit"
+                    variant="secondary"
                     className="w-full"
                     disabled={!supabaseReady || loadingAction !== null}
                   >
                     {loadingAction === "signin" && <Loader2 className="h-4 w-4 animate-spin" />}
-                    Đăng nhập
+                    Đăng nhập bằng Email &amp; Mật khẩu
                   </Button>
                 </form>
               </TabsContent>
@@ -402,7 +503,7 @@ function LoginFormInner() {
                       id="signup-name"
                       type="text"
                       autoComplete="name"
-                      placeholder="Nguyễn Văn An"
+                      placeholder="Nguyễn Thị Thái Hà"
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
                       disabled={!supabaseReady || loadingAction !== null}
@@ -411,13 +512,13 @@ function LoginFormInner() {
 
                   <div className="space-y-1.5">
                     <label htmlFor="signup-email" className="text-xs font-medium text-foreground">
-                      Email
+                      Email Google
                     </label>
                     <Input
                       id="signup-email"
                       type="email"
                       autoComplete="email"
-                      placeholder="ban@sv.university.edu.vn"
+                      placeholder="tenban@gmail.com"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       disabled={!supabaseReady || loadingAction !== null}
@@ -429,7 +530,7 @@ function LoginFormInner() {
                       htmlFor="signup-password"
                       className="text-xs font-medium text-foreground"
                     >
-                      Mật khẩu (tối thiểu 6 ký tự)
+                      Mật khẩu app (tối thiểu 6 ký tự)
                     </label>
                     <Input
                       id="signup-password"
@@ -444,63 +545,23 @@ function LoginFormInner() {
 
                   <Button
                     type="submit"
+                    variant="secondary"
                     className="w-full"
                     disabled={!supabaseReady || loadingAction !== null}
                   >
                     {loadingAction === "signup" && <Loader2 className="h-4 w-4 animate-spin" />}
-                    Tạo tài khoản H-Study
+                    Tạo tài khoản THA
                   </Button>
                 </form>
               </TabsContent>
             </Tabs>
-
-            <div className="relative py-1">
-              <div className="absolute inset-0 flex items-center">
-                <span className="w-full border-t border-border" />
-              </div>
-              <div className="relative flex justify-center text-xs uppercase">
-                <span className="bg-card px-2.5 text-muted-foreground">Hoặc</span>
-              </div>
-            </div>
-
-            <Button
-              type="button"
-              variant="outline"
-              className="w-full"
-              onClick={handleGoogleLogin}
-              disabled={!supabaseReady || loadingAction !== null}
-            >
-              {loadingAction === "google" ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
-                  <path
-                    fill="#4285F4"
-                    d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
-                  />
-                  <path
-                    fill="#EA4335"
-                    d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
-                  />
-                </svg>
-              )}
-              Đăng nhập bằng Google
-            </Button>
           </CardContent>
         </Card>
       </div>
 
       {/* Footer */}
       <p className="mx-auto w-full max-w-5xl text-center text-[13px] text-muted-foreground">
-        H-Study — Trợ lý học tập cá nhân thiết kế riêng cho Laptop và iPad Mini 7 (có thể dùng khi mất mạng).
+        THA - Thietbi Hotro diemA (T · Terminal · H · Helping · A · Apparatus) — thiết kế riêng cho Laptop và iPad Mini 7.
       </p>
     </div>
   );

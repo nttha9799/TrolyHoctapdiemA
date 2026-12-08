@@ -1,0 +1,147 @@
+{
+  "version": "2.0",
+  "theme": {
+    "primary": "#BC3461",
+    "accent": "#FFD166",
+    "lightBackground": "#FAF9F6",
+    "darkBackground": "#121214",
+    "fonts": {
+      "heading": "Plus Jakarta Sans",
+      "body": "Be Vietnam Pro"
+    }
+  },
+  "rules": {
+    "studyDayCutoffHour": 3,
+    "timezone": "Asia/Ho_Chi_Minh",
+    "proofOfStudyCheckinBaseXp": 15,
+    "dailyCheckinBonusBaseXp": 5,
+    "dailyBaseXpCap": 150,
+    "maxStreakFreezes": 2,
+    "freezeEarnIntervalDays": 7,
+    "levelFormula": "xpForNextLevel(level) = 80 + (level - 1) * 15"
+  },
+  "streakMultipliers": [
+    {
+      "minDays": 1,
+      "maxDays": 2,
+      "multiplier": 1.0,
+      "maxTotalDailyXp": 150
+    },
+    {
+      "minDays": 3,
+      "maxDays": 6,
+      "multiplier": 1.1,
+      "maxTotalDailyXp": 165
+    },
+    {
+      "minDays": 7,
+      "maxDays": 13,
+      "multiplier": 1.2,
+      "maxTotalDailyXp": 180
+    },
+    {
+      "minDays": 14,
+      "maxDays": 29,
+      "multiplier": 1.3,
+      "maxTotalDailyXp": 195
+    },
+    {
+      "minDays": 30,
+      "maxDays": null,
+      "multiplier": 1.5,
+      "maxTotalDailyXp": 225
+    }
+  ],
+  "stages": [
+    {
+      "stage": 1,
+      "minLevel": 1,
+      "maxLevel": 5,
+      "minTotalXp": 0,
+      "name": "Mèo Mầm Non Đần Độn",
+      "subtitle": "Kẻ Vô Tri Học Đường",
+      "asset": "/mascots/stage-1.png",
+      "idleAnimation": "squish-breathe",
+      "dialogues": [
+        "Học hả? Học cái gì cơ?",
+        "Giáo trình này có ăn được không sen?",
+        "Mở bài ra xem chút đi, tôi sắp hết pin não rồi."
+      ]
+    },
+    {
+      "stage": 2,
+      "minLevel": 6,
+      "maxLevel": 12,
+      "minTotalXp": 550,
+      "name": "Mèo Tập Đi Học",
+      "subtitle": "Mèo Học Sinh 2 Chân",
+      "asset": "/mascots/stage-2.png",
+      "idleAnimation": "squish-breathe",
+      "dialogues": [
+        "Tôi đứng được 2 chân rồi nè, đừng để tôi rớt môn nhé!",
+        "Mỗi ngày 1 nơ-ron, hết kỳ thành sinh viên gương mẫu.",
+        "Gặm bút chì xong rồi, làm 1 bài ôn nhẹ thôi!"
+      ]
+    },
+    {
+      "stage": 3,
+      "minLevel": 13,
+      "maxLevel": 20,
+      "minTotalXp": 1950,
+      "name": "Mèo Chiến Binh Cày Đêm",
+      "subtitle": "Chiến Thần Thức Đêm",
+      "asset": "/mascots/stage-3.png",
+      "idleAnimation": "subtle-sway",
+      "dialogues": [
+        "Cà phê 3 gói, đề cương 3 chương — chiến!",
+        "Quầng thâm là huy hiệu của chiến binh học kỳ.",
+        "Bật Exam Mode bấm giờ luôn đi, sợ gì!"
+      ]
+    },
+    {
+      "stage": 4,
+      "minLevel": 21,
+      "maxLevel": 30,
+      "minTotalXp": 4450,
+      "name": "Mèo Cử Nhân Tri Thức",
+      "subtitle": "Cử Nhân Biết Đọc",
+      "asset": "/mascots/stage-4.png",
+      "idleAnimation": "subtle-sway",
+      "dialogues": [
+        "Đeo kính cận vào là thấy uy tín hẳn, dẫu mặt vẫn hơi ngơ.",
+        "Bằng này công của sen 50%, tôi ngồi cổ vũ 50% nhé.",
+        "Xử lý nốt mục Kiến thức cần làm rõ nào!"
+      ]
+    },
+    {
+      "stage": 5,
+      "minLevel": 31,
+      "maxLevel": 45,
+      "minTotalXp": 8925,
+      "name": "Mèo Cyborg Học Máy",
+      "subtitle": "Người Máy 4.0",
+      "asset": "/mascots/stage-5.png",
+      "idleAnimation": "float-hover",
+      "dialogues": [
+        "Đang nạp 500 trang PDF... cảnh báo não quá nhiệt.",
+        "Xác suất qua môn: 99.9% nếu sen giữ đều Streak.",
+        "Anten bắt sóng giảng đường đã sẵn sàng quét đề."
+      ]
+    },
+    {
+      "stage": 6,
+      "minLevel": 46,
+      "maxLevel": null,
+      "minTotalXp": 18450,
+      "name": "Mèo Thiên Thần Thủ Khoa",
+      "subtitle": "Thánh Học Đại Học",
+      "asset": "/mascots/stage-6.png",
+      "idleAnimation": "float-hover",
+      "dialogues": [
+        "Tôi đã giác ngộ toàn bộ tri thức đại cương.",
+        "Thiên đường không thi lại, chỉ có giữ Streak tới cuối kỳ.",
+        "Cảnh giới tối thượng nhưng mắt vẫn phải giữ độ đần chuẩn bài."
+      ]
+    }
+  ]
+}

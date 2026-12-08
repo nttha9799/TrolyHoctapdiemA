@@ -982,7 +982,7 @@ export function JsonDraftReviewer({
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <HelpCircle className="h-4 w-4 shrink-0" />
             <span>
-              Dữ liệu chỉ được lưu vào H-Study sau khi bạn bấm xác nhận.
+              Dữ liệu chỉ được lưu vào THA sau khi bạn bấm xác nhận.
             </span>
           </div>
 

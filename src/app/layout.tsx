@@ -37,12 +37,12 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   title: {
-    default: "H-Study — Trợ lý học tập cá nhân",
-    template: "%s | H-Study",
+    default: "THA - Thietbi Hotro diemA",
+    template: "%s | THA",
   },
   description:
-    "Góc học tập nhẹ nhàng dành cho sinh viên Điều dưỡng: Thời khóa biểu, Tài liệu PDF, Ghi chú & Bảng viết tay, Cần hỏi lại và Phòng thi thử.",
-  applicationName: "H-Study",
+    "THA (Terminal · Helping · Apparatus) — Thiết bị hỗ trợ điểm A: Thời khóa biểu, Tài liệu PDF, Ghi chú & Bảng viết tay, Cần hỏi lại và Phòng thi thử.",
+  applicationName: "THA",
   icons: {
     icon: [
       { url: "/icons/favicon-32x32.png", sizes: "32x32", type: "image/png" },
@@ -53,11 +53,11 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "H-Study",
+    title: "THA",
   },
 };
 
-const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('studyos-theme')||'system';var d=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);var r=document.documentElement;r.classList.toggle('dark',d);r.classList.toggle('light',!d);var m=document.querySelector('meta[name="color-scheme"]');if(m){m.setAttribute('content',d?'dark':'light');}}catch(e){}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('studyos-theme')||'system';var d=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);var r=document.documentElement;r.classList.toggle('dark',d);r.classList.toggle('light',!d);var m=document.querySelector('meta[name="color-scheme"]');if(m){m.setAttribute('content',d?'dark':'light');}var rm=localStorage.getItem('tha_reduce_motion')||'auto';var sysRm=window.matchMedia('(prefers-reduced-motion: reduce)').matches;r.dataset.reduceMotion=(rm==='on'||(rm==='auto'&&sysRm))?'true':'false';}catch(e){}})();`;
 
 export default function RootLayout({
   children,

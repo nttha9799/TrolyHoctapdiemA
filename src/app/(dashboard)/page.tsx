@@ -57,6 +57,7 @@ import {
   type DashboardScheduleItem,
   type DashboardSummary,
 } from "@/lib/data/repository";
+import { playSfx } from "@/lib/sfx";
 import {
   cn,
   getCourseColorToken,
@@ -499,8 +500,11 @@ export default function TodayDashboardPage() {
       const repo = await resolveClientRepository();
       return repo.togglePrepChecklistItem(vars.checklistId, vars.itemId, vars.done);
     },
-    onSuccess: () => {
+    onSuccess: (_, vars) => {
       invalidateDashboard();
+      if (vars.done) {
+        playSfx("success");
+      }
     },
     onError: () => {
       toast.error("Không thể cập nhật danh sách chuẩn bị.");
@@ -565,7 +569,32 @@ export default function TodayDashboardPage() {
   return (
     <div className="space-y-6">
       {/* Top Greeting Bento Banner */}
-      <section className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
+      <section className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border/70 pb-3.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center rounded-lg bg-primary/10 px-2.5 py-1 font-heading text-sm font-extrabold tracking-tight text-primary">
+              THA
+            </span>
+            <span className="text-sm font-semibold text-foreground">
+              Thietbi Hotro diemA
+            </span>
+          </div>
+          <div
+            aria-label="Ý nghĩa tên viết tắt THA"
+            className="flex flex-wrap items-center gap-1.5 text-xs"
+          >
+            <span className="inline-flex items-center gap-1 rounded-lg border border-border bg-background/70 px-2.5 py-1 font-medium text-muted-foreground">
+              <strong className="font-extrabold text-primary">T</strong> – Terminal
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-lg border border-border bg-background/70 px-2.5 py-1 font-medium text-muted-foreground">
+              <strong className="font-extrabold text-primary">H</strong> – Helping
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-lg border border-border bg-background/70 px-2.5 py-1 font-medium text-muted-foreground">
+              <strong className="font-extrabold text-primary">A</strong> – Apparatus
+            </span>
+          </div>
+        </div>
+
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1.5">
             <h1 className="font-heading text-[26px] font-extrabold leading-tight tracking-tight text-foreground sm:text-[32px]">

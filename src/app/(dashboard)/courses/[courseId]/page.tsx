@@ -81,6 +81,7 @@ import {
 } from "@/lib/data/repository";
 import { putCachedPdf } from "@/lib/db/dexie";
 import { MAX_DIRECT_UPLOAD_BYTES, validateUploadFile } from "@/lib/drive/client";
+import { playSfx } from "@/lib/sfx";
 import {
   COURSE_CATEGORY_LABELS,
   cn,
@@ -204,6 +205,7 @@ export default function CourseHubPage() {
     onSuccess: (_, vars) => {
       invalidateHub();
       if (vars.status === "completed") {
+        playSfx("success");
         toast.success("Đã đánh dấu hoàn thành chương.");
       } else {
         toast.success("Đã cập nhật trạng thái chương.");

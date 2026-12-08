@@ -1,8 +1,44 @@
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 const isDev = process.argv.includes("--dev");
+
+if (isDev) {
+  const publicDir = path.join(process.cwd(), "public");
+  fs.mkdirSync(publicDir, { recursive: true });
+  for (const file of fs.readdirSync(publicDir)) {
+    if (file === "sw.js.map" || /^swe-worker-.*\.js$/i.test(file)) {
+      try {
+        fs.unlinkSync(path.join(publicDir, file));
+      } catch {
+        // Ignore file unlink errors
+      }
+    }
+  }
+  const devKillSw = `// Development kill-switch Service Worker (replaced by Serwist on production build)
+self.addEventListener("install", () => {
+  self.skipWaiting();
+});
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+      await self.registration.unregister();
+      const windowClients = await self.clients.matchAll({ type: "window" });
+      for (const client of windowClients) {
+        if ("navigate" in client && typeof client.navigate === "function") {
+          await client.navigate(client.url).catch(() => undefined);
+        }
+      }
+    })()
+  );
+});
+`;
+  fs.writeFileSync(path.join(publicDir, "sw.js"), devKillSw, "utf8");
+}
 const mode = isDev ? "dev" : "start";
 const port = process.env.PORT?.trim() || "3000";
 
