@@ -626,8 +626,8 @@ export default function TodayDashboardPage() {
       {/* Compact Semester KPI Row (4 Stats Cards) */}
       <section aria-label="Thống kê tiến độ học kỳ" className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
         <Card>
-          <CardContent className="flex items-center justify-between gap-2 p-3">
-            <div className="min-w-0">
+          <CardContent className="flex h-full items-center justify-between gap-2.5 px-3.5 py-3">
+            <div className="min-w-0 space-y-0.5">
               <p className="truncate text-xs font-medium text-muted-foreground">Môn học</p>
               <Link
                 href="/courses"
@@ -637,17 +637,17 @@ export default function TodayDashboardPage() {
                 <ArrowUpRight className="h-3 w-3" />
               </Link>
             </div>
-            <span className="font-mono text-xl font-bold tabular-nums text-foreground">
+            <span className="shrink-0 whitespace-nowrap font-mono text-xl font-bold tabular-nums text-foreground">
               {summaryLoading ? <Skeleton className="h-7 w-10" /> : summary?.stats.totalCourses ?? 0}
             </span>
           </CardContent>
         </Card>
 
         <Card>
-          <CardContent className="space-y-1.5 p-3">
+          <CardContent className="flex h-full flex-col justify-center gap-1.5 px-3.5 py-3">
             <div className="flex items-center justify-between gap-2">
               <p className="truncate text-xs font-medium text-muted-foreground">Chương xong</p>
-              <span className="font-mono text-xl font-bold tabular-nums text-foreground">
+              <span className="shrink-0 whitespace-nowrap font-mono text-xl font-bold tabular-nums text-foreground">
                 {summaryLoading ? (
                   <Skeleton className="h-7 w-14" />
                 ) : (
@@ -657,7 +657,7 @@ export default function TodayDashboardPage() {
             </div>
             <div className="flex items-center gap-2">
               <Progress value={chapterProgressPct} className="h-1.5 flex-1" />
-              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+              <span className="shrink-0 whitespace-nowrap font-mono text-[11px] text-muted-foreground tabular-nums">
                 {chapterProgressPct}%
               </span>
             </div>
@@ -665,8 +665,8 @@ export default function TodayDashboardPage() {
         </Card>
 
         <Card>
-          <CardContent className="flex items-center justify-between gap-2 p-3">
-            <div className="min-w-0">
+          <CardContent className="flex h-full items-center justify-between gap-2.5 px-3.5 py-3">
+            <div className="min-w-0 space-y-0.5">
               <p className="truncate text-xs font-medium text-muted-foreground">Thi / Đi viện</p>
               <p className="truncate text-xs text-muted-foreground">
                 {nearestMilestone
@@ -674,19 +674,19 @@ export default function TodayDashboardPage() {
                   : "Chưa có cột mốc"}
               </p>
             </div>
-            <span className="font-mono text-xl font-bold tabular-nums text-primary">
+            <span className="shrink-0 whitespace-nowrap font-mono text-xl font-bold tabular-nums text-primary">
               {summaryLoading ? <Skeleton className="h-7 w-10" /> : upcomingMilestones.length}
             </span>
           </CardContent>
         </Card>
 
         <Card>
-          <CardContent className="flex items-center justify-between gap-2 p-3">
-            <div className="min-w-0">
+          <CardContent className="flex h-full items-center justify-between gap-2.5 px-3.5 py-3">
+            <div className="min-w-0 space-y-0.5">
               <p className="truncate text-xs font-medium text-muted-foreground">Câu sai cần ôn</p>
               <p className="truncate text-xs text-muted-foreground">Đúng 2 lần để xóa</p>
             </div>
-            <span className="font-mono text-xl font-bold tabular-nums text-amber-600 dark:text-amber-400">
+            <span className="shrink-0 whitespace-nowrap font-mono text-xl font-bold tabular-nums text-amber-600 dark:text-amber-400">
               {summaryLoading ? <Skeleton className="h-7 w-10" /> : summary?.stats.mistakeCount ?? 0}
             </span>
           </CardContent>

@@ -478,11 +478,11 @@ export default function CourseHubPage() {
     return (
       <div className="space-y-6">
         <Skeleton className="h-44 w-full rounded-2xl" />
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Skeleton className="h-24 w-full rounded-2xl" />
-          <Skeleton className="h-24 w-full rounded-2xl" />
-          <Skeleton className="h-24 w-full rounded-2xl" />
-          <Skeleton className="h-24 w-full rounded-2xl" />
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          <Skeleton className="h-[68px] w-full rounded-2xl" />
+          <Skeleton className="h-[68px] w-full rounded-2xl" />
+          <Skeleton className="h-[68px] w-full rounded-2xl" />
+          <Skeleton className="h-[68px] w-full rounded-2xl" />
         </div>
         <Skeleton className="h-80 w-full rounded-2xl" />
       </div>
@@ -643,16 +643,16 @@ export default function CourseHubPage() {
       {/* 4 Compact Quick KPI Tiles */}
       <section aria-label="Tổng quan môn học" className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
         <Card>
-          <CardContent className="space-y-1.5 p-3">
+          <CardContent className="flex h-full flex-col justify-center gap-1.5 px-3.5 py-3">
             <div className="flex items-center justify-between gap-2">
               <p className="truncate text-xs font-medium text-muted-foreground">Tiến độ Chương</p>
-              <span className="font-mono text-xl font-bold tabular-nums text-foreground">
+              <span className="shrink-0 whitespace-nowrap font-mono text-xl font-bold tabular-nums text-foreground">
                 {stats.completedChapters}/{stats.totalChapters}
               </span>
             </div>
             <div className="flex items-center gap-2">
               <Progress value={progressPct} className="h-1.5 flex-1" />
-              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+              <span className="shrink-0 whitespace-nowrap font-mono text-[11px] text-muted-foreground tabular-nums">
                 {progressPct}%
               </span>
             </div>
@@ -660,22 +660,22 @@ export default function CourseHubPage() {
         </Card>
 
         <Card>
-          <CardContent className="flex items-center justify-between gap-2 p-3">
-            <div className="min-w-0">
+          <CardContent className="flex h-full items-center justify-between gap-2.5 px-3.5 py-3">
+            <div className="min-w-0 space-y-0.5">
               <p className="truncate text-xs font-medium text-muted-foreground">Cần hỏi lại</p>
               <p className="truncate text-xs text-muted-foreground">
                 {stats.openClarifyCount > 0 ? "Đang mở / cần hỏi" : "Không tồn đọng"}
               </p>
             </div>
-            <span className="font-mono text-xl font-bold tabular-nums text-foreground">
+            <span className="shrink-0 whitespace-nowrap font-mono text-xl font-bold tabular-nums text-foreground">
               {stats.openClarifyCount}
             </span>
           </CardContent>
         </Card>
 
         <Card>
-          <CardContent className="flex items-center justify-between gap-2 p-3">
-            <div className="min-w-0">
+          <CardContent className="flex h-full items-center justify-between gap-2.5 px-3.5 py-3">
+            <div className="min-w-0 space-y-0.5">
               <p className="truncate text-xs font-medium text-muted-foreground">Thi thử gần nhất</p>
               <Link
                 href="/exams"
@@ -685,23 +685,27 @@ export default function CourseHubPage() {
                 <ArrowUpRight className="h-3 w-3" />
               </Link>
             </div>
-            <span className="font-mono text-xl font-bold tabular-nums text-foreground">
-              {latestExam?.score_10 !== null && latestExam?.score_10 !== undefined
-                ? `${latestExam.score_10.toFixed(1)}/10`
-                : "Chưa thi"}
-            </span>
+            {latestExam?.score_10 !== null && latestExam?.score_10 !== undefined ? (
+              <span className="shrink-0 whitespace-nowrap font-mono text-xl font-bold tabular-nums text-foreground">
+                {latestExam.score_10.toFixed(1)}/10
+              </span>
+            ) : (
+              <span className="shrink-0 whitespace-nowrap rounded-lg bg-muted px-2 py-1 text-xs font-semibold text-muted-foreground">
+                Chưa thi
+              </span>
+            )}
           </CardContent>
         </Card>
 
         <Card>
-          <CardContent className="flex items-center justify-between gap-2 p-3">
-            <div className="min-w-0">
+          <CardContent className="flex h-full items-center justify-between gap-2.5 px-3.5 py-3">
+            <div className="min-w-0 space-y-0.5">
               <p className="truncate text-xs font-medium text-muted-foreground">Tài liệu PDF</p>
               <p className="truncate text-xs text-muted-foreground">
                 {stats.noteCount} ghi chú đã lưu
               </p>
             </div>
-            <span className="font-mono text-xl font-bold tabular-nums text-foreground">
+            <span className="shrink-0 whitespace-nowrap font-mono text-xl font-bold tabular-nums text-foreground">
               {stats.documentCount}
             </span>
           </CardContent>
