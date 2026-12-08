@@ -39,6 +39,8 @@ import { EbbinghausMiniQuizDialog } from "@/components/academic/EbbinghausMiniQu
 import { MarkdownKatexText } from "@/components/academic/MarkdownKatexText";
 import { MilestoneModal } from "@/components/academic/MilestoneModal";
 import { QuickCaptureModal } from "@/components/academic/QuickCaptureModal";
+import { MascotBentoCard } from "@/components/mascot/MascotBentoCard";
+import { useMascot } from "@/components/mascot/MascotContext";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -388,6 +390,7 @@ function PrepChecklistCard({
 
 export default function TodayDashboardPage() {
   const queryClient = useQueryClient();
+  const { awardAction } = useMascot();
   const [greeting, setGreeting] = useState("Xin chào");
   const [miniQuizTarget, setMiniQuizTarget] = useState<DashboardReviewItem | null>(null);
   const [submittingReviewId, setSubmittingReviewId] = useState<string | null>(null);
@@ -445,10 +448,14 @@ export default function TodayDashboardPage() {
   const submitReviewRatingMutation = useMutation({
     mutationFn: async (vars: { reviewId: string; rating: ReviewRating }) => {
       setSubmittingReviewId(vars.reviewId);
+      const dueDate =
+        summary?.dueReviews.find((entry) => entry.review.id === vars.reviewId)?.review
+          .next_review_date ?? null;
       const repo = await resolveClientRepository();
-      return repo.submitReviewRating(vars.reviewId, vars.rating);
+      const updated = await repo.submitReviewRating(vars.reviewId, vars.rating);
+      return { updated, dueDate };
     },
-    onSuccess: (updated) => {
+    onSuccess: ({ updated, dueDate }, vars) => {
       invalidateDashboard();
       if (updated.is_mastered) {
         toast.success("Tuyệt vời! Bạn đã nắm vững chương này.");
@@ -457,6 +464,14 @@ export default function TodayDashboardPage() {
           `Đã hẹn ôn lại vào ngày ${formatDateVnNumeric(updated.next_review_date)}.`
         );
       }
+      void awardAction(
+        {
+          actionType: "spaced_review_done",
+          entityId: vars.reviewId,
+          dueDate,
+        },
+        { dueDate }
+      );
     },
     onError: (err) => {
       toast.error(
@@ -500,10 +515,25 @@ export default function TodayDashboardPage() {
       const repo = await resolveClientRepository();
       return repo.togglePrepChecklistItem(vars.checklistId, vars.itemId, vars.done);
     },
-    onSuccess: (_, vars) => {
+    onSuccess: (updated, vars) => {
       invalidateDashboard();
       if (vars.done) {
         playSfx("success");
+        const allDone =
+          updated.items.length > 0 && updated.items.every((entry) => entry.done);
+        if (allDone) {
+          void awardAction(
+            {
+              actionType: "lesson_prep_done",
+              entityId: updated.id,
+            },
+            {
+              targetDate: updated.target_date,
+              allItemsDone: true,
+              itemCount: updated.items.length,
+            }
+          );
+        }
       }
     },
     onError: () => {
@@ -633,6 +663,8 @@ export default function TodayDashboardPage() {
           </div>
         </div>
       </section>
+
+      <MascotBentoCard hasDueReviews={sortedDueReviews.length > 0} />
 
       {summaryError && (
         <Card className="border-destructive/40 bg-destructive/5">
@@ -992,7 +1024,7 @@ export default function TodayDashboardPage() {
         {/* Right Column (5/12): Due Reviews + Clarify Items */}
         <div className="space-y-6 xl:col-span-5">
           {/* Ôn lại hôm nay */}
-          <Card>
+          <Card id="ebbinghaus-section">
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between gap-2">
                 <div>

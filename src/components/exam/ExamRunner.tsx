@@ -21,6 +21,7 @@ import { toast } from "sonner";
 import { ChapterAnalytics } from "@/components/exam/ChapterAnalytics";
 import { FocusLockGuard } from "@/components/exam/FocusLockGuard";
 import { ScratchpadDrawer } from "@/components/exam/ScratchpadDrawer";
+import { useMascot } from "@/components/mascot/MascotContext";
 import { useExamGuard } from "@/components/providers";
 import { MarkdownLatex } from "@/components/shared/MarkdownLatex";
 import { Badge } from "@/components/ui/badge";
@@ -113,6 +114,7 @@ function isEditableElement(target: EventTarget | null): boolean {
 
 export function ExamRunner({ sessionId }: ExamRunnerProps) {
   const { setActiveExam, setPausedExam } = useExamGuard();
+  const { awardAction } = useMascot();
 
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -348,6 +350,50 @@ export function ExamRunner({ sessionId }: ExamRunnerProps) {
           isAutoTimeout
             ? "Đã hết giờ! Hệ thống đã tự động nộp bài của bạn."
             : "Đã nộp bài thành công!"
+        );
+
+        const submittedSession = submitted.session;
+        const answeredCount = finalAnswers.filter(
+          (a) =>
+            a.selected_ids.length > 0 ||
+            Boolean(a.self_grade) ||
+            Boolean(a.open_answer_text?.trim())
+        ).length;
+        const mistakeQuestionCount = orderedQuestions.filter(
+          (q) => (q.wrong_count ?? 0) > 0
+        ).length;
+        const totalQ = Number(submittedSession.total_questions ?? 0);
+        const correctCnt = Number(submittedSession.correct_count ?? 0);
+        const elapsedSeconds = submittedSession.started_at
+          ? Math.max(
+              0,
+              Math.round((Date.now() - Date.parse(submittedSession.started_at)) / 1000)
+            )
+          : 0;
+
+        const actionType =
+          submittedSession.mode === "exam"
+            ? "exam_mode_submit"
+            : totalQ >= 5 &&
+                mistakeQuestionCount >= 5 &&
+                correctCnt / Math.max(1, totalQ) >= 0.8
+              ? "wrong_book_retry"
+              : "practice_mode_complete";
+
+        void awardAction(
+          {
+            actionType,
+            entityId: submittedSession.id,
+          },
+          {
+            mode: submittedSession.mode,
+            totalQuestions: totalQ,
+            answeredCount,
+            correctCount: correctCnt,
+            score10: submittedSession.score_10,
+            elapsedSeconds,
+            mistakeQuestionCount,
+          }
         );
       } catch (err) {
         autoSubmittedRef.current = false;

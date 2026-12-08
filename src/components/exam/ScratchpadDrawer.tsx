@@ -146,10 +146,11 @@ export function ScratchpadDrawer({
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
+      data-allow-canvas-touch="true"
       onCancel={handleCancel}
       onClick={handleBackdropClick}
       className={cn(
-        "fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full max-w-none rounded-none border-0 bg-card p-0 text-card-foreground shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-[2px] lg:max-w-2xl lg:rounded-l-2xl lg:border-l lg:border-border",
+        "fixed inset-0 m-0 h-dvh max-h-dvh w-full max-w-none overflow-hidden overscroll-none rounded-none border-0 bg-card p-0 text-card-foreground shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-[2px] lg:left-auto lg:right-0 lg:max-w-2xl lg:rounded-l-2xl lg:border-l lg:border-border",
         !open && "hidden"
       )}
     >

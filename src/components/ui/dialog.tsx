@@ -143,7 +143,7 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
         onPointerDown={handlePointerDown}
         onClick={handleBackdropClick}
         className={cn(
-          "fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full max-w-none rounded-none border-0 bg-card p-0 text-card-foreground shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-[2px] lg:rounded-l-2xl lg:border-l lg:border-border",
+          "fixed inset-0 m-0 h-dvh max-h-dvh w-full max-w-none overflow-hidden overscroll-none touch-pan-y rounded-none border-0 bg-card p-0 text-card-foreground shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-[2px] lg:left-auto lg:right-0 lg:rounded-l-2xl lg:border-l lg:border-border",
           desktopMaxWidth,
           !open && "hidden"
         )}
@@ -151,8 +151,9 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
         <div
           ref={ref}
           className={cn(
-            "relative flex h-full flex-col overflow-y-auto p-5 sm:p-6",
-            innerClassName
+            "relative flex h-full w-full min-w-0 max-w-full flex-col overflow-y-auto p-5 sm:p-6",
+            innerClassName,
+            "overflow-x-hidden overscroll-y-contain overscroll-x-none touch-pan-y"
           )}
           {...props}
         >

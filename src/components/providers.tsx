@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MotionConfig } from "framer-motion";
 import { AlertTriangle, BookmarkCheck, Loader2, Play, Send } from "lucide-react";
 import { Toaster, toast } from "sonner";
+import { MascotProvider } from "@/components/mascot/MascotContext";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -488,8 +489,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <MotionConfig reducedMotion={reduceMotion ? "always" : "never"}>
           <ThemeContext.Provider value={value}>
             <ExamGuardProvider>
-              {children}
-              <Toaster richColors position="top-right" theme={resolvedTheme} />
+              <MascotProvider>
+                {children}
+                <Toaster richColors position="top-right" theme={resolvedTheme} />
+              </MascotProvider>
             </ExamGuardProvider>
           </ThemeContext.Provider>
         </MotionConfig>

@@ -81,6 +81,8 @@
   html {
     scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
     -webkit-tap-highlight-color: transparent;
+    overflow-x: clip;
+    overscroll-behavior-x: none;
   }
 
   * {
@@ -95,6 +97,7 @@
     line-height: 1.6;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     overflow-x: hidden;
+    overscroll-behavior-x: none;
   }
 
   h1,
@@ -121,13 +124,26 @@
 }
 
 /* Native top-layer <dialog> scroll containment & drawer entrance animation */
+html:has(dialog:modal),
+body:has(dialog:modal) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 dialog:modal {
+  overflow: hidden;
   overscroll-behavior: contain;
+  overscroll-behavior-x: none;
+}
+
+dialog:modal:not([data-allow-canvas-touch="true"]) {
+  touch-action: pan-y;
 }
 
 dialog::backdrop {
   overflow: hidden;
-  overscroll-behavior: contain;
+  overscroll-behavior: none;
+  touch-action: none;
 }
 
 @keyframes studyos-drawer-in {
@@ -173,10 +189,55 @@ dialog[open]::backdrop {
   animation: tha-page-in 190ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+@keyframes tha-squish-breathe {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  50% {
+    transform: translateY(2px) scale(1.03, 0.96);
+  }
+}
+
+@keyframes tha-subtle-sway {
+  0%,
+  100% {
+    transform: rotate(-2deg) translateY(0);
+  }
+  50% {
+    transform: rotate(2deg) translateY(-2px);
+  }
+}
+
+@keyframes tha-float-hover {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.animate-mascot-squish-breathe {
+  animation: tha-squish-breathe 3s ease-in-out infinite;
+}
+
+.animate-mascot-subtle-sway {
+  animation: tha-subtle-sway 2.5s ease-in-out infinite;
+}
+
+.animate-mascot-float-hover {
+  animation: tha-float-hover 3s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   dialog[open],
   dialog[open]::backdrop,
-  .animate-tha-page-in {
+  .animate-tha-page-in,
+  .animate-mascot-squish-breathe,
+  .animate-mascot-subtle-sway,
+  .animate-mascot-float-hover {
     animation: none;
   }
 }

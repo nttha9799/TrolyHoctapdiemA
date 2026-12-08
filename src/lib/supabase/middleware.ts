@@ -8,6 +8,7 @@ import {
 
 const PUBLIC_EXACT_PATHS = new Set([
   "/login",
+  "/auth/callback",
   "/icon.png",
   "/api/cron/daily-notify",
   "/manifest.json",
@@ -16,7 +17,7 @@ const PUBLIC_EXACT_PATHS = new Set([
   "/pdf.worker.min.mjs",
 ]);
 
-const PUBLIC_PREFIXES = ["/icons/", "/_next/", "/mathlive/"];
+const PUBLIC_PREFIXES = ["/icons/", "/mascots/", "/_next/", "/mathlive/"];
 
 function isPublicPath(pathname: string): boolean {
   if (PUBLIC_EXACT_PATHS.has(pathname)) {

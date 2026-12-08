@@ -29,6 +29,7 @@ import {
 import { toast } from "sonner";
 import { QuickCaptureModal } from "@/components/academic/QuickCaptureModal";
 import { GlobalSearchModal } from "@/components/layout/GlobalSearchModal";
+import { MiniMascotPill } from "@/components/mascot/MiniMascotPill";
 import { useExamGuard, useTheme } from "@/components/providers";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -487,8 +488,10 @@ export function AppShell({ children }: AppShellProps) {
           </button>
         </nav>
 
-        {/* Sidebar Footer: Theme & Clickable Profile Account */}
+        {/* Sidebar Footer: Mascot Pill, Theme & Clickable Profile Account */}
         <div className="space-y-2 border-t border-border p-3">
+          <MiniMascotPill variant="sidebar" collapsed={collapsed} />
+
           <button
             type="button"
             onClick={toggleTheme}
@@ -614,6 +617,7 @@ export function AppShell({ children }: AppShellProps) {
           </div>
 
           <div className="flex items-center gap-1">
+            <MiniMascotPill variant="topbar" />
             <button
               type="button"
               onClick={() => setSearchOpen(true)}

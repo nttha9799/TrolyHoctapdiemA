@@ -34,6 +34,7 @@ import {
 } from "@/components/academic/ClarifyFormModal";
 import { ClarifySnapshotPreview } from "@/components/academic/ClarifySnapshotPreview";
 import { MarkdownKatexText } from "@/components/academic/MarkdownKatexText";
+import { useMascot } from "@/components/mascot/MascotContext";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -158,6 +159,7 @@ function formatChapterTargetLabel(chapter: Chapter | null): string {
 export default function ClarifyTrackerPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { awardAction } = useMascot();
 
   const [courseFilter, setCourseFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -247,6 +249,18 @@ export default function ClarifyTrackerPage() {
           ? "Đã cập nhật mục cần làm rõ."
           : "Đã thêm thắc mắc vào danh sách làm rõ."
       );
+      if (saved.status === "resolved") {
+        void awardAction(
+          {
+            actionType: "clarify_resolved",
+            entityId: saved.id,
+          },
+          {
+            createdAt: saved.created_at,
+            resolutionNote: saved.resolution_note,
+          }
+        );
+      }
     },
   });
 
@@ -273,6 +287,18 @@ export default function ClarifyTrackerPage() {
         toast.success("Đã mở lại trạng thái Chưa hiểu.");
       } else {
         toast.success("Đã lưu lời giải đáp.");
+      }
+      if (vars.status === "resolved" || updated.status === "resolved") {
+        void awardAction(
+          {
+            actionType: "clarify_resolved",
+            entityId: updated.id,
+          },
+          {
+            createdAt: updated.created_at,
+            resolutionNote: updated.resolution_note,
+          }
+        );
       }
     },
     onError: (err) => {

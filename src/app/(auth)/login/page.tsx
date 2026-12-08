@@ -61,6 +61,14 @@ function LoginFormInner() {
     setSupabaseReady(isSupabaseConfigured());
   }, []);
 
+  useEffect(() => {
+    if (searchParams.get("error") === "oauth_failed") {
+      setErrorMsg(
+        "Đăng nhập Google không hoàn tất hoặc liên kết đã hết hạn. Vui lòng thử lại."
+      );
+    }
+  }, [searchParams]);
+
   const nextPath = sanitizeNextPath(searchParams.get("next"));
 
   const handleDemoLogin = () => {
@@ -198,7 +206,7 @@ function LoginFormInner() {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
-          redirectTo: `${origin}/profile?setup=1&from=google`,
+          redirectTo: `${origin}/auth/callback?next=${encodeURIComponent("/profile?setup=1&from=google")}`,
         },
       });
       if (error) {

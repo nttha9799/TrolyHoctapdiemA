@@ -1,4 +1,12 @@
-export type SfxName = "tap" | "success" | "correct" | "wrong" | "submit" | "timeup";
+export type SfxName =
+  | "tap"
+  | "success"
+  | "correct"
+  | "wrong"
+  | "submit"
+  | "timeup"
+  | "xp"
+  | "evolve";
 export type MotionPreference = "auto" | "on" | "off";
 
 export const THA_SOUND_STORAGE_KEY = "tha_sound_enabled";
@@ -249,6 +257,52 @@ export function playSfx(name: SfxName, options?: { force?: boolean }): boolean {
           duration: 0.16,
           freqStart: 392,
           gain: 0.08,
+          type: "sine",
+        });
+        break;
+      case "xp":
+        scheduleTone(ctx, {
+          startOffset: 0,
+          duration: 0.075,
+          freqStart: 1046.5,
+          gain: 0.06,
+          type: "sine",
+        });
+        scheduleTone(ctx, {
+          startOffset: 0.065,
+          duration: 0.14,
+          freqStart: 1318.51,
+          gain: 0.07,
+          type: "sine",
+        });
+        break;
+      case "evolve":
+        scheduleTone(ctx, {
+          startOffset: 0,
+          duration: 0.09,
+          freqStart: 523.25,
+          gain: 0.08,
+          type: "triangle",
+        });
+        scheduleTone(ctx, {
+          startOffset: 0.08,
+          duration: 0.09,
+          freqStart: 659.25,
+          gain: 0.085,
+          type: "triangle",
+        });
+        scheduleTone(ctx, {
+          startOffset: 0.16,
+          duration: 0.09,
+          freqStart: 783.99,
+          gain: 0.09,
+          type: "triangle",
+        });
+        scheduleTone(ctx, {
+          startOffset: 0.24,
+          duration: 0.28,
+          freqStart: 1046.5,
+          gain: 0.095,
           type: "sine",
         });
         break;
