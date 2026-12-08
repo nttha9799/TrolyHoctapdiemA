@@ -1,0 +1,901 @@
+"use client";
+
+import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  ArrowLeft,
+  BookOpen,
+  CalendarDays,
+  Camera,
+  ChevronRight,
+  GraduationCap,
+  HelpCircle,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Play,
+  Search,
+  Settings,
+  Sparkles,
+  Sun,
+  UserRound,
+  Wand2,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
+import { QuickCaptureModal } from "@/components/academic/QuickCaptureModal";
+import { GlobalSearchModal } from "@/components/layout/GlobalSearchModal";
+import { useExamGuard, useTheme } from "@/components/providers";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { suppressNextOverlayHistoryBack } from "@/hooks/useMobileBackDismiss";
+import {
+  createSupabaseBrowserClient,
+  isDemoCookieSetClient,
+  isDemoModeEnv,
+  isSupabaseConfigured,
+  setDemoCookieClient,
+} from "@/lib/supabase/client";
+import { cn } from "@/lib/utils";
+
+interface NavItem {
+  href: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  matchPrefix?: boolean;
+}
+
+const PRIMARY_NAV_ITEMS: NavItem[] = [
+  { href: "/", label: "Hôm nay", icon: LayoutDashboard, matchPrefix: false },
+  { href: "/timetable", label: "Lịch học", icon: CalendarDays, matchPrefix: true },
+  { href: "/courses", label: "Học liệu", icon: BookOpen, matchPrefix: true },
+  { href: "/exams", label: "Phòng thi", icon: GraduationCap, matchPrefix: true },
+  { href: "/clarify", label: "Cần hỏi lại", icon: HelpCircle, matchPrefix: true },
+];
+
+const SIDEBAR_NAV_ITEMS: NavItem[] = [
+  ...PRIMARY_NAV_ITEMS,
+  { href: "/settings", label: "Cài đặt", icon: Settings, matchPrefix: true },
+];
+
+export interface AppShellProps {
+  children: React.ReactNode;
+  openClarifyCount?: number;
+}
+
+export function AppShell({ children }: AppShellProps) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const { resolvedTheme, toggleTheme } = useTheme();
+  const { isExamActive, pausedExam, setPausedExam, guardedNavigate } = useExamGuard();
+
+  const [collapsed, setCollapsed] = useState(false);
+  const [isDemoMode, setIsDemoMode] = useState(false);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [chromeHidden, setChromeHidden] = useState(false);
+  const lastScrollYRef = useRef(0);
+  const scrollAccumRef = useRef(0);
+
+  const ROOT_TAB_PATHS = new Set(["/", "/timetable", "/courses", "/exams", "/clarify"]);
+  const showMobileBack = !ROOT_TAB_PATHS.has(pathname);
+
+  const handleLinkClick = (
+    e: React.MouseEvent<HTMLAnchorElement>,
+    href: string
+  ) => {
+    if (isExamActive) {
+      e.preventDefault();
+      guardedNavigate(href);
+    }
+  };
+
+  const handleMobileBack = () => {
+    if (isExamActive) {
+      guardedNavigate("/exams");
+      return;
+    }
+    if (typeof window !== "undefined" && window.history.length > 1) {
+      router.back();
+      return;
+    }
+    if (pathname.startsWith("/courses/")) {
+      router.push("/courses");
+      return;
+    }
+    if (pathname.startsWith("/exams/")) {
+      router.push("/exams");
+      return;
+    }
+    router.push("/");
+  };
+
+  // Reveal chrome when route changes or overlay modals open
+  useEffect(() => {
+    setChromeHidden(false);
+    scrollAccumRef.current = 0;
+    if (typeof window !== "undefined") {
+      lastScrollYRef.current = Math.max(0, window.scrollY);
+    }
+  }, [pathname, searchOpen, quickCaptureOpen, moreMenuOpen]);
+
+  // Facebook-style mobile header & footer auto-hide on downward scroll, reveal on upward scroll
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    let rafId = 0;
+    lastScrollYRef.current = Math.max(0, window.scrollY);
+
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        if (window.innerWidth >= 1024) {
+          setChromeHidden(false);
+          return;
+        }
+        if (searchOpen || quickCaptureOpen || moreMenuOpen) {
+          setChromeHidden(false);
+          return;
+        }
+
+        const currentY = Math.max(0, window.scrollY);
+        const docHeight = document.documentElement.scrollHeight;
+        const maxScroll = docHeight - window.innerHeight;
+
+        // Always keep visible near top
+        if (currentY <= 24) {
+          setChromeHidden(false);
+          lastScrollYRef.current = currentY;
+          scrollAccumRef.current = 0;
+          return;
+        }
+
+        // Ignore bottom rubber-band bounce on iOS
+        if (maxScroll > 0 && currentY >= maxScroll - 6) {
+          lastScrollYRef.current = currentY;
+          return;
+        }
+
+        const dy = currentY - lastScrollYRef.current;
+        lastScrollYRef.current = currentY;
+        if (Math.abs(dy) < 2) return;
+
+        if ((dy > 0 && scrollAccumRef.current < 0) || (dy < 0 && scrollAccumRef.current > 0)) {
+          scrollAccumRef.current = dy;
+        } else {
+          scrollAccumRef.current += dy;
+        }
+
+        if (scrollAccumRef.current >= 14 && currentY > 56) {
+          setChromeHidden(true);
+          scrollAccumRef.current = 0;
+        } else if (scrollAccumRef.current <= -10) {
+          setChromeHidden(false);
+          scrollAccumRef.current = 0;
+        }
+      });
+    };
+
+    const onResize = () => {
+      if (window.innerWidth >= 1024) {
+        setChromeHidden(false);
+      }
+    };
+
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onResize, { passive: true });
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [searchOpen, quickCaptureOpen, moreMenuOpen]);
+
+  // Cmd/Ctrl + K global shortcut for Global Search
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    const demoFlag =
+      isDemoCookieSetClient() ||
+      (typeof window !== "undefined" && window.localStorage.getItem("studyos_demo") === "1") ||
+      (!isSupabaseConfigured() && isDemoModeEnv());
+    setIsDemoMode(demoFlag);
+
+    if (isSupabaseConfigured()) {
+      try {
+        const supabase = createSupabaseBrowserClient();
+        supabase.auth
+          .getUser()
+          .then(({ data }) => {
+            if (!active) return;
+            if (data.user?.email) {
+              setUserEmail(data.user.email);
+            }
+          })
+          .catch(() => {
+            // Ignore transient auth check failures
+          });
+      } catch {
+        // Ignore when Supabase client cannot initialize
+      }
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [pathname]);
+
+  const isRouteActive = (item: NavItem) => {
+    if (item.matchPrefix) {
+      return pathname === item.href || pathname.startsWith(`${item.href}/`);
+    }
+    return pathname === item.href;
+  };
+
+  const handleLogout = async () => {
+    if (isExamActive) {
+      if (moreMenuOpen) {
+        suppressNextOverlayHistoryBack();
+        setMoreMenuOpen(false);
+      }
+      guardedNavigate("/login");
+      return;
+    }
+
+    setSigningOut(true);
+    try {
+      setDemoCookieClient(false);
+      if (typeof window !== "undefined") {
+        window.localStorage.removeItem("studyos_demo");
+      }
+
+      if (isSupabaseConfigured()) {
+        const supabase = createSupabaseBrowserClient();
+        await supabase.auth.signOut();
+      }
+
+      if (moreMenuOpen) {
+        suppressNextOverlayHistoryBack();
+        setMoreMenuOpen(false);
+      }
+
+      toast.success(isDemoMode ? "Đã thoát chế độ dùng thử." : "Đã đăng xuất tài khoản.");
+      router.push("/login");
+      router.refresh();
+    } catch {
+      toast.error("Không thể đăng xuất lúc này. Vui lòng thử lại.");
+    } finally {
+      setSigningOut(false);
+    }
+  };
+
+  const handleMoreMenuNavigate = (href: string) => {
+    suppressNextOverlayHistoryBack();
+    setMoreMenuOpen(false);
+    guardedNavigate(href);
+  };
+
+  const ThemeIcon = resolvedTheme === "dark" ? Sun : Moon;
+  const themeActionLabel =
+    resolvedTheme === "dark" ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối";
+  const isMoreRouteActive =
+    moreMenuOpen ||
+    pathname.startsWith("/profile") ||
+    pathname.startsWith("/settings") ||
+    pathname.startsWith("/exams/generate");
+
+  const showPausedBanner =
+    Boolean(pausedExam) &&
+    pathname !== `/exams/session/${pausedExam?.sessionId}`;
+
+  return (
+    <div className="flex min-h-screen w-full bg-background text-foreground">
+      {/* Desktop Fixed/Collapsible Sidebar (>= 1024px) */}
+      <aside
+        aria-label="Điều hướng chính"
+        className={cn(
+          "sticky top-0 hidden h-screen shrink-0 flex-col border-r border-border bg-card transition-[width] duration-200 lg:flex",
+          collapsed ? "w-[76px]" : "w-[256px]"
+        )}
+      >
+        {/* Sidebar Header */}
+        <div
+          className={cn(
+            "flex h-16 items-center border-b border-border px-3",
+            collapsed ? "justify-center" : "justify-between px-4"
+          )}
+        >
+          {!collapsed && (
+            <Link
+              href="/"
+              onClick={(e) => handleLinkClick(e, "/")}
+              className="flex items-center gap-2.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <img
+                src="/icons/logo-mark.png"
+                alt="Logo H-Study"
+                width={36}
+                height={36}
+                className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-sm"
+              />
+              <div className="leading-tight">
+                <span className="font-heading text-base font-bold tracking-tight text-foreground">
+                  H-Study
+                </span>
+                <span className="block text-[13px] font-medium text-muted-foreground">
+                  Trợ lý học tập cá nhân
+                </span>
+              </div>
+            </Link>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setCollapsed((prev) => !prev)}
+            aria-label={collapsed ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng"}
+            aria-expanded={!collapsed}
+            className="inline-flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {collapsed ? (
+              <PanelLeftOpen className="h-5 w-5" />
+            ) : (
+              <PanelLeftClose className="h-5 w-5" />
+            )}
+          </button>
+        </div>
+
+        {/* Quick Search & Camera Capture in Sidebar */}
+        <div className={cn("space-y-2 px-3 pt-3", collapsed && "flex flex-col items-center")}>
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            aria-label="Tìm kiếm toàn bộ bài học"
+            className={cn(
+              "flex min-h-[44px] w-full items-center gap-2.5 rounded-xl border border-border bg-secondary/50 px-3 py-2 text-[14px] font-semibold text-foreground transition-colors hover:border-primary/40 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              collapsed && "w-11 justify-center px-0"
+            )}
+          >
+            <Search className="h-4 w-4 shrink-0 text-primary" />
+            {!collapsed && (
+              <>
+                <span className="flex-1 text-left truncate">Tìm bài học...</span>
+                <kbd className="rounded-md border border-border bg-card px-1.5 py-0.5 font-mono text-[12px] text-muted-foreground">
+                  ⌘K
+                </kbd>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setQuickCaptureOpen(true)}
+            aria-label="Chụp nhanh bài giảng"
+            className={cn(
+              "flex min-h-[44px] w-full items-center gap-2.5 rounded-xl bg-primary/12 px-3 py-2 text-[14px] font-semibold text-primary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-primary/20",
+              collapsed && "w-11 justify-center px-0"
+            )}
+          >
+            <Camera className="h-4 w-4 shrink-0" />
+            {!collapsed && <span className="truncate">Chụp nhanh bài giảng</span>}
+          </button>
+        </div>
+
+        {/* Trial Mode Banner */}
+        {isDemoMode && (
+          <div className={cn("px-3 pt-2.5", collapsed && "flex justify-center")}>
+            {collapsed ? (
+              <span
+                aria-label="Đang ở chế độ dùng thử"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
+              >
+                <Sparkles className="h-4 w-4" />
+              </span>
+            ) : (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2 text-[13px] text-amber-900 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-200">
+                <span className="flex items-center gap-1.5 font-semibold">
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                  Chế độ dùng thử
+                </span>
+                <span className="rounded-full bg-amber-200/70 px-2 py-0.5 text-[12px] font-semibold dark:bg-amber-900/70">
+                  Trên máy
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Sidebar Links */}
+        <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-3">
+          {SIDEBAR_NAV_ITEMS.map((item) => {
+            const active = isRouteActive(item);
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={(e) => handleLinkClick(e, item.href)}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "group relative flex min-h-[46px] items-center gap-3 rounded-xl px-3 py-2.5 text-[15px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  collapsed && "justify-center px-2",
+                  active
+                    ? "bg-primary/12 text-primary font-bold dark:bg-primary/20"
+                    : "text-muted-foreground hover:bg-muted/80 hover:text-foreground"
+                )}
+              >
+                <Icon className="h-5 w-5 shrink-0" />
+                {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
+              </Link>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => setMoreMenuOpen(true)}
+            aria-label="Thêm chức năng"
+            aria-expanded={moreMenuOpen}
+            className={cn(
+              "flex min-h-[46px] w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[15px] font-medium text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              collapsed && "justify-center px-2",
+              moreMenuOpen && "bg-primary/12 text-primary font-bold dark:bg-primary/20"
+            )}
+          >
+            <Menu className="h-5 w-5 shrink-0" />
+            {!collapsed && <span className="flex-1 truncate text-left">Thêm chức năng</span>}
+          </button>
+        </nav>
+
+        {/* Sidebar Footer: Theme & Clickable Profile Account */}
+        <div className="space-y-2 border-t border-border p-3">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={themeActionLabel}
+            className={cn(
+              "flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-[15px] font-medium text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              collapsed && "justify-center px-2"
+            )}
+          >
+            <ThemeIcon className="h-5 w-5 shrink-0" />
+            {!collapsed && (
+              <span className="truncate">
+                {resolvedTheme === "dark" ? "Chế độ sáng" : "Chế độ tối"}
+              </span>
+            )}
+          </button>
+
+          {collapsed ? (
+            <Link
+              href="/profile"
+              onClick={(e) => handleLinkClick(e, "/profile")}
+              aria-label="Hồ sơ cá nhân"
+              title="Hồ sơ cá nhân"
+              className={cn(
+                "flex min-h-[44px] w-full items-center justify-center rounded-xl px-2 py-2 text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                pathname.startsWith("/profile") && "bg-primary/12 text-primary"
+              )}
+            >
+              <UserRound className="h-5 w-5 shrink-0" />
+            </Link>
+          ) : (
+            <Link
+              href="/profile"
+              onClick={(e) => handleLinkClick(e, "/profile")}
+              className={cn(
+                "flex items-center justify-between gap-2 rounded-xl border border-border bg-background/70 px-3 py-2 transition-colors hover:border-primary/40 hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                pathname.startsWith("/profile") && "border-primary/50 bg-primary/10"
+              )}
+            >
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[14px] font-semibold text-foreground">
+                  {userEmail ?? (isDemoMode ? "Tài khoản dùng thử" : "Góc học tập")}
+                </p>
+                <p className="truncate text-[13px] text-muted-foreground">
+                  {userEmail
+                    ? "Hồ sơ cá nhân · Đám mây"
+                    : isDemoMode
+                      ? "Hồ sơ cá nhân · Trên máy"
+                      : "Hồ sơ cá nhân"}
+                </p>
+              </div>
+              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+            </Link>
+          )}
+
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            disabled={signingOut}
+            aria-label={isDemoMode && !userEmail ? "Thoát chế độ dùng thử" : "Đăng xuất"}
+            className={cn(
+              "flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-[15px] font-medium text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+              collapsed && "justify-center px-2"
+            )}
+          >
+            <LogOut className="h-5 w-5 shrink-0" />
+            {!collapsed && (
+              <span className="truncate">
+                {isDemoMode && !userEmail ? "Thoát dùng thử" : "Đăng xuất"}
+              </span>
+            )}
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Column */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Mobile & iPad Mini 7 Compact Top Header (< 1024px) — Facebook-style auto-hide/show */}
+        <header
+          data-chrome-hidden={chromeHidden ? "true" : "false"}
+          className={cn(
+            "fixed inset-x-0 top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-card/95 px-3 backdrop-blur-md transition-transform duration-200 ease-out motion-reduce:transition-none sm:px-4 lg:hidden",
+            chromeHidden ? "-translate-y-full pointer-events-none" : "translate-y-0"
+          )}
+        >
+          <div className="flex min-w-0 items-center gap-1.5">
+            {showMobileBack && (
+              <button
+                type="button"
+                onClick={handleMobileBack}
+                aria-label="Quay lại trang trước"
+                className="inline-flex h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ArrowLeft className="h-5 w-5" />
+              </button>
+            )}
+            <Link
+              href="/"
+              onClick={(e) => handleLinkClick(e, "/")}
+              className="flex items-center gap-2 rounded-xl py-1 pr-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <img
+                src="/icons/logo-mark.png"
+                alt="Logo H-Study"
+                width={32}
+                height={32}
+                className="h-8 w-8 shrink-0 rounded-xl object-cover shadow-sm"
+              />
+              <span className="font-heading text-base font-bold tracking-tight text-foreground">
+                H-Study
+              </span>
+            </Link>
+            {isDemoMode && !showMobileBack && (
+              <Badge variant="warning" className="shrink-0 text-[12px]">
+                Dùng thử
+              </Badge>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Tìm kiếm toàn bộ bài học"
+              className="inline-flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Search className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setQuickCaptureOpen(true)}
+              aria-label="Chụp nhanh bài giảng"
+              className="inline-flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-primary transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Camera className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={themeActionLabel}
+              className="inline-flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ThemeIcon className="h-5 w-5" />
+            </button>
+          </div>
+        </header>
+
+        {/* Main Bento Workspace */}
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 pt-[4.5rem] pb-[calc(6rem+env(safe-area-inset-bottom,0px))] sm:px-6 lg:px-8 lg:py-7 lg:pb-10">
+          {showPausedBanner && pausedExam && (
+            <div
+              role="region"
+              aria-label="Bài thi đang tạm dừng"
+              className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50/90 px-4 py-3 text-amber-950 shadow-sm dark:border-amber-700/70 dark:bg-amber-950/45 dark:text-amber-100"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="text-[13px] font-semibold uppercase tracking-wide text-amber-800 dark:text-amber-300">
+                  Bài làm đang tạm dừng
+                </p>
+                <p className="truncate font-heading text-[15px] font-bold">
+                  {pausedExam.title}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => router.push(`/exams/session/${pausedExam.sessionId}`)}
+                  className="min-h-[40px]"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  Tiếp tục làm bài
+                </Button>
+                <button
+                  type="button"
+                  onClick={() => setPausedExam(null)}
+                  aria-label="Ẩn thông báo bài làm tạm dừng"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-amber-800 transition-colors hover:bg-amber-200/60 dark:text-amber-200 dark:hover:bg-amber-900/60"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {children}
+        </main>
+      </div>
+
+      {/* Facebook-style Floating Pill Bottom Tab Bar (< 1024px) */}
+      <nav
+        aria-label="Thanh điều hướng nhanh"
+        data-chrome-hidden={chromeHidden ? "true" : "false"}
+        className={cn(
+          "fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 mx-auto max-w-md rounded-full border border-border/80 bg-card/95 px-2 py-1.5 shadow-[0_8px_28px_rgba(0,0,0,0.12)] backdrop-blur-md transition-transform duration-200 ease-out motion-reduce:transition-none dark:shadow-[0_8px_28px_rgba(0,0,0,0.45)] lg:hidden",
+          chromeHidden ? "translate-y-[calc(100%+2rem)] pointer-events-none" : "translate-y-0"
+        )}
+      >
+        <div className="flex items-center justify-between gap-0.5">
+          {PRIMARY_NAV_ITEMS.map((item) => {
+            const active = isRouteActive(item);
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={(e) => handleLinkClick(e, item.href)}
+                aria-label={item.label}
+                title={item.label}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "inline-flex min-h-[44px] min-w-[48px] items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  active
+                    ? "bg-primary/15 px-4 text-primary"
+                    : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+                )}
+              >
+                <Icon className="h-5 w-5 shrink-0" />
+              </Link>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => setMoreMenuOpen(true)}
+            aria-label="Mở menu chức năng"
+            title="Thêm chức năng"
+            aria-expanded={moreMenuOpen}
+            className={cn(
+              "inline-flex min-h-[44px] min-w-[48px] items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              isMoreRouteActive
+                ? "bg-primary/15 px-4 text-primary"
+                : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+            )}
+          >
+            <Menu className="h-5 w-5 shrink-0" />
+          </button>
+        </div>
+      </nav>
+
+      {/* More Menu Drawer (≡) */}
+      <Dialog open={moreMenuOpen} onOpenChange={setMoreMenuOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Menu className="h-5 w-5 text-primary" />
+              Menu &amp; Chức năng
+            </DialogTitle>
+            <DialogDescription>
+              Truy cập nhanh hồ sơ cá nhân, công cụ AI, tìm kiếm bài học và cài đặt hệ thống.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="mt-5 space-y-5">
+            {/* Account Summary Card */}
+            <button
+              type="button"
+              onClick={() => handleMoreMenuNavigate("/profile")}
+              className="flex w-full items-center justify-between gap-3 rounded-2xl border border-border bg-muted/35 p-3.5 text-left transition-colors hover:border-primary/40 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
+                  <UserRound className="h-5 w-5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate font-heading text-[15px] font-bold text-foreground">
+                    {userEmail ?? (isDemoMode ? "Tài khoản dùng thử" : "Góc học tập")}
+                  </p>
+                  <p className="truncate text-[13px] text-muted-foreground">
+                    Hồ sơ cá nhân &amp; mục tiêu học tập
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+            </button>
+
+            {/* Primary & Extra Navigation Tools */}
+            <div className="space-y-2">
+              <p className="px-1 text-[12px] font-bold uppercase tracking-wider text-muted-foreground">
+                Công cụ &amp; Học tập
+              </p>
+
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleMoreMenuNavigate("/profile")}
+                  className={cn(
+                    "flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl border border-border bg-card px-3.5 py-2.5 text-left text-[15px] font-semibold transition-colors hover:border-primary/40 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    pathname.startsWith("/profile") && "border-primary/50 bg-primary/10 text-primary"
+                  )}
+                >
+                  <span className="flex items-center gap-3">
+                    <UserRound className="h-5 w-5 text-primary" />
+                    Hồ sơ cá nhân
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleMoreMenuNavigate("/exams/generate")}
+                  className={cn(
+                    "flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl border border-border bg-card px-3.5 py-2.5 text-left text-[15px] font-semibold transition-colors hover:border-primary/40 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    pathname.startsWith("/exams/generate") &&
+                      "border-primary/50 bg-primary/10 text-primary"
+                  )}
+                >
+                  <span className="flex items-center gap-3">
+                    <Wand2 className="h-5 w-5 text-primary" />
+                    Tạo đề &amp; Đề cương AI
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    suppressNextOverlayHistoryBack();
+                    setMoreMenuOpen(false);
+                    setSearchOpen(true);
+                  }}
+                  className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl border border-border bg-card px-3.5 py-2.5 text-left text-[15px] font-semibold transition-colors hover:border-primary/40 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span className="flex items-center gap-3">
+                    <Search className="h-5 w-5 text-primary" />
+                    Tìm kiếm bài học
+                  </span>
+                  <kbd className="rounded-md border border-border bg-muted px-2 py-0.5 font-mono text-[12px] text-muted-foreground">
+                    ⌘K
+                  </kbd>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    suppressNextOverlayHistoryBack();
+                    setMoreMenuOpen(false);
+                    setQuickCaptureOpen(true);
+                  }}
+                  className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl border border-border bg-card px-3.5 py-2.5 text-left text-[15px] font-semibold transition-colors hover:border-primary/40 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span className="flex items-center gap-3">
+                    <Camera className="h-5 w-5 text-primary" />
+                    Chụp nhanh bài giảng
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleMoreMenuNavigate("/clarify")}
+                  className={cn(
+                    "flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl border border-border bg-card px-3.5 py-2.5 text-left text-[15px] font-semibold transition-colors hover:border-primary/40 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    pathname.startsWith("/clarify") && "border-primary/50 bg-primary/10 text-primary"
+                  )}
+                >
+                  <span className="flex items-center gap-3">
+                    <HelpCircle className="h-5 w-5 text-primary" />
+                    Cần hỏi lại
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                </button>
+              </div>
+            </div>
+
+            {/* Preferences & Account Actions */}
+            <div className="space-y-2 border-t border-border pt-4">
+              <p className="px-1 text-[12px] font-bold uppercase tracking-wider text-muted-foreground">
+                Hệ thống &amp; Tài khoản
+              </p>
+
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleMoreMenuNavigate("/settings")}
+                  className={cn(
+                    "flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl border border-border bg-card px-3.5 py-2.5 text-left text-[15px] font-semibold transition-colors hover:border-primary/40 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    pathname.startsWith("/settings") &&
+                      "border-primary/50 bg-primary/10 text-primary"
+                  )}
+                >
+                  <span className="flex items-center gap-3">
+                    <Settings className="h-5 w-5 text-muted-foreground" />
+                    Cài đặt
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  aria-label={themeActionLabel}
+                  className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl border border-border bg-card px-3.5 py-2.5 text-left text-[15px] font-semibold transition-colors hover:border-primary/40 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span className="flex items-center gap-3">
+                    <ThemeIcon className="h-5 w-5 text-primary" />
+                    Chuyển Sáng/Tối
+                  </span>
+                  <span className="rounded-full bg-secondary px-2.5 py-0.5 text-[12px] font-semibold text-secondary-foreground">
+                    {resolvedTheme === "dark" ? "Đang tối" : "Đang sáng"}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleLogout()}
+                  disabled={signingOut}
+                  className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-3.5 py-2.5 text-left text-[15px] font-semibold text-destructive transition-colors hover:bg-destructive/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                >
+                  <span className="flex items-center gap-3">
+                    <LogOut className="h-5 w-5" />
+                    {isDemoMode && !userEmail ? "Thoát dùng thử" : "Đăng xuất"}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Global Search & Quick Camera Capture Modals */}
+      <GlobalSearchModal open={searchOpen} onOpenChange={setSearchOpen} />
+      <QuickCaptureModal open={quickCaptureOpen} onOpenChange={setQuickCaptureOpen} />
+    </div>
+  );
+}
