@@ -11,9 +11,15 @@ import {
 import { isSupabaseConfigured } from "@/lib/supabase/client";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
+import type { DocumentFileType } from "@/types/database";
+
 export const runtime = "nodejs";
 
-function inferMimeType(fileName: string, rawMime: string, fileType: "pdf" | "image"): string {
+function inferMimeType(
+  fileName: string,
+  rawMime: string,
+  fileType: DocumentFileType
+): string {
   const normalized = rawMime.split(";")[0]?.trim().toLowerCase();
   if (normalized && normalized !== "application/octet-stream") {
     return normalized;
@@ -22,6 +28,20 @@ function inferMimeType(fileName: string, rawMime: string, fileType: "pdf" | "ima
   if (lower.endsWith(".pdf") || fileType === "pdf") return "application/pdf";
   if (lower.endsWith(".webp")) return "image/webp";
   if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+  if (lower.endsWith(".docx")) {
+    return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  }
+  if (lower.endsWith(".doc") || fileType === "word") return "application/msword";
+  if (lower.endsWith(".pptx")) {
+    return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+  }
+  if (lower.endsWith(".ppt") || fileType === "powerpoint") {
+    return "application/vnd.ms-powerpoint";
+  }
+  if (lower.endsWith(".xlsx")) {
+    return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  }
+  if (lower.endsWith(".xls") || fileType === "excel") return "application/vnd.ms-excel";
   return "image/png";
 }
 
@@ -130,11 +150,9 @@ export async function POST(request: NextRequest) {
         .eq("user_id", user.id);
     }
 
-    const effectiveMime = inferMimeType(
-      fileEntry.name || title,
-      fileEntry.type,
-      validation.fileType
-    );
+    const effectiveMime =
+      validation.normalizedMime ||
+      inferMimeType(fileEntry.name || title, fileEntry.type, validation.fileType);
     const bytes = new Uint8Array(await fileEntry.arrayBuffer());
 
     const uploaded = await uploadSmallFileToDrive(accessToken, {
@@ -177,23 +195,48 @@ export async function POST(request: NextRequest) {
     const isSnapshot =
       isSnapshotField === "true" || isSnapshotField === "1";
 
-    const { data: document, error: insertError } = await supabase
+    const linkedDocField = formData.get("linkedDocumentId");
+    const linkedDocumentId =
+      typeof linkedDocField === "string" && linkedDocField.trim().length > 0
+        ? linkedDocField.trim()
+        : null;
+
+    const basePayload = {
+      user_id: user.id,
+      course_id: courseId,
+      chapter_id: chapterId,
+      title,
+      file_type: validation.fileType,
+      mime_type: effectiveMime,
+      drive_file_id: uploaded.id,
+      file_size_bytes: uploaded.sizeBytes,
+      page_count: pageCount,
+      last_read_page: 1,
+      is_snapshot: isSnapshot,
+    };
+
+    let { data: document, error: insertError } = await supabase
       .from("documents")
       .insert({
-        user_id: user.id,
-        course_id: courseId,
-        chapter_id: chapterId,
-        title,
-        file_type: validation.fileType,
-        mime_type: effectiveMime,
-        drive_file_id: uploaded.id,
-        file_size_bytes: uploaded.sizeBytes,
-        page_count: pageCount,
-        last_read_page: 1,
-        is_snapshot: isSnapshot,
+        ...basePayload,
+        ...(linkedDocumentId ? { linked_document_id: linkedDocumentId } : {}),
       })
       .select("*")
       .single();
+
+    if (
+      insertError &&
+      linkedDocumentId &&
+      insertError.message.toLowerCase().includes("linked_document_id")
+    ) {
+      const fallback = await supabase
+        .from("documents")
+        .insert(basePayload)
+        .select("*")
+        .single();
+      document = fallback.data;
+      insertError = fallback.error;
+    }
 
     if (insertError) {
       return NextResponse.json(

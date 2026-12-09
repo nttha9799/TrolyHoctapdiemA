@@ -1,26 +1,25 @@
+import type { DocumentFileType } from "@/types/database";
+
 export const ALLOWED_UPLOAD_MIMES = new Set([
   "application/pdf",
   "image/png",
   "image/jpeg",
   "image/webp",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-powerpoint",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 ]);
+
+export const DOCUMENT_FILE_INPUT_ACCEPT =
+  ".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.ppt,.pptx,.xls,.xlsx,application/pdf,image/png,image/jpeg,image/webp,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 export const MAX_DIRECT_UPLOAD_BYTES = Math.floor(3.5 * 1024 * 1024); // 3.5 MB (safe under Vercel 4.5 MB limit)
 
 export const STUDYOS_DRIVE_FOLDER_NAME = "StudyOS_Library";
 export const GOOGLE_DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
-
-const SLIDE_OR_DOC_ERROR =
-  "Hãy xuất Slide sang PDF để xem chuẩn font tiếng Việt và gắn ghi chú theo trang";
-
-const BLOCKED_OFFICE_EXTENSIONS = new Set([".pptx", ".ppt", ".docx", ".doc"]);
-
-const BLOCKED_OFFICE_MIMES = new Set([
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  "application/vnd.ms-powerpoint",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "application/msword",
-]);
 
 const EXTENSION_TO_MIME: Record<string, string> = {
   ".pdf": "application/pdf",
@@ -28,6 +27,25 @@ const EXTENSION_TO_MIME: Record<string, string> = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
+  ".doc": "application/msword",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".ppt": "application/vnd.ms-powerpoint",
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".xls": "application/vnd.ms-excel",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+};
+
+const MIME_TO_FILE_TYPE: Record<string, DocumentFileType> = {
+  "application/pdf": "pdf",
+  "image/png": "image",
+  "image/jpeg": "image",
+  "image/webp": "image",
+  "application/msword": "word",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "word",
+  "application/vnd.ms-powerpoint": "powerpoint",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "powerpoint",
+  "application/vnd.ms-excel": "excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "excel",
 };
 
 function getFileExtension(fileName: string): string {
@@ -42,12 +60,11 @@ function normalizeMimeType(mimeType: string): string {
 }
 
 export type ValidateUploadFileResult =
-  | { ok: true; fileType: "pdf" | "image" }
+  | { ok: true; fileType: DocumentFileType; normalizedMime: string }
   | { ok: false; error: string };
 
 /**
- * Validates uploaded textbook/image metadata against StudyOS format rules.
- * Explicitly rejects PowerPoint/Word files with an actionable Vietnamese prompt to export to PDF.
+ * Validates uploaded textbook, slide, worksheet, or image metadata against THA format rules.
  */
 export function validateUploadFile(
   fileName: string,
@@ -56,31 +73,26 @@ export function validateUploadFile(
   const ext = getFileExtension(fileName);
   const normalizedMime = normalizeMimeType(mimeType);
 
-  if (
-    BLOCKED_OFFICE_EXTENSIONS.has(ext) ||
-    BLOCKED_OFFICE_MIMES.has(normalizedMime)
-  ) {
-    return {
-      ok: false,
-      error: SLIDE_OR_DOC_ERROR,
-    };
-  }
-
   let effectiveMime = normalizedMime;
   if (!effectiveMime || effectiveMime === "application/octet-stream") {
     effectiveMime = EXTENSION_TO_MIME[ext] ?? "";
+  } else if (!ALLOWED_UPLOAD_MIMES.has(effectiveMime) && EXTENSION_TO_MIME[ext]) {
+    // Handle browsers that send vendor/variant MIME strings for .docx/.xlsx/.pptx
+    effectiveMime = EXTENSION_TO_MIME[ext];
   }
 
   if (!ALLOWED_UPLOAD_MIMES.has(effectiveMime)) {
     return {
       ok: false,
-      error: "Chỉ hỗ trợ định dạng PDF, PNG, JPG, JPEG hoặc WEBP.",
+      error:
+        "Chỉ hỗ trợ định dạng PDF, Ảnh (PNG/JPG/WEBP), Word (DOC/DOCX), PowerPoint (PPT/PPTX) và Excel (XLS/XLSX).",
     };
   }
 
   return {
     ok: true,
-    fileType: effectiveMime === "application/pdf" ? "pdf" : "image",
+    fileType: MIME_TO_FILE_TYPE[effectiveMime] ?? "pdf",
+    normalizedMime: effectiveMime,
   };
 }
 
@@ -435,4 +447,30 @@ export async function fetchDriveFileResponse(
       headers,
     }
   );
+}
+
+/**
+ * Moves a Google Drive file to the user's Trash (recoverable for 30 days).
+ * Returns true if trashed or already absent (404).
+ */
+export async function trashDriveFile(
+  accessToken: string,
+  fileId: string
+): Promise<boolean> {
+  const response = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}`,
+    {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ trashed: true }),
+    }
+  );
+
+  if (response.status === 404) {
+    return true;
+  }
+  return response.ok;
 }

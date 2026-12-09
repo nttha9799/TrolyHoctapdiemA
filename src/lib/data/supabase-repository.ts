@@ -35,6 +35,7 @@ import type {
   GlobalSearchResult,
   Note,
   PdfAnnotation,
+  PdfAnnotationPosition,
   PrepChecklist,
   PrepChecklistItem,
   Question,
@@ -1539,23 +1540,44 @@ export class SupabaseRepository implements StudyOSRepository {
     const supabase = this.getClient();
     const user = await this.requireUser();
 
-    const { data, error } = await supabase
+    const basePayload = {
+      user_id: user.id,
+      course_id: parsed.course_id,
+      chapter_id: parsed.chapter_id ?? null,
+      title: parsed.title,
+      file_type: parsed.file_type,
+      mime_type: parsed.mime_type,
+      drive_file_id: parsed.drive_file_id,
+      file_size_bytes: Math.round(parsed.file_size_bytes),
+      page_count: parsed.page_count ?? null,
+      last_read_page: parsed.last_read_page ?? 1,
+      is_snapshot: parsed.is_snapshot ?? false,
+    };
+
+    let { data, error } = await supabase
       .from("documents")
       .insert({
-        user_id: user.id,
-        course_id: parsed.course_id,
-        chapter_id: parsed.chapter_id ?? null,
-        title: parsed.title,
-        file_type: parsed.file_type,
-        mime_type: parsed.mime_type,
-        drive_file_id: parsed.drive_file_id,
-        file_size_bytes: Math.round(parsed.file_size_bytes),
-        page_count: parsed.page_count ?? null,
-        last_read_page: parsed.last_read_page ?? 1,
-        is_snapshot: parsed.is_snapshot ?? false,
+        ...basePayload,
+        ...(parsed.linked_document_id
+          ? { linked_document_id: parsed.linked_document_id }
+          : {}),
       })
       .select("*")
       .single();
+
+    if (
+      error &&
+      parsed.linked_document_id &&
+      error.message.toLowerCase().includes("linked_document_id")
+    ) {
+      const fallback = await supabase
+        .from("documents")
+        .insert(basePayload)
+        .select("*")
+        .single();
+      data = fallback.data;
+      error = fallback.error;
+    }
 
     if (error) {
       throw new Error(`Failed to create document: ${error.message}`);
@@ -1581,14 +1603,35 @@ export class SupabaseRepository implements StudyOSRepository {
     if (parsed.last_read_page !== undefined) {
       payload.last_read_page = parsed.last_read_page;
     }
+    if (parsed.linked_document_id !== undefined) {
+      payload.linked_document_id = parsed.linked_document_id;
+    }
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from("documents")
       .update(payload)
       .eq("id", id)
       .eq("user_id", user.id)
       .select("*")
       .single();
+
+    if (
+      error &&
+      parsed.linked_document_id !== undefined &&
+      error.message.toLowerCase().includes("linked_document_id")
+    ) {
+      const fallbackPayload = { ...payload };
+      delete fallbackPayload.linked_document_id;
+      const fallback = await supabase
+        .from("documents")
+        .update(fallbackPayload)
+        .eq("id", id)
+        .eq("user_id", user.id)
+        .select("*")
+        .single();
+      data = fallback.data;
+      error = fallback.error;
+    }
 
     if (error) {
       throw new Error(`Failed to update document: ${error.message}`);
@@ -1663,7 +1706,11 @@ export class SupabaseRepository implements StudyOSRepository {
 
   async updatePdfAnnotation(
     id: string,
-    patch: { note_content?: string | null; color?: string }
+    patch: {
+      note_content?: string | null;
+      color?: string;
+      position_data?: PdfAnnotationPosition;
+    }
   ): Promise<PdfAnnotation> {
     const parsed = updatePdfAnnotationSchema.parse(patch);
     const supabase = this.getClient();
@@ -1675,6 +1722,9 @@ export class SupabaseRepository implements StudyOSRepository {
     }
     if (parsed.color !== undefined) {
       payload.color = parsed.color;
+    }
+    if (parsed.position_data !== undefined) {
+      payload.position_data = parsed.position_data;
     }
 
     const { data, error } = await supabase

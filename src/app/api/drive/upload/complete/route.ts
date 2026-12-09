@@ -15,6 +15,7 @@ const completeUploadSchema = z.object({
   chapterId: z.string().trim().nullable().optional(),
   pageCount: z.number().int().positive().nullable().optional(),
   isSnapshot: z.boolean().optional(),
+  linkedDocumentId: z.string().trim().nullable().optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -55,23 +56,44 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: validation.error }, { status: 400 });
   }
 
-  const { data: document, error: insertError } = await supabase
+  const basePayload = {
+    user_id: user.id,
+    course_id: parsed.data.courseId,
+    chapter_id: parsed.data.chapterId ?? null,
+    title: parsed.data.title,
+    file_type: validation.fileType,
+    mime_type: validation.normalizedMime,
+    drive_file_id: parsed.data.driveFileId,
+    file_size_bytes: Math.round(parsed.data.fileSizeBytes),
+    page_count: parsed.data.pageCount ?? null,
+    last_read_page: 1,
+    is_snapshot: parsed.data.isSnapshot ?? false,
+  };
+
+  let { data: document, error: insertError } = await supabase
     .from("documents")
     .insert({
-      user_id: user.id,
-      course_id: parsed.data.courseId,
-      chapter_id: parsed.data.chapterId ?? null,
-      title: parsed.data.title,
-      file_type: validation.fileType,
-      mime_type: parsed.data.mimeType,
-      drive_file_id: parsed.data.driveFileId,
-      file_size_bytes: Math.round(parsed.data.fileSizeBytes),
-      page_count: parsed.data.pageCount ?? null,
-      last_read_page: 1,
-      is_snapshot: parsed.data.isSnapshot ?? false,
+      ...basePayload,
+      ...(parsed.data.linkedDocumentId
+        ? { linked_document_id: parsed.data.linkedDocumentId }
+        : {}),
     })
     .select("*")
     .single();
+
+  if (
+    insertError &&
+    parsed.data.linkedDocumentId &&
+    insertError.message.toLowerCase().includes("linked_document_id")
+  ) {
+    const fallback = await supabase
+      .from("documents")
+      .insert(basePayload)
+      .select("*")
+      .single();
+    document = fallback.data;
+    insertError = fallback.error;
+  }
 
   if (insertError) {
     return NextResponse.json(

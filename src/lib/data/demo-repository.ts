@@ -26,6 +26,7 @@ import type {
   GlobalSearchResult,
   Note,
   PdfAnnotation,
+  PdfAnnotationPosition,
   PrepChecklist,
   Question,
   ReviewRating,
@@ -1277,6 +1278,7 @@ export class DemoRepository implements StudyOSRepository {
       page_count: parsed.page_count ?? null,
       last_read_page: parsed.last_read_page ?? 1,
       is_snapshot: parsed.is_snapshot ?? false,
+      linked_document_id: parsed.linked_document_id ?? null,
       created_at: nowIso,
       updated_at: nowIso,
     };
@@ -1311,6 +1313,9 @@ export class DemoRepository implements StudyOSRepository {
         : {}),
       ...(parsed.last_read_page !== undefined
         ? { last_read_page: parsed.last_read_page }
+        : {}),
+      ...(parsed.linked_document_id !== undefined
+        ? { linked_document_id: parsed.linked_document_id }
         : {}),
       updated_at: new Date().toISOString(),
     };
@@ -1381,7 +1386,11 @@ export class DemoRepository implements StudyOSRepository {
 
   async updatePdfAnnotation(
     id: string,
-    patch: { note_content?: string | null; color?: string }
+    patch: {
+      note_content?: string | null;
+      color?: string;
+      position_data?: PdfAnnotationPosition;
+    }
   ): Promise<PdfAnnotation> {
     const parsed = updatePdfAnnotationSchema.parse(patch);
     const dataset = await loadDemoDataset();
@@ -1396,6 +1405,9 @@ export class DemoRepository implements StudyOSRepository {
         ? { note_content: parsed.note_content }
         : {}),
       ...(parsed.color !== undefined ? { color: parsed.color } : {}),
+      ...(parsed.position_data !== undefined
+        ? { position_data: parsed.position_data }
+        : {}),
     };
 
     await saveDemoDataset({

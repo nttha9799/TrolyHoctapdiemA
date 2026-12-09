@@ -15,12 +15,15 @@ import {
   CalendarClock,
   CheckCircle2,
   Clock,
+  Download,
+  ExternalLink,
   FilePlus2,
   FileText,
   Globe,
   GraduationCap,
   HelpCircle,
   Layers,
+  Link2,
   Loader2,
   MapPin,
   Pencil,
@@ -55,6 +58,7 @@ import {
 } from "@/components/academic/academic-labels";
 import { MilestoneModal } from "@/components/academic/MilestoneModal";
 import { ExamBuilderModal } from "@/components/exam/ExamBuilderModal";
+import { DeleteDocumentDialog } from "@/components/pdf/DeleteDocumentDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -79,9 +83,18 @@ import {
   resolveClientRepository,
   type CourseHubData,
 } from "@/lib/data/repository";
-import { putCachedPdf } from "@/lib/db/dexie";
-import { MAX_DIRECT_UPLOAD_BYTES, validateUploadFile } from "@/lib/drive/client";
+import {
+  getDocumentDownloadUrl,
+  getDocumentTypeMeta,
+  getGoogleDriveViewUrl,
+  groupCourseDocuments,
+  isPreviewableDocument,
+  type GroupedCourseDocument,
+} from "@/lib/documents";
+import { DOCUMENT_FILE_INPUT_ACCEPT } from "@/lib/drive/client";
+import { uploadStudyDocumentBatch } from "@/lib/drive/upload-client";
 import { playSfx } from "@/lib/sfx";
+import { isDemoCookieSetClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import {
   COURSE_CATEGORY_LABELS,
   cn,
@@ -116,8 +129,10 @@ export default function CourseHubPage() {
   const [deleteChapterTarget, setDeleteChapterTarget] = useState<Chapter | null>(null);
   const [reviewPromptChapter, setReviewPromptChapter] = useState<Chapter | null>(null);
   const docFileInputRef = useRef<HTMLInputElement | null>(null);
+  const pairTargetDocIdRef = useRef<string | null>(null);
   const [uploadingDoc, setUploadingDoc] = useState(false);
   const [uploadDocProgress, setUploadDocProgress] = useState(0);
+  const [deleteDocGroup, setDeleteDocGroup] = useState<GroupedCourseDocument | null>(null);
 
   const {
     data: hub,
@@ -295,177 +310,40 @@ export default function CourseHubPage() {
   const handleUploadCourseDocument = async (
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
-    const file = e.target.files?.[0];
+    const fileList = Array.from(e.target.files ?? []);
     e.target.value = "";
-    if (!file) return;
-
-    const validation = validateUploadFile(file.name, file.type);
-    if (!validation.ok) {
-      toast.error(validation.error);
-      return;
-    }
+    const explicitLinkTargetId = pairTargetDocIdRef.current;
+    pairTargetDocIdRef.current = null;
+    if (fileList.length === 0) return;
 
     setUploadingDoc(true);
-    setUploadDocProgress(15);
+    setUploadDocProgress(10);
 
     try {
-      const repo = await resolveClientRepository();
       const targetChapterId = orderedChapters[0]?.id ?? null;
-      const cleanTitle = file.name.replace(/\.[^/.]+$/, "");
-      const effectiveMime =
-        file.type ||
-        (validation.fileType === "pdf" ? "application/pdf" : "image/png");
-
-      let createdDoc: StudyDocument;
-
-      if (repo.mode === "demo") {
-        setUploadDocProgress(55);
-        createdDoc = await repo.createDocument({
-          course_id: courseId,
-          chapter_id: targetChapterId,
-          title: cleanTitle,
-          file_type: validation.fileType,
-          mime_type: effectiveMime,
-          drive_file_id: `demo-upload-${Date.now()}`,
-          file_size_bytes: file.size,
-          last_read_page: 1,
-          is_snapshot: false,
-        });
-        await putCachedPdf(
-          createdDoc.id,
-          createdDoc.updated_at,
-          file,
-          createdDoc.title
-        );
-        setUploadDocProgress(100);
-      } else {
-        const settings = await repo.getUserSettings();
-        if (!settings?.has_google_drive_connected) {
-          toast.error(
-            "Vui lòng kết nối Google Drive trong Cài đặt trước khi tải lên Cloud."
-          );
-          return;
-        }
-
-        let uploadedDoc: StudyDocument | null = null;
-        try {
-          const initRes = await fetch("/api/drive/upload/init", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              fileName: file.name,
-              mimeType: effectiveMime,
-              fileSizeBytes: file.size,
-            }),
-          });
-          if (!initRes.ok) {
-            const errJson = (await initRes.json().catch(() => ({}))) as {
-              error?: string;
-            };
-            throw new Error(
-              errJson.error || "Không thể khởi tạo phiên tải lên Drive."
-            );
-          }
-          const { uploadUrl } = (await initRes.json()) as { uploadUrl: string };
-
-          const driveFileId = await new Promise<string>((resolve, reject) => {
-            const xhr = new XMLHttpRequest();
-            xhr.open("PUT", uploadUrl, true);
-            xhr.setRequestHeader("Content-Type", effectiveMime);
-            xhr.upload.onprogress = (ev) => {
-              if (ev.lengthComputable && ev.total > 0) {
-                setUploadDocProgress(
-                  Math.min(95, Math.round((ev.loaded / ev.total) * 95))
-                );
-              }
-            };
-            xhr.onload = () => {
-              if (xhr.status >= 200 && xhr.status < 300) {
-                try {
-                  const parsed = JSON.parse(xhr.responseText || "{}") as {
-                    id?: string;
-                  };
-                  if (parsed.id) resolve(parsed.id);
-                  else reject(new Error("Thiếu driveFileId phản hồi."));
-                } catch {
-                  reject(new Error("Phản hồi Google Drive không hợp lệ."));
-                }
-              } else {
-                reject(new Error(`Drive PUT lỗi (${xhr.status})`));
-              }
-            };
-            xhr.onerror = () =>
-              reject(new Error("Lỗi mạng hoặc CORS khi tải trực tiếp lên Drive."));
-            xhr.send(file);
-          });
-
-          const completeRes = await fetch("/api/drive/upload/complete", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              driveFileId,
-              title: cleanTitle,
-              mimeType: effectiveMime,
-              fileSizeBytes: file.size,
-              courseId,
-              chapterId: targetChapterId,
-              isSnapshot: false,
-            }),
-          });
-          if (!completeRes.ok) {
-            const errJson = (await completeRes.json().catch(() => ({}))) as {
-              error?: string;
-            };
-            throw new Error(errJson.error || "Lưu metadata tài liệu thất bại.");
-          }
-          const completeJson = (await completeRes.json()) as {
-            document: StudyDocument;
-          };
-          uploadedDoc = completeJson.document;
-        } catch (resumableErr) {
-          if (file.size <= MAX_DIRECT_UPLOAD_BYTES) {
-            const formData = new FormData();
-            formData.append("file", file);
-            formData.append("title", cleanTitle);
-            formData.append("courseId", courseId);
-            if (targetChapterId) formData.append("chapterId", targetChapterId);
-            formData.append("isSnapshot", "false");
-
-            setUploadDocProgress(70);
-            const fallbackRes = await fetch("/api/drive/upload", {
-              method: "POST",
-              body: formData,
-            });
-            if (!fallbackRes.ok) {
-              const errJson = (await fallbackRes.json().catch(() => ({}))) as {
-                error?: string;
-              };
-              throw new Error(errJson.error || "Tải lên Google Drive thất bại.");
-            }
-            const fallbackJson = (await fallbackRes.json()) as {
-              document: StudyDocument;
-            };
-            uploadedDoc = fallbackJson.document;
-          } else {
-            throw resumableErr;
-          }
-        }
-
-        if (!uploadedDoc) {
-          throw new Error("Không nhận được thông tin tài liệu sau khi tải lên.");
-        }
-        createdDoc = uploadedDoc;
-        await putCachedPdf(
-          createdDoc.id,
-          createdDoc.updated_at,
-          file,
-          createdDoc.title
-        );
-        setUploadDocProgress(100);
-      }
+      const { uploaded, pairedCount } = await uploadStudyDocumentBatch({
+        files: fileList,
+        courseId,
+        chapterId: targetChapterId,
+        explicitLinkTargetId,
+        existingDocuments: hub?.documents ?? [],
+        onProgress: setUploadDocProgress,
+      });
 
       invalidateHub();
-      toast.success(`Đã tải lên "${createdDoc.title}" vào thư viện môn học!`);
+      if (uploaded.length === 1) {
+        toast.success(
+          pairedCount > 0
+            ? `Đã tải "${uploaded[0].title}" và gộp chung với bản tương ứng!`
+            : `Đã tải lên "${uploaded[0].title}" vào thư viện môn học!`
+        );
+      } else {
+        toast.success(
+          pairedCount > 0
+            ? `Đã tải lên ${uploaded.length} tài liệu và tự động gộp ${pairedCount} cặp bản trùng tên!`
+            : `Đã tải lên ${uploaded.length} tài liệu vào thư viện môn học!`
+        );
+      }
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Tải lên tài liệu thất bại."
@@ -534,6 +412,8 @@ export default function CourseHubPage() {
   }
 
   const { course, semester, documents, clarifyItems, latestExam, schedules, stats } = hub;
+  const groupedDocuments = groupCourseDocuments(documents);
+  const isCloudDocumentsMode = isSupabaseConfigured() && !isDemoCookieSetClient();
   const token = getCourseColorToken(course.color_token);
   const progressPct =
     stats.totalChapters > 0
@@ -1027,25 +907,28 @@ export default function CourseHubPage() {
             </CardContent>
           </Card>
 
-          {/* Tài liệu PDF của môn */}
+          {/* Tài liệu học tập của môn */}
           <Card>
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between gap-2">
                 <CardTitle className="flex items-center gap-2 text-base">
                   <FileText className="h-4 w-4 text-primary" />
-                  Tài liệu PDF của môn
+                  Tài liệu học tập của môn
                 </CardTitle>
                 <Badge variant="secondary" className="font-mono tabular-nums">
-                  {documents.length}
+                  {groupedDocuments.length}
                 </Badge>
               </div>
-              <CardDescription>Giáo trình &amp; slide đã tải lên thư viện</CardDescription>
+              <CardDescription>
+                PDF, Ảnh, Word, PowerPoint, Excel (tự gộp cặp file trùng tên thành 1 mục)
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               <input
                 ref={docFileInputRef}
                 type="file"
-                accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp"
+                multiple
+                accept={DOCUMENT_FILE_INPUT_ACCEPT}
                 className="hidden"
                 onChange={handleUploadCourseDocument}
               />
@@ -1055,7 +938,10 @@ export default function CourseHubPage() {
                 variant="secondary"
                 className="min-h-[44px] w-full text-xs font-semibold"
                 disabled={uploadingDoc}
-                onClick={() => docFileInputRef.current?.click()}
+                onClick={() => {
+                  pairTargetDocIdRef.current = null;
+                  docFileInputRef.current?.click();
+                }}
               >
                 {uploadingDoc ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -1064,45 +950,156 @@ export default function CourseHubPage() {
                 )}
                 {uploadingDoc
                   ? `Đang tải lên (${uploadDocProgress}%)`
-                  : "Tải lên PDF / Ảnh"}
+                  : "Tải tài liệu (PDF, Word, PPT, Excel, Ảnh)"}
               </Button>
 
               {uploadingDoc && <Progress value={uploadDocProgress} />}
 
-              {documents.length === 0 ? (
+              {groupedDocuments.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-                  Chưa có tài liệu PDF nào. Nhấn &ldquo;Tải lên PDF / Ảnh&rdquo; ở trên để thêm
-                  giáo trình vào thư viện.
+                  Chưa có tài liệu nào. Bạn có thể chọn nhiều tệp cùng lúc (VD: cả PPTX &amp; PDF) để hệ thống tự gộp gọn.
                 </p>
               ) : (
-                <ul className="space-y-2">
-                  {documents.map((doc) => {
+                <ul className="space-y-2.5">
+                  {groupedDocuments.map((group) => {
+                    const doc = group.primary;
+                    const primaryMeta = getDocumentTypeMeta(doc.file_type);
+                    const previewable = isPreviewableDocument(doc);
                     const targetChapterId = doc.chapter_id ?? fallbackWorkspaceChapterId;
+                    const primaryDriveUrl = getGoogleDriveViewUrl(doc.drive_file_id);
+
                     return (
                       <li
-                        key={doc.id}
-                        className="rounded-xl border border-border bg-background/60 p-3 space-y-1.5"
+                        key={group.key}
+                        className="rounded-xl border border-border bg-background/60 p-3 space-y-2"
                       >
                         <div className="flex items-start justify-between gap-2">
-                          <p className="text-sm font-semibold text-foreground">{doc.title}</p>
-                          <Badge variant="outline" className="shrink-0 font-mono text-[10px]">
-                            {doc.file_type.toUpperCase()}
-                          </Badge>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <p className="truncate text-sm font-semibold text-foreground">
+                              {doc.title}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1">
+                              <Badge
+                                variant="outline"
+                                className={cn("font-mono text-[10px]", primaryMeta.badgeClass)}
+                              >
+                                {primaryMeta.shortLabel}
+                              </Badge>
+                              {group.companions.map((comp) => {
+                                const cMeta = getDocumentTypeMeta(comp.file_type);
+                                return (
+                                  <Badge
+                                    key={comp.id}
+                                    variant="outline"
+                                    className={cn("font-mono text-[10px]", cMeta.badgeClass)}
+                                  >
+                                    + {cMeta.shortLabel}
+                                  </Badge>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            aria-label={`Xóa tài liệu ${doc.title}`}
+                            title="Xóa tài liệu"
+                            onClick={() => setDeleteDocGroup(group)}
+                            className="h-9 w-9 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
                         </div>
+
                         <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-muted-foreground tabular-nums">
                           <span>{formatBytes(doc.file_size_bytes)}</span>
-                          <span>
-                            Trang {doc.last_read_page}
-                            {doc.page_count ? `/${doc.page_count}` : ""}
-                          </span>
+                          {previewable ? (
+                            <span>
+                              Trang {doc.last_read_page}
+                              {doc.page_count ? `/${doc.page_count}` : ""}
+                            </span>
+                          ) : (
+                            <span>Chưa có bản PDF xem trước</span>
+                          )}
                         </div>
-                        <Link
-                          href={`/courses/${courseId}/workspace/${targetChapterId}?doc=${doc.id}`}
-                          className="inline-flex min-h-[44px] items-center gap-1 text-[14px] font-semibold text-primary hover:underline"
-                        >
-                          Mở tài liệu
-                          <ArrowUpRight className="h-4 w-4" />
-                        </Link>
+
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          {previewable ? (
+                            <Link
+                              href={`/courses/${courseId}/workspace/${targetChapterId}?doc=${doc.id}`}
+                              className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-primary/10 px-2.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary/15"
+                            >
+                              Mở đọc &amp; viết tay
+                              <ArrowUpRight className="h-3.5 w-3.5" />
+                            </Link>
+                          ) : (
+                            <a
+                              href={getDocumentDownloadUrl(doc)}
+                              download
+                              className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-primary/10 px-2.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary/15"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                              Tải về ({primaryMeta.shortLabel})
+                            </a>
+                          )}
+
+                          {group.companions.map((comp) => {
+                            const compMeta = getDocumentTypeMeta(comp.file_type);
+                            const compDriveUrl = getGoogleDriveViewUrl(comp.drive_file_id);
+                            return (
+                              <React.Fragment key={comp.id}>
+                                <a
+                                  href={getDocumentDownloadUrl(comp)}
+                                  download
+                                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 text-[11px] font-semibold text-foreground hover:bg-muted"
+                                >
+                                  <Download className="h-3 w-3" />
+                                  Bản gốc {compMeta.shortLabel}
+                                </a>
+                                {compDriveUrl && (
+                                  <a
+                                    href={compDriveUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                                  >
+                                    <ExternalLink className="h-3 w-3" />
+                                    Drive
+                                  </a>
+                                )}
+                              </React.Fragment>
+                            );
+                          })}
+
+                          {!previewable && primaryDriveUrl && (
+                            <a
+                              href={primaryDriveUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                            >
+                              <ExternalLink className="h-3 w-3" />
+                              Mở trên Drive
+                            </a>
+                          )}
+
+                          {(!previewable || group.companions.length === 0) && (
+                            <button
+                              type="button"
+                              disabled={uploadingDoc}
+                              onClick={() => {
+                                pairTargetDocIdRef.current = doc.id;
+                                docFileInputRef.current?.click();
+                              }}
+                              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-dashed border-border px-2 py-1 text-[11px] font-semibold text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                            >
+                              <Link2 className="h-3 w-3" />
+                              {previewable ? "Gắn bản gốc" : "Gắn bản PDF"}
+                            </button>
+                          )}
+                        </div>
                       </li>
                     );
                   })}
@@ -1433,6 +1430,17 @@ export default function CourseHubPage() {
         defaultCourseId={courseId}
         initialMilestone={editingMilestone}
         onSaved={invalidateHub}
+      />
+
+      {/* Delete Course Document Confirmation */}
+      <DeleteDocumentDialog
+        group={deleteDocGroup}
+        open={Boolean(deleteDocGroup)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteDocGroup(null);
+        }}
+        isCloudMode={isCloudDocumentsMode}
+        onDeleted={() => invalidateHub()}
       />
     </div>
   );

@@ -12,23 +12,28 @@ import {
   validateUploadFile,
 } from "@/lib/drive/client";
 
-const EXPECTED_SLIDE_ERROR =
-  "Hãy xuất Slide sang PDF để xem chuẩn font tiếng Việt và gắn ghi chú theo trang";
-
 describe("Phase 3: Drive Upload Validation", () => {
-  it("exposes the expected allowed MIME set", () => {
+  it("exposes the expected allowed MIME set (PDF, Images, Word, PowerPoint, Excel)", () => {
     expect(Array.from(ALLOWED_UPLOAD_MIMES).sort()).toEqual([
+      "application/msword",
       "application/pdf",
+      "application/vnd.ms-excel",
+      "application/vnd.ms-powerpoint",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       "image/jpeg",
       "image/png",
       "image/webp",
     ]);
   });
 
-  it("rejects .pptx, .ppt, .docx, .doc by extension or MIME with exact SRS guidance", () => {
+  it("accepts Word, PowerPoint, and Excel by extension or MIME", () => {
     expect(validateUploadFile("BaiGiang_Chuong1.pptx", "")).toEqual({
-      ok: false,
-      error: EXPECTED_SLIDE_ERROR,
+      ok: true,
+      fileType: "powerpoint",
+      normalizedMime:
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     });
     expect(
       validateUploadFile(
@@ -36,14 +41,17 @@ describe("Phase 3: Drive Upload Validation", () => {
         "application/vnd.openxmlformats-officedocument.presentationml.presentation"
       )
     ).toEqual({
-      ok: false,
-      error: EXPECTED_SLIDE_ERROR,
+      ok: true,
+      fileType: "powerpoint",
+      normalizedMime:
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     });
     expect(
       validateUploadFile("old-slide.ppt", "application/vnd.ms-powerpoint")
     ).toEqual({
-      ok: false,
-      error: EXPECTED_SLIDE_ERROR,
+      ok: true,
+      fileType: "powerpoint",
+      normalizedMime: "application/vnd.ms-powerpoint",
     });
     expect(
       validateUploadFile(
@@ -51,12 +59,31 @@ describe("Phase 3: Drive Upload Validation", () => {
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
       )
     ).toEqual({
-      ok: false,
-      error: EXPECTED_SLIDE_ERROR,
+      ok: true,
+      fileType: "word",
+      normalizedMime:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     });
     expect(validateUploadFile("DeCuong.doc", "application/msword")).toEqual({
-      ok: false,
-      error: EXPECTED_SLIDE_ERROR,
+      ok: true,
+      fileType: "word",
+      normalizedMime: "application/msword",
+    });
+    expect(
+      validateUploadFile(
+        "BangDiem.xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      )
+    ).toEqual({
+      ok: true,
+      fileType: "excel",
+      normalizedMime:
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+    expect(validateUploadFile("BangDiem.xls", "")).toEqual({
+      ok: true,
+      fileType: "excel",
+      normalizedMime: "application/vnd.ms-excel",
     });
   });
 
@@ -75,22 +102,27 @@ describe("Phase 3: Drive Upload Validation", () => {
     expect(validateUploadFile("giao-trinh.pdf", "application/pdf")).toEqual({
       ok: true,
       fileType: "pdf",
+      normalizedMime: "application/pdf",
     });
     expect(validateUploadFile("diagram.png", "image/png")).toEqual({
       ok: true,
       fileType: "image",
+      normalizedMime: "image/png",
     });
     expect(validateUploadFile("photo.jpg", "image/jpeg")).toEqual({
       ok: true,
       fileType: "image",
+      normalizedMime: "image/jpeg",
     });
     expect(validateUploadFile("photo.jpeg", "image/jpeg")).toEqual({
       ok: true,
       fileType: "image",
+      normalizedMime: "image/jpeg",
     });
     expect(validateUploadFile("snapshot.webp", "image/webp")).toEqual({
       ok: true,
       fileType: "image",
+      normalizedMime: "image/webp",
     });
   });
 });

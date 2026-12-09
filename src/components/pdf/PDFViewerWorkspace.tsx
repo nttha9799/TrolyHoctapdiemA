@@ -10,22 +10,34 @@ import {
   ChevronLeft,
   ChevronRight,
   Cloud,
+  Columns2,
   Crop,
+  Eraser,
+  Eye,
+  EyeOff,
   HardDrive,
   HelpCircle,
   Highlighter,
   Loader2,
   MapPin,
+  Maximize2,
   MousePointer,
   PenTool,
   Plus,
+  Redo2,
   StickyNote,
   Trash2,
+  Undo2,
   X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
 import { toast } from "sonner";
+import {
+  PdfInkOverlay,
+  type PdfInkOverlayTool,
+  type PdfInkSizePreset,
+} from "@/components/pdf/PdfInkOverlay";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,6 +54,8 @@ import type {
   PdfAnnotation,
   PdfHighlightPosition,
   PdfHighlightRect,
+  PdfInkLayerPosition,
+  PdfInkStroke,
   PdfPinPosition,
   StudyDocument,
 } from "@/types/database";
@@ -50,7 +64,7 @@ if (typeof window !== "undefined") {
   pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
 }
 
-export type PdfInteractionMode = "read" | "highlight" | "pin" | "crop";
+export type PdfInteractionMode = "read" | "ink" | "highlight" | "pin" | "crop";
 
 export type HighlightColorHex = "#FEF08A" | "#BAE6FD" | "#FECDD3";
 
@@ -76,8 +90,24 @@ export interface PDFViewerWorkspaceProps {
   onInsertSnapshotToCanvas?: (payload: SnapshotInsertPayload) => void;
   onInsertSnapshotToNote?: (payload: SnapshotInsertPayload) => void;
   onClarifyCreated?: (item: ClarifyItem) => void;
+  isPdfExpanded?: boolean;
+  onTogglePdfExpanded?: () => void;
   className?: string;
 }
+
+const INK_COLOR_PRESETS = [
+  { hex: "#1E293B", label: "Mực tối", swatchClass: "bg-slate-800 border-slate-600" },
+  { hex: "#2563EB", label: "Xanh dương", swatchClass: "bg-blue-600 border-blue-700" },
+  { hex: "#BC3461", label: "Hồng Berry", swatchClass: "bg-[#BC3461] border-[#9b284e]" },
+  { hex: "#FACC15", label: "Vàng dạ quang", swatchClass: "bg-yellow-400 border-yellow-500" },
+  { hex: "#16A34A", label: "Xanh lá", swatchClass: "bg-emerald-600 border-emerald-700" },
+] as const;
+
+const INK_SIZE_LABELS: { id: PdfInkSizePreset; label: string }[] = [
+  { id: "thin", label: "Mảnh" },
+  { id: "medium", label: "Vừa" },
+  { id: "thick", label: "Đậm" },
+];
 
 interface HighlightColorConfig {
   hex: HighlightColorHex;
@@ -138,6 +168,15 @@ function isPinPosition(pos: unknown): pos is PdfPinPosition {
     typeof pos === "object" &&
     typeof (pos as PdfPinPosition).x_pct === "number" &&
     typeof (pos as PdfPinPosition).y_pct === "number"
+  );
+}
+
+function isInkLayerPosition(pos: unknown): pos is PdfInkLayerPosition {
+  return (
+    Boolean(pos) &&
+    typeof pos === "object" &&
+    (pos as PdfInkLayerPosition).kind === "ink_layer" &&
+    Array.isArray((pos as PdfInkLayerPosition).strokes)
   );
 }
 
@@ -245,6 +284,8 @@ export function PDFViewerWorkspace({
   onInsertSnapshotToCanvas,
   onInsertSnapshotToNote,
   onClarifyCreated,
+  isPdfExpanded = false,
+  onTogglePdfExpanded,
   className,
 }: PDFViewerWorkspaceProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -295,6 +336,27 @@ export function PDFViewerWorkspace({
   );
   const [croppingBusy, setCroppingBusy] = useState(false);
   const [snapshotPreview, setSnapshotPreview] = useState<SnapshotInsertPayload | null>(null);
+
+  // Direct Apple Pencil Ink Overlay state (per current page)
+  const [inkStrokes, setInkStrokes] = useState<PdfInkStroke[]>([]);
+  const [inkUndoStack, setInkUndoStack] = useState<PdfInkStroke[][]>([]);
+  const [inkRedoStack, setInkRedoStack] = useState<PdfInkStroke[][]>([]);
+  const [showInk, setShowInk] = useState(true);
+  const [inkTool, setInkTool] = useState<PdfInkOverlayTool>("pen");
+  const [inkColor, setInkColor] = useState<string>("#1E293B");
+  const [inkSize, setInkSize] = useState<PdfInkSizePreset>("medium");
+  const [pencilOnly, setPencilOnly] = useState<boolean>(() =>
+    typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)").matches)
+  );
+  const [inkSaveState, setInkSaveState] = useState<"idle" | "saving" | "saved">("saved");
+  const inkSaveTimerRef = useRef<number | null>(null);
+  const dirtyInkRef = useRef<{
+    docId: string;
+    pageNumber: number;
+    strokes: PdfInkStroke[];
+    existingAnnId: string | null;
+  } | null>(null);
+  const loadedInkPageKeyRef = useRef<string>("");
 
   // Sync pageNumber when doc or initialPage changes externally (e.g., deep-link)
   useEffect(() => {
@@ -417,17 +479,179 @@ export function PDFViewerWorkspace({
   );
 
   const highlightAnnotations = useMemo(
-    () => pageAnnotations.filter((ann) => ann.annotation_type === "highlight"),
+    () =>
+      pageAnnotations.filter(
+        (ann) => ann.annotation_type === "highlight" && isHighlightPosition(ann.position_data)
+      ),
     [pageAnnotations]
   );
 
   const pinAnnotations = useMemo(
-    () => pageAnnotations.filter((ann) => ann.annotation_type === "pin"),
+    () =>
+      pageAnnotations.filter(
+        (ann) => ann.annotation_type === "pin" && isPinPosition(ann.position_data)
+      ),
     [pageAnnotations]
   );
 
+  const pageInkAnnotation = useMemo(
+    () => pageAnnotations.find((ann) => isInkLayerPosition(ann.position_data)) ?? null,
+    [pageAnnotations]
+  );
+
+  const persistInkNow = useCallback(
+    async (pending: {
+      docId: string;
+      pageNumber: number;
+      strokes: PdfInkStroke[];
+      existingAnnId: string | null;
+    }) => {
+      setInkSaveState("saving");
+      try {
+        const repo = await resolveClientRepository();
+        const payload: PdfInkLayerPosition = {
+          kind: "ink_layer",
+          version: 1,
+          strokes: pending.strokes,
+        };
+
+        if (pending.strokes.length === 0) {
+          if (pending.existingAnnId) {
+            await repo.deletePdfAnnotation(pending.existingAnnId);
+            setAnnotations((prev) => prev.filter((a) => a.id !== pending.existingAnnId));
+          }
+        } else if (pending.existingAnnId) {
+          const updated = await repo.updatePdfAnnotation(pending.existingAnnId, {
+            position_data: payload,
+          });
+          setAnnotations((prev) =>
+            prev.map((a) => (a.id === updated.id ? updated : a))
+          );
+        } else {
+          const created = await repo.createPdfAnnotation({
+            document_id: pending.docId,
+            page_number: pending.pageNumber,
+            annotation_type: "highlight",
+            color: "#ink",
+            selected_text: null,
+            note_content: "ink_layer",
+            position_data: payload,
+          });
+          setAnnotations((prev) => [...prev, created]);
+        }
+        setInkSaveState("saved");
+      } catch {
+        setInkSaveState("idle");
+      }
+    },
+    []
+  );
+
+  const flushPendingInkSave = useCallback(() => {
+    if (inkSaveTimerRef.current) {
+      window.clearTimeout(inkSaveTimerRef.current);
+      inkSaveTimerRef.current = null;
+    }
+    const pending = dirtyInkRef.current;
+    if (pending) {
+      dirtyInkRef.current = null;
+      void persistInkNow(pending);
+    }
+  }, [persistInkNow]);
+
+  useEffect(() => {
+    return () => {
+      flushPendingInkSave();
+    };
+  }, [flushPendingInkSave]);
+
+  // Sync ink strokes when switching documents/pages or when initial page annotations arrive
+  useEffect(() => {
+    const key = `${doc.id}:${pageNumber}`;
+    if (loadedInkPageKeyRef.current !== key) {
+      loadedInkPageKeyRef.current = key;
+      const savedStrokes =
+        pageInkAnnotation && isInkLayerPosition(pageInkAnnotation.position_data)
+          ? pageInkAnnotation.position_data.strokes
+          : [];
+      setInkStrokes(savedStrokes);
+      setInkUndoStack([]);
+      setInkRedoStack([]);
+      setInkSaveState("saved");
+    } else if (
+      !dirtyInkRef.current &&
+      inkUndoStack.length === 0 &&
+      inkRedoStack.length === 0 &&
+      inkStrokes.length === 0 &&
+      pageInkAnnotation &&
+      isInkLayerPosition(pageInkAnnotation.position_data) &&
+      pageInkAnnotation.position_data.strokes.length > 0
+    ) {
+      setInkStrokes(pageInkAnnotation.position_data.strokes);
+    }
+  }, [
+    doc.id,
+    pageNumber,
+    pageInkAnnotation,
+    inkStrokes.length,
+    inkUndoStack.length,
+    inkRedoStack.length,
+  ]);
+
+  const scheduleInkChange = useCallback(
+    (nextStrokes: PdfInkStroke[], pushUndo = true) => {
+      if (pushUndo) {
+        setInkUndoStack((prev) => [...prev.slice(-29), inkStrokes]);
+        setInkRedoStack([]);
+      }
+      setInkStrokes(nextStrokes);
+      setInkSaveState("saving");
+
+      const pending = {
+        docId: doc.id,
+        pageNumber,
+        strokes: nextStrokes,
+        existingAnnId: pageInkAnnotation?.id ?? null,
+      };
+      dirtyInkRef.current = pending;
+
+      if (inkSaveTimerRef.current) {
+        window.clearTimeout(inkSaveTimerRef.current);
+      }
+      inkSaveTimerRef.current = window.setTimeout(() => {
+        inkSaveTimerRef.current = null;
+        dirtyInkRef.current = null;
+        void persistInkNow(pending);
+      }, 750);
+    },
+    [doc.id, pageNumber, pageInkAnnotation?.id, inkStrokes, persistInkNow]
+  );
+
+  const handleInkUndo = () => {
+    if (inkUndoStack.length === 0) return;
+    const prevStrokes = inkUndoStack[inkUndoStack.length - 1];
+    setInkUndoStack((prev) => prev.slice(0, -1));
+    setInkRedoStack((prev) => [...prev.slice(-29), inkStrokes]);
+    scheduleInkChange(prevStrokes, false);
+  };
+
+  const handleInkRedo = () => {
+    if (inkRedoStack.length === 0) return;
+    const nextStrokes = inkRedoStack[inkRedoStack.length - 1];
+    setInkRedoStack((prev) => prev.slice(0, -1));
+    setInkUndoStack((prev) => [...prev.slice(-29), inkStrokes]);
+    scheduleInkChange(nextStrokes, false);
+  };
+
+  const handleClearPageInk = () => {
+    if (inkStrokes.length === 0) return;
+    scheduleInkChange([], true);
+    toast.success(`Đã xóa nét viết tay ở trang ${pageNumber}.`);
+  };
+
   const goToPage = useCallback(
     (target: number) => {
+      flushPendingInkSave();
       const clamped = Math.max(1, Math.min(numPages || 1, Math.round(target)));
       setPageNumber(clamped);
       setPageInput(String(clamped));
@@ -436,7 +660,7 @@ export function PDFViewerWorkspace({
       setPinDraftCoords(null);
       setPendingSelection(null);
     },
-    [numPages]
+    [numPages, flushPendingInkSave]
   );
 
   const handleJumpSubmit = (e: React.FormEvent) => {
@@ -952,6 +1176,21 @@ export function PDFViewerWorkspace({
             <Button
               type="button"
               size="sm"
+              variant={mode === "ink" ? "default" : "outline"}
+              aria-pressed={mode === "ink"}
+              className="min-h-[44px] px-3 text-xs sm:text-sm"
+              onClick={() => {
+                setMode("ink");
+                setShowInk(true);
+              }}
+            >
+              <PenTool className="h-4 w-4" />
+              Viết tay
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
               variant={mode === "highlight" ? "default" : "outline"}
               aria-pressed={mode === "highlight"}
               className="min-h-[44px] px-3 text-xs sm:text-sm"
@@ -986,8 +1225,51 @@ export function PDFViewerWorkspace({
             </Button>
           </div>
 
-          {/* Offline Cache Status Badge */}
-          <div className="flex items-center gap-2">
+          {/* Visibility, Full-Width PDF & Offline Cache Status */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-pressed={!showInk}
+              aria-label={showInk ? "Ẩn nét viết" : "Hiện nét viết"}
+              title={showInk ? "Ẩn nét viết để xem bản gốc sạch chữ" : "Hiện lại nét viết"}
+              onClick={() => setShowInk((prev) => !prev)}
+              className="min-h-[40px] gap-1.5 px-2.5 text-xs"
+            >
+              {showInk ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">
+                {showInk ? "Ẩn nét viết" : "Hiện nét viết"}
+              </span>
+            </Button>
+
+            {onTogglePdfExpanded && (
+              <Button
+                type="button"
+                size="sm"
+                variant={isPdfExpanded ? "default" : "outline"}
+                onClick={onTogglePdfExpanded}
+                title={
+                  isPdfExpanded
+                    ? "Thu gọn về chế độ chia đôi với ghi chú"
+                    : "Mở rộng PDF hết màn hình để viết tay rộng rãi hơn"
+                }
+                className="min-h-[40px] gap-1.5 px-2.5 text-xs"
+              >
+                {isPdfExpanded ? (
+                  <>
+                    <Columns2 className="h-3.5 w-3.5" />
+                    <span>Chia đôi</span>
+                  </>
+                ) : (
+                  <>
+                    <Maximize2 className="h-3.5 w-3.5" />
+                    <span>Mở rộng PDF</span>
+                  </>
+                )}
+              </Button>
+            )}
+
             {cacheStatus === "cached" && (
               <Badge variant="success" className="gap-1 py-1 text-[11px]">
                 <HardDrive className="h-3 w-3" />
@@ -1008,6 +1290,149 @@ export function PDFViewerWorkspace({
             )}
           </div>
         </div>
+
+        {/* Ink Toolbar (when mode === "ink") */}
+        {mode === "ink" && (
+          <div
+            role="toolbar"
+            aria-label="Công cụ viết tay Apple Pencil"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/5 px-2.5 py-2"
+          >
+            <div className="flex flex-wrap items-center gap-1.5">
+              {/* Tool selector */}
+              <Button
+                type="button"
+                size="sm"
+                variant={inkTool === "pen" ? "default" : "outline"}
+                onClick={() => setInkTool("pen")}
+                className="min-h-[38px] px-2.5 text-xs"
+              >
+                <PenTool className="h-3.5 w-3.5" />
+                Bút viết
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={inkTool === "highlighter" ? "default" : "outline"}
+                onClick={() => setInkTool("highlighter")}
+                className="min-h-[38px] px-2.5 text-xs"
+              >
+                <Highlighter className="h-3.5 w-3.5" />
+                Dạ quang
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={inkTool === "eraser" ? "destructive" : "outline"}
+                onClick={() => setInkTool("eraser")}
+                className="min-h-[38px] px-2.5 text-xs"
+              >
+                <Eraser className="h-3.5 w-3.5" />
+                Tẩy nét
+              </Button>
+
+              {/* 5 Ink Colors */}
+              {inkTool !== "eraser" && (
+                <div className="mx-1 flex items-center gap-1.5 border-l border-border/70 pl-2">
+                  {INK_COLOR_PRESETS.map((preset) => {
+                    const activeSwatch = inkColor === preset.hex;
+                    return (
+                      <button
+                        key={preset.hex}
+                        type="button"
+                        aria-label={`Màu ${preset.label}`}
+                        title={preset.label}
+                        onClick={() => setInkColor(preset.hex)}
+                        className={cn(
+                          "h-7 w-7 rounded-full border-2 transition-transform",
+                          preset.swatchClass,
+                          activeSwatch
+                            ? "scale-110 ring-2 ring-primary ring-offset-1"
+                            : "opacity-85 hover:scale-105"
+                        )}
+                      />
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* 3 Stroke Sizes */}
+              {inkTool !== "eraser" && (
+                <div className="flex items-center gap-1 border-l border-border/70 pl-2">
+                  {INK_SIZE_LABELS.map((sz) => (
+                    <button
+                      key={sz.id}
+                      type="button"
+                      onClick={() => setInkSize(sz.id)}
+                      className={cn(
+                        "rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors",
+                        inkSize === sz.id
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-card text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      {sz.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                aria-pressed={pencilOnly}
+                onClick={() => setPencilOnly((prev) => !prev)}
+                title="Bật để viết bằng Apple Pencil và dùng ngón tay cuộn/zoom không bị lem mực"
+                className={cn(
+                  "min-h-[36px] rounded-lg border px-2.5 text-[11px] font-semibold transition-colors",
+                  pencilOnly
+                    ? "border-primary bg-primary/15 text-primary"
+                    : "border-border bg-card text-muted-foreground hover:text-foreground"
+                )}
+              >
+                {pencilOnly ? "Chỉ nhận Pencil ✓" : "Vẽ cả chuột/ngón tay"}
+              </button>
+
+              <Button
+                type="button"
+                size="icon"
+                variant="outline"
+                aria-label="Hoàn tác nét viết"
+                disabled={inkUndoStack.length === 0}
+                onClick={handleInkUndo}
+                className="h-9 w-9"
+              >
+                <Undo2 className="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                type="button"
+                size="icon"
+                variant="outline"
+                aria-label="Làm lại nét viết"
+                disabled={inkRedoStack.length === 0}
+                onClick={handleInkRedo}
+                className="h-9 w-9"
+              >
+                <Redo2 className="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={inkStrokes.length === 0}
+                onClick={handleClearPageInk}
+                className="h-9 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+              >
+                Xóa trang
+              </Button>
+
+              <span className="font-mono text-[11px] text-muted-foreground">
+                {inkSaveState === "saving" ? "Đang lưu..." : "Đã lưu nét"}
+              </span>
+            </div>
+          </div>
+        )}
 
         {/* Highlight Color Picker Sub-bar + Page & Zoom Controls */}
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1047,6 +1472,10 @@ export function PDFViewerWorkspace({
           ) : (
             <p className="text-xs text-muted-foreground">
               {mode === "read" && "Cuộn & đọc tài liệu. Nhấn vào Highlight/Ghim có sẵn để xem."}
+              {mode === "ink" &&
+                (pencilOnly
+                  ? "Đang bật chống tì tay: viết bằng Apple Pencil, cuộn/zoom bằng ngón tay."
+                  : "Viết tự do bằng chuột, Apple Pencil hoặc ngón tay trực tiếp lên trang.")}
               {mode === "pin" && "Chạm/nhấp lên trang PDF để ghim ghi chú tại vị trí đó."}
               {mode === "crop" &&
                 "Kéo khung chữ nhật trên trang PDF để cắt ảnh WebP chèn vào Canvas/Note."}
@@ -1278,6 +1707,18 @@ export function PDFViewerWorkspace({
                   </span>
                 )}
               </div>
+
+              {/* Direct Apple Pencil Ink Overlay (non-destructive overlay on original PDF) */}
+              <PdfInkOverlay
+                strokes={inkStrokes}
+                visible={showInk}
+                active={mode === "ink"}
+                tool={inkTool}
+                color={inkColor}
+                sizePreset={inkSize}
+                pencilOnly={pencilOnly}
+                onStrokesChange={(next) => scheduleInkChange(next, true)}
+              />
 
               {/* RegionCropper Interactive Overlay (only mounted in crop mode) */}
               {mode === "crop" && (

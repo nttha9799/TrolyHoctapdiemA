@@ -36,7 +36,7 @@ export type ExceptionType =
   | "room_changed"
   | "switched_online";
 
-export type DocumentFileType = "pdf" | "image";
+export type DocumentFileType = "pdf" | "image" | "word" | "powerpoint" | "excel";
 
 export type AnnotationType = "highlight" | "pin";
 
@@ -101,7 +101,32 @@ export interface PdfPinPosition {
   y_pct: number;
 }
 
-export type PdfAnnotationPosition = PdfHighlightPosition | PdfPinPosition;
+export type PdfInkTool = "pen" | "highlighter";
+
+export interface PdfInkPoint {
+  x_pct: number;
+  y_pct: number;
+  p?: number;
+}
+
+export interface PdfInkStroke {
+  id: string;
+  tool: PdfInkTool;
+  color: string;
+  size: number;
+  points: PdfInkPoint[];
+}
+
+export interface PdfInkLayerPosition {
+  kind: "ink_layer";
+  version: 1;
+  strokes: PdfInkStroke[];
+}
+
+export type PdfAnnotationPosition =
+  | PdfHighlightPosition
+  | PdfPinPosition
+  | PdfInkLayerPosition;
 
 export interface CanvasFileMapEntry {
   id: string;
@@ -312,6 +337,7 @@ export interface StudyDocument {
   page_count: number | null;
   last_read_page: number;
   is_snapshot: boolean;
+  linked_document_id?: string | null;
   created_at: string;
   updated_at: string;
 }

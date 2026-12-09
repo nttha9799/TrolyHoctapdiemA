@@ -107,9 +107,7 @@ export async function POST(request: NextRequest) {
         .eq("user_id", user.id);
     }
 
-    const effectiveMime =
-      parsed.data.mimeType ||
-      (validation.fileType === "pdf" ? "application/pdf" : "image/png");
+    const effectiveMime = validation.normalizedMime;
 
     const uploadUrl = await createDriveResumableSession(accessToken, {
       name: parsed.data.fileName,

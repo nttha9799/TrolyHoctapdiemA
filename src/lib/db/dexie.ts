@@ -236,6 +236,16 @@ export async function getPdfCacheStats(
   };
 }
 
+export async function deleteCachedPdf(documentId: string): Promise<void> {
+  const db = getStudyOSDb();
+  if (!db) return;
+  try {
+    await db.pdfCache.delete(documentId);
+  } catch {
+    // Ignore cache delete errors
+  }
+}
+
 export async function clearPdfCache(): Promise<void> {
   const db = getStudyOSDb();
   if (!db) return;

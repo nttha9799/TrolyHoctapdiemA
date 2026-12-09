@@ -4,6 +4,7 @@ import {
   fetchDriveFileResponse,
   isGoogleDriveConfigured,
   refreshGoogleAccessToken,
+  trashDriveFile,
 } from "@/lib/drive/client";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -104,6 +105,16 @@ export async function GET(
       headers.set("Content-Range", contentRange);
     }
 
+    const downloadFlag = request.nextUrl.searchParams.get("download");
+    if (downloadFlag === "1" || downloadFlag === "true") {
+      const requestedName =
+        request.nextUrl.searchParams.get("name")?.trim() || `document-${trimmedFileId}`;
+      headers.set(
+        "Content-Disposition",
+        `attachment; filename*=UTF-8''${encodeURIComponent(requestedName)}`
+      );
+    }
+
     const status = driveResponse.status === 206 ? 206 : 200;
     return new NextResponse(driveResponse.body, {
       status,
@@ -115,5 +126,61 @@ export async function GET(
       { error: "Không thể stream tệp từ Google Drive." },
       { status: 502 }
     );
+  }
+}
+
+export async function DELETE(
+  _request: NextRequest,
+  context: { params: Promise<{ fileId: string }> }
+) {
+  if (!isSupabaseConfigured()) {
+    return NextResponse.json(
+      { error: "Supabase is not configured." },
+      { status: 503 }
+    );
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { fileId } = await context.params;
+  const trimmedFileId = fileId?.trim();
+  if (!trimmedFileId) {
+    return NextResponse.json({ error: "Missing fileId." }, { status: 400 });
+  }
+
+  if (!isGoogleDriveConfigured()) {
+    return NextResponse.json({ ok: true, trashedOnDrive: false });
+  }
+
+  const { data: settings } = await supabase
+    .from("user_settings")
+    .select("encrypted_google_refresh_token")
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  const encryptedRefreshToken = settings?.encrypted_google_refresh_token as
+    | string
+    | null
+    | undefined;
+  if (!encryptedRefreshToken) {
+    return NextResponse.json({ ok: true, trashedOnDrive: false });
+  }
+
+  try {
+    const refreshToken = decryptSecret(encryptedRefreshToken);
+    const accessToken = await refreshGoogleAccessToken(refreshToken);
+    const trashed = await trashDriveFile(accessToken, trimmedFileId);
+    return NextResponse.json({ ok: true, trashedOnDrive: trashed });
+  } catch (err) {
+    console.error("Failed trashing Drive file:", err);
+    return NextResponse.json({ ok: true, trashedOnDrive: false });
   }
 }

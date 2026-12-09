@@ -202,6 +202,7 @@ export interface CreateDocumentInput {
   page_count?: number | null;
   last_read_page?: number;
   is_snapshot?: boolean;
+  linked_document_id?: string | null;
 }
 
 export interface UpdateDocumentInput {
@@ -209,6 +210,7 @@ export interface UpdateDocumentInput {
   chapter_id?: string | null;
   page_count?: number | null;
   last_read_page?: number;
+  linked_document_id?: string | null;
 }
 
 export interface CreatePdfAnnotationInput {
@@ -511,7 +513,11 @@ export interface StudyOSRepository {
   createPdfAnnotation(input: CreatePdfAnnotationInput): Promise<PdfAnnotation>;
   updatePdfAnnotation(
     id: string,
-    patch: { note_content?: string | null; color?: string }
+    patch: {
+      note_content?: string | null;
+      color?: string;
+      position_data?: PdfAnnotationPosition;
+    }
   ): Promise<PdfAnnotation>;
   deletePdfAnnotation(id: string): Promise<void>;
 
@@ -925,13 +931,14 @@ export const createDocumentSchema = z.object({
   course_id: z.string().trim().min(1, "Thiếu course_id"),
   chapter_id: z.string().trim().nullable().optional(),
   title: z.string().trim().min(1, "Tên tài liệu không được để trống"),
-  file_type: z.enum(["pdf", "image"]),
+  file_type: z.enum(["pdf", "image", "word", "powerpoint", "excel"]),
   mime_type: z.string().trim().min(1, "Thiếu mime_type"),
   drive_file_id: z.string().trim().min(1, "Thiếu drive_file_id"),
   file_size_bytes: z.number().nonnegative("Kích thước tệp không hợp lệ"),
   page_count: z.number().int().positive().nullable().optional(),
   last_read_page: z.number().int().min(1).optional(),
   is_snapshot: z.boolean().optional(),
+  linked_document_id: z.string().trim().nullable().optional(),
 });
 
 export const updateDocumentSchema = z.object({
@@ -939,6 +946,7 @@ export const updateDocumentSchema = z.object({
   chapter_id: z.string().trim().nullable().optional(),
   page_count: z.number().int().positive().nullable().optional(),
   last_read_page: z.number().int().min(1).optional(),
+  linked_document_id: z.string().trim().nullable().optional(),
 });
 
 const highlightRectSchema = z.object({
@@ -946,6 +954,26 @@ const highlightRectSchema = z.object({
   y_pct: z.number().min(0).max(100),
   w_pct: z.number().min(0).max(100),
   h_pct: z.number().min(0).max(100),
+});
+
+const inkPointSchema = z.object({
+  x_pct: z.number().min(0).max(100),
+  y_pct: z.number().min(0).max(100),
+  p: z.number().min(0).max(1).optional(),
+});
+
+const inkStrokeSchema = z.object({
+  id: z.string().min(1),
+  tool: z.enum(["pen", "highlighter"]),
+  color: z.string().min(1),
+  size: z.number().positive(),
+  points: z.array(inkPointSchema).min(1),
+});
+
+const pdfInkLayerPositionSchema = z.object({
+  kind: z.literal("ink_layer"),
+  version: z.literal(1),
+  strokes: z.array(inkStrokeSchema),
 });
 
 const pdfAnnotationPositionSchema = z.union([
@@ -956,6 +984,7 @@ const pdfAnnotationPositionSchema = z.union([
     x_pct: z.number().min(0).max(100),
     y_pct: z.number().min(0).max(100),
   }),
+  pdfInkLayerPositionSchema,
 ]);
 
 export const createPdfAnnotationSchema = z.object({
@@ -971,6 +1000,7 @@ export const createPdfAnnotationSchema = z.object({
 export const updatePdfAnnotationSchema = z.object({
   note_content: z.string().nullable().optional(),
   color: z.string().trim().min(1).optional(),
+  position_data: pdfAnnotationPositionSchema.optional(),
 });
 
 export const createNoteSchema = z.object({
