@@ -70,3 +70,12 @@ export function buildLastWorkspaceHref(entry: LastWorkspaceEntry): string {
   }
   return `${base}?${params.toString()}`;
 }
+
+export function clearLastWorkspace(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}

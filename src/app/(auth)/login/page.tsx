@@ -2,6 +2,7 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   ArrowRight,
@@ -26,6 +27,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { clearLastWorkspace } from "@/lib/last-workspace";
 import {
   createSupabaseBrowserClient,
   isSupabaseConfigured,
@@ -43,6 +45,7 @@ function sanitizeNextPath(rawNext: string | null): string {
 function LoginFormInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const queryClient = useQueryClient();
   const { resolvedTheme, toggleTheme } = useTheme();
 
   const [supabaseReady, setSupabaseReady] = useState(false);
@@ -79,6 +82,8 @@ function LoginFormInner() {
       if (typeof window !== "undefined") {
         window.localStorage.setItem("studyos_demo", "1");
       }
+      queryClient.clear();
+      clearLastWorkspace();
       toast.success("Đã bật Demo Mode với dữ liệu mẫu đại học Việt Nam.");
       router.push(nextPath);
       router.refresh();
@@ -127,6 +132,8 @@ function LoginFormInner() {
       if (typeof window !== "undefined") {
         window.localStorage.removeItem("studyos_demo");
       }
+      queryClient.clear();
+      clearLastWorkspace();
       toast.success("Đăng nhập thành công!");
       router.push(nextPath);
       router.refresh();
@@ -174,6 +181,8 @@ function LoginFormInner() {
 
       if (data.session) {
         setDemoCookieClient(false);
+        queryClient.clear();
+        clearLastWorkspace();
         toast.success("Đăng ký thành công! Hãy hoàn tất hồ sơ cá nhân.");
         router.push("/profile?setup=1");
         router.refresh();

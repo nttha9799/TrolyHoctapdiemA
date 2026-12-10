@@ -422,6 +422,17 @@ export default function TodayDashboardPage() {
     },
   });
 
+  const { data: userSettings } = useQuery({
+    queryKey: ["user-settings-profile"],
+    queryFn: async () => {
+      const repo = await resolveClientRepository();
+      return repo.getUserSettings();
+    },
+  });
+
+  const greetingDisplayName =
+    userSettings?.display_name?.trim() || sessionUser?.displayName?.trim() || null;
+
   const todayDateStr = useMemo(() => getVnDateString(0), []);
   const { data: todayStudySessions = [], refetch: refetchTodayTimer } = useQuery({
     queryKey: ["home-today-study-sessions", todayDateStr],
@@ -647,7 +658,7 @@ export default function TodayDashboardPage() {
             </p>
             <h1 className="font-heading text-2xl font-extrabold leading-tight tracking-tight text-foreground sm:text-[28px]">
               {greeting}
-              {sessionUser?.displayName ? `, ${sessionUser.displayName}` : ""}!
+              {greetingDisplayName ? `, ${greetingDisplayName}` : ""}!
             </h1>
             <p className="text-sm text-muted-foreground">
               {summary && summary.todayClasses.length > 0

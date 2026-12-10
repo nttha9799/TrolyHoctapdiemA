@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MotionConfig } from "framer-motion";
@@ -19,6 +19,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { suppressNextOverlayHistoryBack } from "@/hooks/useMobileBackDismiss";
+import { clearLastWorkspace } from "@/lib/last-workspace";
+import { createSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import {
   playSfx,
   readMotionPreference,
@@ -311,6 +313,30 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const [soundEnabled, setSoundEnabledState] = useState<boolean>(true);
   const [motionPreference, setMotionPreferenceState] = useState<MotionPreference>("auto");
   const [systemPrefersReducedMotion, setSystemPrefersReducedMotion] = useState<boolean>(false);
+  const lastAuthUserIdRef = useRef<string | null>(null);
+
+  // Clear React Query cache & workspace shortcut whenever signed-out or auth user switches
+  useEffect(() => {
+    if (typeof window === "undefined" || !isSupabaseConfigured()) return;
+    const supabase = createSupabaseBrowserClient();
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      const nextUserId = session?.user?.id ?? null;
+      const prevUserId = lastAuthUserIdRef.current;
+      if (
+        event === "SIGNED_OUT" ||
+        (event !== "INITIAL_SESSION" && prevUserId !== null && nextUserId !== prevUserId)
+      ) {
+        queryClient.clear();
+        clearLastWorkspace();
+      }
+      lastAuthUserIdRef.current = nextUserId;
+    });
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, [queryClient]);
 
   const reduceMotion = useMemo(
     () => resolveReduceMotion(motionPreference, systemPrefersReducedMotion),

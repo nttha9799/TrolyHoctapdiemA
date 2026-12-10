@@ -3,6 +3,7 @@
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   Bell,
@@ -55,6 +56,7 @@ import { Switch } from "@/components/ui/switch";
 import { resolveClientRepository } from "@/lib/data/repository";
 import { resetDemoData } from "@/lib/data/demo-repository";
 import { clearPdfCache, getPdfCacheStats } from "@/lib/db/dexie";
+import { clearLastWorkspace } from "@/lib/last-workspace";
 import {
   createSupabaseBrowserClient,
   isDemoCookieSetClient,
@@ -141,6 +143,7 @@ const THEME_OPTIONS: Array<{
 function SettingsPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const queryClient = useQueryClient();
   const { theme, resolvedTheme, setTheme } = useTheme();
   const {
     soundEnabled,
@@ -571,6 +574,8 @@ function SettingsPageInner() {
         const supabase = createSupabaseBrowserClient();
         await supabase.auth.signOut();
       }
+      queryClient.clear();
+      clearLastWorkspace();
       toast.success("Đã rời khỏi phiên hiện tại.");
       router.push("/login");
       router.refresh();

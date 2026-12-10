@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   BookOpen,
@@ -43,6 +44,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { suppressNextOverlayHistoryBack } from "@/hooks/useMobileBackDismiss";
+import { clearLastWorkspace } from "@/lib/last-workspace";
 import {
   createSupabaseBrowserClient,
   isDemoCookieSetClient,
@@ -81,6 +83,7 @@ export interface AppShellProps {
 export function AppShell({ children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { resolvedTheme, toggleTheme } = useTheme();
   const { isExamActive, pausedExam, setPausedExam, guardedNavigate } = useExamGuard();
 
@@ -348,6 +351,8 @@ export function AppShell({ children }: AppShellProps) {
         const supabase = createSupabaseBrowserClient();
         await supabase.auth.signOut();
       }
+      queryClient.clear();
+      clearLastWorkspace();
 
       if (moreMenuOpen) {
         suppressNextOverlayHistoryBack();

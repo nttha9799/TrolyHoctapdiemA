@@ -131,6 +131,7 @@ function ProfilePageInner() {
       });
 
       queryClient.invalidateQueries({ queryKey: ["user-profile-data"] });
+      queryClient.invalidateQueries({ queryKey: ["user-settings-profile"] });
       queryClient.invalidateQueries({ queryKey: ["session-user"] });
 
       if (isSetup) {
