@@ -362,6 +362,7 @@ export interface StudyDocument {
   linked_document_id?: string | null;
   external_url?: string | null;
   link_tag?: string | null;
+  deleted_at?: string | null;
   created_at: string;
   updated_at: string;
 }

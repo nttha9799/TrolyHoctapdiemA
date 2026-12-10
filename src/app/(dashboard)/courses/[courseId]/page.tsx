@@ -454,7 +454,17 @@ function CourseHubPageInner() {
     );
   }
 
-  const { course, semester, documents, folders, notes, clarifyItems, schedules, stats } = hub;
+  const {
+    course,
+    semester,
+    documents,
+    trashedDocuments,
+    folders,
+    notes,
+    clarifyItems,
+    schedules,
+    stats,
+  } = hub;
   const groupedDocuments = groupCourseDocuments(documents);
   const isCloudDocumentsMode = isSupabaseConfigured() && !isDemoCookieSetClient();
   const token = getCourseColorToken(course.color_token);
@@ -1062,6 +1072,8 @@ function CourseHubPageInner() {
           courseId={courseId}
           folders={folders}
           groupedDocuments={groupedDocuments}
+          trashedDocuments={trashedDocuments}
+          isCloudMode={isCloudDocumentsMode}
           chapters={orderedChapters}
           fallbackWorkspaceChapterId={fallbackWorkspaceChapterId}
           uploadingDoc={uploadingDoc}

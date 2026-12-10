@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Loader2, Trash2 } from "lucide-react";
+import { Loader2, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,29 +23,78 @@ import type { StudyDocument } from "@/types/database";
 
 export type DeleteDocumentScope = "all" | "primary" | "companions";
 
+function isCloudDriveDocument(doc: StudyDocument): boolean {
+  return Boolean(
+    doc.drive_file_id &&
+      !doc.drive_file_id.startsWith("/") &&
+      !doc.drive_file_id.startsWith("demo-")
+  );
+}
+
+/**
+ * Soft-deletes study documents: moves Google Drive file to Trash (recoverable 30 days)
+ * and marks `deleted_at` in the repository while keeping Dexie cache for instant restore.
+ */
 export async function deleteStudyDocuments(targets: StudyDocument[]): Promise<string[]> {
   if (targets.length === 0) return [];
   const repo = await resolveClientRepository();
-  const deletedIds: string[] = [];
+  const trashedIds: string[] = [];
 
   for (const doc of targets) {
-    if (
-      repo.mode === "supabase" &&
-      doc.drive_file_id &&
-      !doc.drive_file_id.startsWith("/") &&
-      !doc.drive_file_id.startsWith("demo-")
-    ) {
+    if (repo.mode === "supabase" && isCloudDriveDocument(doc)) {
       await fetch(`/api/drive/file/${encodeURIComponent(doc.drive_file_id)}`, {
         method: "DELETE",
       }).catch(() => undefined);
     }
 
-    await repo.deleteDocument(doc.id);
-    await deleteCachedPdf(doc.id);
-    deletedIds.push(doc.id);
+    await repo.softDeleteDocument(doc.id);
+    trashedIds.push(doc.id);
   }
 
-  return deletedIds;
+  return trashedIds;
+}
+
+/**
+ * Restores soft-deleted study documents back into the course library and
+ * un-trashes their backing file from Google Drive Trash when applicable.
+ */
+export async function restoreStudyDocuments(targets: StudyDocument[]): Promise<string[]> {
+  if (targets.length === 0) return [];
+  const repo = await resolveClientRepository();
+  const restoredIds: string[] = [];
+
+  for (const doc of targets) {
+    if (repo.mode === "supabase" && isCloudDriveDocument(doc)) {
+      await fetch(`/api/drive/file/${encodeURIComponent(doc.drive_file_id)}`, {
+        method: "PATCH",
+      }).catch(() => undefined);
+    }
+
+    await repo.restoreDocument(doc.id);
+    restoredIds.push(doc.id);
+  }
+
+  return restoredIds;
+}
+
+/**
+ * Permanently removes soft-deleted documents from THA and local Dexie cache
+ * (Option 2A: keeps the Google Drive file in Drive Trash for 30-day safety).
+ */
+export async function permanentlyDeleteStudyDocuments(
+  targets: StudyDocument[]
+): Promise<string[]> {
+  if (targets.length === 0) return [];
+  const repo = await resolveClientRepository();
+  const removedIds: string[] = [];
+
+  for (const doc of targets) {
+    await repo.deleteDocument(doc.id);
+    await deleteCachedPdf(doc.id);
+    removedIds.push(doc.id);
+  }
+
+  return removedIds;
 }
 
 export interface DeleteDocumentDialogProps {
@@ -99,13 +148,15 @@ export function DeleteDocumentDialog({
 
       toast.success(
         targets.length > 1
-          ? `Đã xóa ${targets.length} tệp thuộc tài liệu "${group.primary.title}".`
-          : `Đã xóa "${targets[0].title}".`
+          ? `Đã chuyển ${targets.length} tệp thuộc "${group.primary.title}" vào Thùng rác.`
+          : `Đã chuyển "${targets[0].title}" vào Thùng rác.`
       );
       onOpenChange(false);
       onDeleted(deletedIds);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Không thể xóa tài liệu lúc này.");
+      toast.error(
+        err instanceof Error ? err.message : "Không thể chuyển tài liệu vào thùng rác."
+      );
     } finally {
       setDeleting(false);
     }
@@ -117,21 +168,24 @@ export function DeleteDocumentDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-destructive">
             <Trash2 className="h-5 w-5" />
-            Xác nhận xóa tài liệu
+            Chuyển vào Thùng rác
           </DialogTitle>
           <DialogDescription>
             {group
-              ? `Tài liệu "${group.primary.title}" sẽ bị gỡ khỏi thư viện THA và bộ nhớ đệm Offline.`
-              : "Chọn tệp muốn xóa."}
+              ? `Tài liệu "${group.primary.title}" sẽ được chuyển vào Thùng rác. Bạn có thể khôi phục lại bất cứ lúc nào.`
+              : "Chọn tệp muốn chuyển vào thùng rác."}
           </DialogDescription>
         </DialogHeader>
 
         {group && (
           <div className="mt-4 space-y-3">
             {isCloudMode && (
-              <p className="rounded-xl border border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-                File trên Google Drive sẽ được chuyển vào <strong>Thùng rác Google Drive</strong>{" "}
-                (có thể khôi phục trong 30 ngày).
+              <p className="flex items-start gap-2 rounded-xl border border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+                <RotateCcw className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                <span>
+                  File trên Google Drive sẽ chuyển vào <strong>Thùng rác Google Drive</strong> (giữ 30
+                  ngày) và tự động khôi phục về thư mục cũ nếu bạn lấy lại từ THA.
+                </span>
               </p>
             )}
 
@@ -222,7 +276,7 @@ export function DeleteDocumentDialog({
             onClick={handleConfirmDelete}
           >
             {deleting && <Loader2 className="h-4 w-4 animate-spin" />}
-            {deleting ? "Đang xóa..." : "Xác nhận xóa"}
+            {deleting ? "Đang chuyển..." : "Chuyển vào Thùng rác"}
           </Button>
         </DialogFooter>
       </DialogContent>

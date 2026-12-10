@@ -1303,12 +1303,28 @@ export class DemoRepository implements StudyOSRepository {
     const dataset = await loadDemoDataset();
     return dataset.documents
       .filter((doc) => {
+        if (doc.deleted_at) return false;
         if (courseId && doc.course_id !== courseId) return false;
         if (!includeSnapshots && doc.is_snapshot) return false;
         return true;
       })
       .slice()
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  }
+
+  async listTrashedDocuments(courseId?: string): Promise<StudyDocument[]> {
+    const dataset = await loadDemoDataset();
+    return dataset.documents
+      .filter((doc) => {
+        if (!doc.deleted_at) return false;
+        if (doc.is_snapshot) return false;
+        if (courseId && doc.course_id !== courseId) return false;
+        return true;
+      })
+      .slice()
+      .sort((a, b) =>
+        (b.deleted_at ?? b.updated_at).localeCompare(a.deleted_at ?? a.updated_at)
+      );
   }
 
   async getDocument(documentId: string): Promise<StudyDocument | null> {
@@ -1555,6 +1571,43 @@ export class DemoRepository implements StudyOSRepository {
     return updated;
   }
 
+  async softDeleteDocument(id: string): Promise<StudyDocument> {
+    const dataset = await loadDemoDataset();
+    const target = dataset.documents.find((doc) => doc.id === id);
+    if (!target) {
+      throw new Error("Không tìm thấy tài liệu.");
+    }
+    const nowIso = new Date().toISOString();
+    const updated: StudyDocument = {
+      ...target,
+      deleted_at: target.deleted_at ?? nowIso,
+      updated_at: nowIso,
+    };
+    await saveDemoDataset({
+      ...dataset,
+      documents: dataset.documents.map((doc) => (doc.id === id ? updated : doc)),
+    });
+    return updated;
+  }
+
+  async restoreDocument(id: string): Promise<StudyDocument> {
+    const dataset = await loadDemoDataset();
+    const target = dataset.documents.find((doc) => doc.id === id);
+    if (!target) {
+      throw new Error("Không tìm thấy tài liệu trong thùng rác.");
+    }
+    const updated: StudyDocument = {
+      ...target,
+      deleted_at: null,
+      updated_at: new Date().toISOString(),
+    };
+    await saveDemoDataset({
+      ...dataset,
+      documents: dataset.documents.map((doc) => (doc.id === id ? updated : doc)),
+    });
+    return updated;
+  }
+
   async deleteDocument(id: string): Promise<void> {
     const dataset = await loadDemoDataset();
     await saveDemoDataset({
@@ -1743,7 +1796,7 @@ export class DemoRepository implements StudyOSRepository {
     }
 
     const documents = dataset.documents
-      .filter((doc) => doc.course_id === courseId && !doc.is_snapshot)
+      .filter((doc) => doc.course_id === courseId && !doc.is_snapshot && !doc.deleted_at)
       .slice()
       .sort((a, b) => {
         const aMatch = a.chapter_id === targetChapterId ? 1 : 0;

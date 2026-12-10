@@ -4,6 +4,7 @@ import {
   fetchDriveFileResponse,
   isGoogleDriveConfigured,
   refreshGoogleAccessToken,
+  restoreDriveFile,
   trashDriveFile,
 } from "@/lib/drive/client";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
@@ -129,15 +130,16 @@ export async function GET(
   }
 }
 
-export async function DELETE(
-  _request: NextRequest,
-  context: { params: Promise<{ fileId: string }> }
-) {
+async function updateDriveFileTrashState(
+  fileId: string,
+  trashed: boolean
+): Promise<{ ok: boolean; status: number; body: Record<string, unknown> }> {
   if (!isSupabaseConfigured()) {
-    return NextResponse.json(
-      { error: "Supabase is not configured." },
-      { status: 503 }
-    );
+    return {
+      ok: false,
+      status: 503,
+      body: { error: "Supabase is not configured." },
+    };
   }
 
   const supabase = await createSupabaseServerClient();
@@ -147,17 +149,20 @@ export async function DELETE(
   } = await supabase.auth.getUser();
 
   if (authError || !user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return { ok: false, status: 401, body: { error: "Unauthorized" } };
   }
 
-  const { fileId } = await context.params;
   const trimmedFileId = fileId?.trim();
   if (!trimmedFileId) {
-    return NextResponse.json({ error: "Missing fileId." }, { status: 400 });
+    return { ok: false, status: 400, body: { error: "Missing fileId." } };
   }
 
+  const unchangedBody = trashed
+    ? { ok: true, trashedOnDrive: false }
+    : { ok: true, restoredOnDrive: false };
+
   if (!isGoogleDriveConfigured()) {
-    return NextResponse.json({ ok: true, trashedOnDrive: false });
+    return { ok: true, status: 200, body: unchangedBody };
   }
 
   const { data: settings } = await supabase
@@ -171,16 +176,45 @@ export async function DELETE(
     | null
     | undefined;
   if (!encryptedRefreshToken) {
-    return NextResponse.json({ ok: true, trashedOnDrive: false });
+    return { ok: true, status: 200, body: unchangedBody };
   }
 
   try {
     const refreshToken = decryptSecret(encryptedRefreshToken);
     const accessToken = await refreshGoogleAccessToken(refreshToken);
-    const trashed = await trashDriveFile(accessToken, trimmedFileId);
-    return NextResponse.json({ ok: true, trashedOnDrive: trashed });
+    const updated = trashed
+      ? await trashDriveFile(accessToken, trimmedFileId)
+      : await restoreDriveFile(accessToken, trimmedFileId);
+    return {
+      ok: true,
+      status: 200,
+      body: trashed
+        ? { ok: true, trashedOnDrive: updated }
+        : { ok: true, restoredOnDrive: updated },
+    };
   } catch (err) {
-    console.error("Failed trashing Drive file:", err);
-    return NextResponse.json({ ok: true, trashedOnDrive: false });
+    console.error(
+      trashed ? "Failed trashing Drive file:" : "Failed restoring Drive file:",
+      err
+    );
+    return { ok: true, status: 200, body: unchangedBody };
   }
+}
+
+export async function DELETE(
+  _request: NextRequest,
+  context: { params: Promise<{ fileId: string }> }
+) {
+  const { fileId } = await context.params;
+  const result = await updateDriveFileTrashState(fileId, true);
+  return NextResponse.json(result.body, { status: result.status });
+}
+
+export async function PATCH(
+  _request: NextRequest,
+  context: { params: Promise<{ fileId: string }> }
+) {
+  const { fileId } = await context.params;
+  const result = await updateDriveFileTrashState(fileId, false);
+  return NextResponse.json(result.body, { status: result.status });
 }

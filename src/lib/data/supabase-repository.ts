@@ -1547,6 +1547,34 @@ export class SupabaseRepository implements StudyOSRepository {
       throw new Error(`Failed to list documents: ${error.message}`);
     }
 
+    return ((data ?? []) as StudyDocument[]).filter((doc) => !doc.deleted_at);
+  }
+
+  async listTrashedDocuments(courseId?: string): Promise<StudyDocument[]> {
+    const supabase = this.getClient();
+    const user = await this.getCurrentSessionUser();
+    if (!user) return [];
+
+    let query = supabase
+      .from("documents")
+      .select("*")
+      .eq("user_id", user.id)
+      .eq("is_snapshot", false)
+      .not("deleted_at", "is", null)
+      .order("deleted_at", { ascending: false });
+
+    if (courseId) {
+      query = query.eq("course_id", courseId);
+    }
+
+    const { data, error } = await query;
+    if (error) {
+      if (error.message.includes("deleted_at")) {
+        return [];
+      }
+      throw new Error(`Failed to list trashed documents: ${error.message}`);
+    }
+
     return (data ?? []) as StudyDocument[];
   }
 
@@ -1877,6 +1905,48 @@ export class SupabaseRepository implements StudyOSRepository {
     return data as StudyDocument;
   }
 
+  async softDeleteDocument(id: string): Promise<StudyDocument> {
+    const supabase = this.getClient();
+    const user = await this.requireUser();
+    const nowIso = new Date().toISOString();
+
+    const { data, error } = await supabase
+      .from("documents")
+      .update({ deleted_at: nowIso, updated_at: nowIso })
+      .eq("id", id)
+      .eq("user_id", user.id)
+      .select("*")
+      .single();
+
+    if (error || !data) {
+      throw new Error(
+        `Không thể chuyển tài liệu vào thùng rác: ${error?.message ?? "Unknown error"}`
+      );
+    }
+    return data as StudyDocument;
+  }
+
+  async restoreDocument(id: string): Promise<StudyDocument> {
+    const supabase = this.getClient();
+    const user = await this.requireUser();
+    const nowIso = new Date().toISOString();
+
+    const { data, error } = await supabase
+      .from("documents")
+      .update({ deleted_at: null, updated_at: nowIso })
+      .eq("id", id)
+      .eq("user_id", user.id)
+      .select("*")
+      .single();
+
+    if (error || !data) {
+      throw new Error(
+        `Không thể khôi phục tài liệu: ${error?.message ?? "Unknown error"}`
+      );
+    }
+    return data as StudyDocument;
+  }
+
   async deleteDocument(id: string): Promise<void> {
     const supabase = this.getClient();
     const user = await this.requireUser();
@@ -2132,6 +2202,7 @@ export class SupabaseRepository implements StudyOSRepository {
     }
 
     const documents = ((docsRes.data ?? []) as StudyDocument[])
+      .filter((doc) => !doc.deleted_at)
       .slice()
       .sort((a, b) => {
         const aMatch = a.chapter_id === targetChapterId ? 1 : 0;

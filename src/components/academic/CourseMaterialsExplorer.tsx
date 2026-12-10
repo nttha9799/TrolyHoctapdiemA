@@ -29,13 +29,18 @@ import {
   Plus,
   Presentation,
   RefreshCw,
+  RotateCcw,
   Search,
   Trash2,
   Video,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { DeleteDocumentScope } from "@/components/pdf/DeleteDocumentDialog";
+import {
+  permanentlyDeleteStudyDocuments,
+  restoreStudyDocuments,
+  type DeleteDocumentScope,
+} from "@/components/pdf/DeleteDocumentDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -190,6 +195,8 @@ export interface CourseMaterialsExplorerProps {
   courseId: string;
   folders: DocumentFolder[];
   groupedDocuments: GroupedCourseDocument[];
+  trashedDocuments?: StudyDocument[];
+  isCloudMode?: boolean;
   chapters: Chapter[];
   fallbackWorkspaceChapterId: string;
   uploadingDoc: boolean;
@@ -204,6 +211,8 @@ export function CourseMaterialsExplorer({
   courseId,
   folders,
   groupedDocuments,
+  trashedDocuments = [],
+  isCloudMode = false,
   chapters,
   fallbackWorkspaceChapterId,
   uploadingDoc,
@@ -242,6 +251,12 @@ export function CourseMaterialsExplorer({
     useState<GroupedCourseDocument | null>(null);
   const [reassignChapterId, setReassignChapterId] = useState<string>("");
   const [savingChapterReassign, setSavingChapterReassign] = useState(false);
+
+  // Soft-Delete Trash modal
+  const [trashOpen, setTrashOpen] = useState(false);
+  const [trashBusyId, setTrashBusyId] = useState<string | null>(null);
+  const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
+  const [emptyingTrash, setEmptyingTrash] = useState(false);
 
   // Close `⋯` dropdown on outside click or Escape
   useEffect(() => {
@@ -445,6 +460,49 @@ export function CourseMaterialsExplorer({
       toast.error(err instanceof Error ? err.message : "Không thể đổi chương cho tài liệu.");
     } finally {
       setSavingChapterReassign(false);
+    }
+  };
+
+  const handleRestoreTrashedDoc = async (doc: StudyDocument) => {
+    if (trashBusyId || emptyingTrash) return;
+    setTrashBusyId(doc.id);
+    try {
+      await restoreStudyDocuments([doc]);
+      toast.success(`Đã khôi phục "${doc.title}".`);
+      onMutated();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Không thể khôi phục tài liệu.");
+    } finally {
+      setTrashBusyId(null);
+    }
+  };
+
+  const handlePermanentDeleteTrashedDoc = async (doc: StudyDocument) => {
+    if (trashBusyId || emptyingTrash) return;
+    setTrashBusyId(doc.id);
+    try {
+      await permanentlyDeleteStudyDocuments([doc]);
+      toast.success(`Đã xóa vĩnh viễn "${doc.title}" khỏi THA.`);
+      onMutated();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Không thể xóa vĩnh viễn tài liệu.");
+    } finally {
+      setTrashBusyId(null);
+    }
+  };
+
+  const handleEmptyTrash = async () => {
+    if (trashedDocuments.length === 0 || emptyingTrash || trashBusyId) return;
+    setEmptyingTrash(true);
+    try {
+      await permanentlyDeleteStudyDocuments(trashedDocuments);
+      toast.success(`Đã dọn sạch ${trashedDocuments.length} tài liệu khỏi thùng rác THA.`);
+      setConfirmEmptyTrash(false);
+      onMutated();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Không thể dọn sạch thùng rác.");
+    } finally {
+      setEmptyingTrash(false);
     }
   };
 
@@ -928,6 +986,25 @@ export function CourseMaterialsExplorer({
                 type="button"
                 variant="outline"
                 size="sm"
+                onClick={() => {
+                  setConfirmEmptyTrash(false);
+                  setTrashOpen(true);
+                }}
+                aria-label={`Thùng rác (${trashedDocuments.length})`}
+                className="min-h-[40px] gap-1.5"
+              >
+                <Trash2 className="h-4 w-4 text-muted-foreground" />
+                <span>Thùng rác</span>
+                {trashedDocuments.length > 0 && (
+                  <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive/15 px-1.5 font-mono text-[12px] font-bold text-destructive tabular-nums">
+                    {trashedDocuments.length}
+                  </span>
+                )}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
                 className="min-h-[40px]"
                 onClick={() => openCreateFolderModal(null)}
               >
@@ -1353,6 +1430,174 @@ export function CourseMaterialsExplorer({
             >
               {deletingFolder && <Loader2 className="h-4 w-4 animate-spin" />}
               Xác nhận xóa
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog: Course Documents Trash */}
+      <Dialog
+        open={trashOpen}
+        onOpenChange={(nextOpen) => {
+          if (!trashBusyId && !emptyingTrash) {
+            setTrashOpen(nextOpen);
+            if (!nextOpen) setConfirmEmptyTrash(false);
+          }
+        }}
+      >
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Trash2 className="h-5 w-5 text-destructive" />
+              Thùng rác tài liệu ({trashedDocuments.length})
+            </DialogTitle>
+            <DialogDescription>
+              {isCloudMode
+                ? "Khôi phục sẽ tự động lấy lại tệp từ Thùng rác Google Drive về thư mục cũ. Xóa vĩnh viễn chỉ gỡ khỏi THA (file trên Google Drive vẫn giữ ở Thùng rác Drive 30 ngày)."
+                : "Tài liệu đã xóa tạm thời vẫn giữ nguyên thư mục và chương học để bạn khôi phục bất cứ lúc nào."}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="mt-3 max-h-[55vh] space-y-2 overflow-y-auto pr-1">
+            {trashedDocuments.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+                Thùng rác trống. Các tài liệu bạn xóa sẽ tạm nằm ở đây để tránh xóa nhầm.
+              </div>
+            ) : (
+              trashedDocuments.map((doc) => {
+                const extBadge = getDocumentExtensionBadge(doc);
+                const chapterLabel = doc.chapter_id ? chapterMap.get(doc.chapter_id) : null;
+                const folderLabel = doc.folder_id
+                  ? getFolderPathLabel(folders, doc.folder_id)
+                  : null;
+                const isBusy = trashBusyId === doc.id || emptyingTrash;
+                const deletedLabel = doc.deleted_at
+                  ? new Date(doc.deleted_at).toLocaleDateString("vi-VN")
+                  : null;
+
+                return (
+                  <div
+                    key={doc.id}
+                    className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-3 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                      <MaterialIcon doc={doc} />
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <p className="truncate text-sm font-semibold text-foreground">
+                          {doc.title}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                          <Badge
+                            variant="outline"
+                            className={cn("h-5 px-1.5 py-0 font-mono text-[12px]", extBadge.badgeClass)}
+                          >
+                            {extBadge.label}
+                          </Badge>
+                          {doc.file_type !== "link" && (
+                            <span className="font-mono">{formatBytes(doc.file_size_bytes)}</span>
+                          )}
+                          {chapterLabel && (
+                            <span className="rounded bg-muted px-1.5 py-0 text-[12px] font-medium">
+                              {chapterLabel}
+                            </span>
+                          )}
+                          {folderLabel && (
+                            <span className="inline-flex items-center gap-0.5 rounded bg-secondary/70 px-1.5 py-0 text-[12px] font-medium text-foreground">
+                              <Folder className="h-2.5 w-2.5 text-primary" />
+                              {folderLabel}
+                            </span>
+                          )}
+                          {deletedLabel && <span>· Xóa {deletedLabel}</span>}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center justify-end gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={isBusy}
+                        onClick={() => void handleRestoreTrashedDoc(doc)}
+                        className="min-h-[38px]"
+                      >
+                        {trashBusyId === doc.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <RotateCcw className="h-3.5 w-3.5 text-primary" />
+                        )}
+                        Khôi phục
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={isBusy}
+                        onClick={() => void handlePermanentDeleteTrashedDoc(doc)}
+                        aria-label={`Xóa vĩnh viễn ${doc.title}`}
+                        className="min-h-[38px] text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Xóa hẳn
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <DialogFooter className="flex flex-wrap items-center justify-between gap-2 sm:justify-between">
+            {trashedDocuments.length > 0 ? (
+              confirmEmptyTrash ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-medium text-destructive">
+                    Xóa hẳn {trashedDocuments.length} mục khỏi THA?
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="destructive"
+                    disabled={emptyingTrash}
+                    onClick={() => void handleEmptyTrash()}
+                  >
+                    {emptyingTrash && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    Xác nhận dọn sạch
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={emptyingTrash}
+                    onClick={() => setConfirmEmptyTrash(false)}
+                  >
+                    Thôi
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={Boolean(trashBusyId) || emptyingTrash}
+                  onClick={() => setConfirmEmptyTrash(true)}
+                  className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Dọn sạch thùng rác
+                </Button>
+              )
+            ) : (
+              <span />
+            )}
+
+            <Button
+              type="button"
+              variant="outline"
+              disabled={Boolean(trashBusyId) || emptyingTrash}
+              onClick={() => setTrashOpen(false)}
+            >
+              Đóng
             </Button>
           </DialogFooter>
         </DialogContent>

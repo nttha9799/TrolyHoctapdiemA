@@ -496,4 +496,65 @@ describe("Document Grouping & Direct PDF Ink Persistence", () => {
       ...DEFAULT_COURSE_DOCUMENT_FOLDERS,
     ]);
   });
+
+  it("soft-deletes documents into Trash, restores them with annotations, and deletes permanently", async () => {
+    const repo = createDemoRepository();
+    const courses = await repo.listCourses();
+    const courseId = courses[0].course.id;
+    const folders = await repo.listDocumentFolders(courseId);
+    const folderId = folders[0]?.id ?? null;
+
+    const created = await repo.createDocument({
+      course_id: courseId,
+      folder_id: folderId,
+      title: "Bai giang Tiet nieu",
+      file_type: "pdf",
+      mime_type: "application/pdf",
+      drive_file_id: "/sample-textbook.pdf",
+      file_size_bytes: 2048,
+    });
+
+    const ann = await repo.createPdfAnnotation({
+      document_id: created.id,
+      page_number: 1,
+      annotation_type: "pin",
+      color: "#4F46E5",
+      selected_text: null,
+      note_content: "Ghi chu quan trong",
+      position_data: { x_pct: 50, y_pct: 50 },
+    });
+
+    // Soft-delete moves to Trash and hides from active lists without wiping annotations
+    const trashed = await repo.softDeleteDocument(created.id);
+    expect(trashed.deleted_at).toBeTruthy();
+
+    const activeDocs = await repo.listDocuments(courseId);
+    expect(activeDocs.some((d) => d.id === created.id)).toBe(false);
+
+    const trashedDocs = await repo.listTrashedDocuments(courseId);
+    expect(trashedDocs.some((d) => d.id === created.id)).toBe(true);
+
+    const hubDuringTrash = await repo.getCourseHubData(courseId);
+    expect(hubDuringTrash?.documents.some((d) => d.id === created.id)).toBe(false);
+    expect(hubDuringTrash?.trashedDocuments.some((d) => d.id === created.id)).toBe(true);
+
+    // Restore brings it back to original folder & preserves PDF annotations
+    const restored = await repo.restoreDocument(created.id);
+    expect(restored.deleted_at).toBeNull();
+    expect(restored.folder_id).toBe(folderId);
+
+    const restoredActive = await repo.listDocuments(courseId);
+    expect(restoredActive.some((d) => d.id === created.id)).toBe(true);
+    const restoredAnns = await repo.listPdfAnnotations(created.id);
+    expect(restoredAnns.some((a) => a.id === ann.id)).toBe(true);
+
+    // Soft-delete again -> permanent delete removes doc & annotations completely
+    await repo.softDeleteDocument(created.id);
+    await repo.deleteDocument(created.id);
+    expect(await repo.getDocument(created.id)).toBeNull();
+    expect((await repo.listTrashedDocuments(courseId)).some((d) => d.id === created.id)).toBe(
+      false
+    );
+    expect((await repo.listPdfAnnotations(created.id)).length).toBe(0);
+  });
 });

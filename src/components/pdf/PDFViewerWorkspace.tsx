@@ -356,6 +356,11 @@ export function PDFViewerWorkspace({
   );
   const [croppingBusy, setCroppingBusy] = useState(false);
   const [snapshotPreview, setSnapshotPreview] = useState<SnapshotInsertPayload | null>(null);
+  const [snapshotClarifyDraft, setSnapshotClarifyDraft] = useState<{
+    title: string;
+    detail: string;
+    priority: "normal" | "urgent";
+  } | null>(null);
 
   // Direct Apple Pencil Ink Overlay state (per current page)
   const [inkStrokes, setInkStrokes] = useState<PdfInkStroke[]>([]);
@@ -514,6 +519,7 @@ export function PDFViewerWorkspace({
     setActivePin(null);
     setPinDraftCoords(null);
     setSnapshotPreview(null);
+    setSnapshotClarifyDraft(null);
     if (initialPage && initialPage >= 1 && pageContainerMapRef.current.has(initialPage)) {
       window.requestAnimationFrame(() => {
         pageContainerMapRef.current
@@ -1473,6 +1479,7 @@ export function PDFViewerWorkspace({
         }
       }
 
+      setSnapshotClarifyDraft(null);
       setSnapshotPreview({
         blob,
         dataUrl,
@@ -2731,86 +2738,217 @@ export function PDFViewerWorkspace({
               alt={snapshotPreview.sourceLabel}
               className="h-16 w-24 shrink-0 rounded-lg border border-border object-cover"
             />
-            <div className="min-w-0 flex-1 space-y-1">
-              <p className="text-xs font-semibold text-foreground">
-                Đã cắt ảnh WebP ({snapshotPreview.width}×{snapshotPreview.height}px)
-              </p>
-              <p className="truncate text-xs text-muted-foreground">
-                {snapshotPreview.sourceLabel}
-                {snapshotPreview.driveFileId ? " · Đã tải lên Drive" : " · Đã lưu Dexie cục bộ"}
-              </p>
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                {onInsertSnapshotToCanvas && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    className="min-h-[44px]"
-                    onClick={() => {
-                      onInsertSnapshotToCanvas(snapshotPreview);
-                      setSnapshotPreview(null);
-                      setMode("read");
-                    }}
-                  >
-                    <PenTool className="h-4 w-4" />
-                    Chèn vào Bảng vẽ
-                  </Button>
-                )}
-                {onInsertSnapshotToNote && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    className="min-h-[44px]"
-                    onClick={() => {
-                      onInsertSnapshotToNote(snapshotPreview);
-                      setSnapshotPreview(null);
-                      setMode("read");
-                    }}
-                  >
-                    <StickyNote className="h-4 w-4" />
-                    Chèn vào Ghi chú
-                  </Button>
-                )}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="min-h-[44px]"
-                  disabled={creatingClarify}
-                  onClick={() => {
-                    void handlePushToClarify({
-                      title: `Thắc mắc hình từ ${doc.title} (Trang ${snapshotPreview.pageNumber})`,
-                      detailMarkdown: `${snapshotPreview.sourceLabel}`,
-                      priority: "normal",
-                      snapshotDriveFileId: snapshotPreview.driveFileId ?? null,
-                    });
-                    setSnapshotPreview(null);
-                  }}
-                >
-                  <HelpCircle className="h-4 w-4" />
-                  Đẩy vào Thắc mắc
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="min-h-[40px]"
-                  onClick={() => {
-                    setSnapshotPreview(null);
-                    setMode("crop");
-                  }}
-                >
-                  <Crop className="h-4 w-4" />
-                  Cắt lại
-                </Button>
+            <div className="min-w-0 flex-1 space-y-2">
+              <div>
+                <p className="text-xs font-semibold text-foreground">
+                  Đã cắt ảnh WebP ({snapshotPreview.width}×{snapshotPreview.height}px)
+                </p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {snapshotPreview.sourceLabel}
+                  {snapshotPreview.driveFileId ? " · Đã tải lên Drive" : " · Đã lưu Dexie cục bộ"}
+                </p>
               </div>
+
+              {snapshotClarifyDraft ? (
+                <div className="space-y-2.5 rounded-xl border border-border bg-muted/35 p-3">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="snapshot-clarify-title"
+                      className="text-xs font-semibold text-foreground"
+                    >
+                      Tiêu đề thắc mắc
+                    </label>
+                    <Input
+                      id="snapshot-clarify-title"
+                      value={snapshotClarifyDraft.title}
+                      onChange={(e) =>
+                        setSnapshotClarifyDraft((prev) =>
+                          prev ? { ...prev, title: e.target.value } : prev
+                        )
+                      }
+                      placeholder="Nhập ngắn gọn vấn đề cần hỏi..."
+                      className="h-9 bg-background text-sm"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="snapshot-clarify-detail"
+                      className="text-xs font-semibold text-foreground"
+                    >
+                      Ghi chú / Caption cho vùng ảnh vừa cắt
+                    </label>
+                    <Textarea
+                      id="snapshot-clarify-detail"
+                      value={snapshotClarifyDraft.detail}
+                      onChange={(e) =>
+                        setSnapshotClarifyDraft((prev) =>
+                          prev ? { ...prev, detail: e.target.value } : prev
+                        )
+                      }
+                      placeholder="Ghi rõ bạn đang thắc mắc điều gì ở phần ảnh này..."
+                      rows={3}
+                      className="min-h-[76px] bg-background text-sm"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <div
+                      role="group"
+                      aria-label="Mức độ ưu tiên thắc mắc"
+                      className="inline-flex items-center gap-1 rounded-lg border border-border bg-background p-0.5"
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSnapshotClarifyDraft((prev) =>
+                            prev ? { ...prev, priority: "normal" } : prev
+                          )
+                        }
+                        className={cn(
+                          "rounded-md px-2.5 py-1 text-xs font-semibold transition-colors",
+                          snapshotClarifyDraft.priority === "normal"
+                            ? "bg-primary text-primary-foreground"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        Bình thường
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSnapshotClarifyDraft((prev) =>
+                            prev ? { ...prev, priority: "urgent" } : prev
+                          )
+                        }
+                        className={cn(
+                          "rounded-md px-2.5 py-1 text-xs font-semibold transition-colors",
+                          snapshotClarifyDraft.priority === "urgent"
+                            ? "bg-destructive text-destructive-foreground"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        Cần hỏi gấp
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="min-h-[40px]"
+                        disabled={creatingClarify}
+                        onClick={() => setSnapshotClarifyDraft(null)}
+                      >
+                        Quay lại
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="min-h-[40px]"
+                        disabled={creatingClarify || !snapshotClarifyDraft.title.trim()}
+                        onClick={async () => {
+                          const draft = snapshotClarifyDraft;
+                          if (!draft || !draft.title.trim()) return;
+                          const trimmedDetail = draft.detail.trim();
+                          await handlePushToClarify({
+                            title: draft.title.trim(),
+                            detailMarkdown: trimmedDetail
+                              ? `${trimmedDetail}\n\n_${snapshotPreview.sourceLabel}_`
+                              : snapshotPreview.sourceLabel,
+                            priority: draft.priority,
+                            snapshotDriveFileId:
+                              snapshotPreview.driveFileId ?? snapshotPreview.localBlobKey,
+                          });
+                          setSnapshotClarifyDraft(null);
+                          setSnapshotPreview(null);
+                        }}
+                      >
+                        <HelpCircle className="h-4 w-4" />
+                        {creatingClarify ? "Đang lưu..." : "Lưu vào Thắc mắc"}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {onInsertSnapshotToCanvas && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="min-h-[44px]"
+                      onClick={() => {
+                        onInsertSnapshotToCanvas(snapshotPreview);
+                        setSnapshotClarifyDraft(null);
+                        setSnapshotPreview(null);
+                        setMode("read");
+                      }}
+                    >
+                      <PenTool className="h-4 w-4" />
+                      Chèn vào Bảng vẽ
+                    </Button>
+                  )}
+                  {onInsertSnapshotToNote && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="min-h-[44px]"
+                      onClick={() => {
+                        onInsertSnapshotToNote(snapshotPreview);
+                        setSnapshotClarifyDraft(null);
+                        setSnapshotPreview(null);
+                        setMode("read");
+                      }}
+                    >
+                      <StickyNote className="h-4 w-4" />
+                      Chèn vào Ghi chú
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-[44px]"
+                    disabled={creatingClarify}
+                    onClick={() =>
+                      setSnapshotClarifyDraft({
+                        title: `Thắc mắc hình từ ${doc.title} (Trang ${snapshotPreview.pageNumber})`,
+                        detail: "",
+                        priority: "normal",
+                      })
+                    }
+                  >
+                    <HelpCircle className="h-4 w-4" />
+                    Đẩy vào Thắc mắc
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-[40px]"
+                    onClick={() => {
+                      setSnapshotClarifyDraft(null);
+                      setSnapshotPreview(null);
+                      setMode("crop");
+                    }}
+                  >
+                    <Crop className="h-4 w-4" />
+                    Cắt lại
+                  </Button>
+                </div>
+              )}
             </div>
             <Button
               type="button"
               variant="ghost"
               size="icon"
               aria-label="Đóng bảng chèn ảnh"
-              onClick={() => setSnapshotPreview(null)}
+              onClick={() => {
+                setSnapshotClarifyDraft(null);
+                setSnapshotPreview(null);
+              }}
             >
               <X className="h-4 w-4" />
             </Button>

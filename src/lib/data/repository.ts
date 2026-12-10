@@ -388,6 +388,7 @@ export interface CourseHubData {
   schedules: ClassSchedule[];
   exceptions: ScheduleException[];
   documents: StudyDocument[];
+  trashedDocuments: StudyDocument[];
   folders: DocumentFolder[];
   notes: Note[];
   clarifyItems: ClarifyItem[];
@@ -537,9 +538,12 @@ export interface StudyOSRepository {
     courseId?: string,
     includeSnapshots?: boolean
   ): Promise<StudyDocument[]>;
+  listTrashedDocuments(courseId?: string): Promise<StudyDocument[]>;
   getDocument(documentId: string): Promise<StudyDocument | null>;
   createDocument(input: CreateDocumentInput): Promise<StudyDocument>;
   updateDocument(id: string, patch: UpdateDocumentInput): Promise<StudyDocument>;
+  softDeleteDocument(id: string): Promise<StudyDocument>;
+  restoreDocument(id: string): Promise<StudyDocument>;
   deleteDocument(id: string): Promise<void>;
 
   listPdfAnnotations(documentId: string): Promise<PdfAnnotation[]>;
@@ -1698,7 +1702,7 @@ export function buildCourseListItems(
       ).length;
 
       const documentCount = documents.filter(
-        (doc) => doc.course_id === course.id && !doc.is_snapshot
+        (doc) => doc.course_id === course.id && !doc.is_snapshot && !doc.deleted_at
       ).length;
 
       return {
@@ -1748,9 +1752,14 @@ export function buildCourseHubDataFromData(params: {
     .sort((a, b) => b.exception_date.localeCompare(a.exception_date));
 
   const documents = params.documents
-    .filter((doc) => doc.course_id === courseId && !doc.is_snapshot)
+    .filter((doc) => doc.course_id === courseId && !doc.is_snapshot && !doc.deleted_at)
     .slice()
     .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+
+  const trashedDocuments = params.documents
+    .filter((doc) => doc.course_id === courseId && !doc.is_snapshot && Boolean(doc.deleted_at))
+    .slice()
+    .sort((a, b) => (b.deleted_at ?? b.updated_at).localeCompare(a.deleted_at ?? a.updated_at));
 
   const folders = (params.folders ?? [])
     .filter((folder) => folder.course_id === courseId)
@@ -1795,6 +1804,7 @@ export function buildCourseHubDataFromData(params: {
     schedules,
     exceptions,
     documents,
+    trashedDocuments,
     folders,
     notes,
     clarifyItems,
@@ -1928,7 +1938,9 @@ export function buildGlobalSearchResult(params: {
   const lowerQuery = trimmedQuery.toLowerCase();
   const foldedQuery = stripVietnameseDiacritics(trimmedQuery);
   const courseById = new Map(params.courses.map((c) => [c.id, c]));
-  const docById = new Map(params.documents.map((d) => [d.id, d]));
+  const docById = new Map(
+    params.documents.filter((d) => !d.deleted_at).map((d) => [d.id, d])
+  );
 
   const scoredHits: Array<{ score: number; hit: GlobalSearchHit }> = [];
 
@@ -2215,7 +2227,7 @@ export function buildDashboardSummaryFromData(
     }));
 
   // Ensure tomorrow's prep checklists are represented for all non-cancelled tomorrow classes
-  const docs = input.documents ?? [];
+  const docs = (input.documents ?? []).filter((doc) => !doc.deleted_at);
   const existingTomorrowByCourse = new Map<string, PrepChecklist>();
   for (const checklist of input.prepChecklists) {
     if (checklist.target_date === tomorrowDate) {

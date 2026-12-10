@@ -537,12 +537,13 @@ export async function fetchDriveFileResponse(
 }
 
 /**
- * Moves a Google Drive file to the user's Trash (recoverable for 30 days).
- * Returns true if trashed or already absent (404).
+ * Updates the trashed flag on a Google Drive file (`true` moves to Trash, `false` restores).
+ * Returns true if updated or already absent (404 when trashing).
  */
-export async function trashDriveFile(
+async function setDriveFileTrashedState(
   accessToken: string,
-  fileId: string
+  fileId: string,
+  trashed: boolean
 ): Promise<boolean> {
   const response = await fetch(
     `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}`,
@@ -552,12 +553,32 @@ export async function trashDriveFile(
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ trashed: true }),
+      body: JSON.stringify({ trashed }),
     }
   );
 
-  if (response.status === 404) {
+  if (trashed && response.status === 404) {
     return true;
   }
   return response.ok;
+}
+
+/**
+ * Moves a Google Drive file to the user's Trash (recoverable for 30 days).
+ */
+export async function trashDriveFile(
+  accessToken: string,
+  fileId: string
+): Promise<boolean> {
+  return setDriveFileTrashedState(accessToken, fileId, true);
+}
+
+/**
+ * Restores a soft-deleted Google Drive file out of Trash back to its original folder.
+ */
+export async function restoreDriveFile(
+  accessToken: string,
+  fileId: string
+): Promise<boolean> {
+  return setDriveFileTrashedState(accessToken, fileId, false);
 }
