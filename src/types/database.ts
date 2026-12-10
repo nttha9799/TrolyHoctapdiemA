@@ -36,7 +36,16 @@ export type ExceptionType =
   | "room_changed"
   | "switched_online";
 
-export type DocumentFileType = "pdf" | "image" | "word" | "powerpoint" | "excel";
+export type DocumentFileType =
+  | "pdf"
+  | "image"
+  | "word"
+  | "powerpoint"
+  | "excel"
+  | "video"
+  | "audio"
+  | "text"
+  | "archive";
 
 export type AnnotationType = "highlight" | "pin";
 

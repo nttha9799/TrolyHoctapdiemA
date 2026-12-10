@@ -9,6 +9,7 @@ import {
   EyeOff,
   Loader2,
   PenLine,
+  Save,
   Sparkles,
 } from "lucide-react";
 import type { SnapshotInsertPayload } from "@/components/pdf/PDFViewerWorkspace";
@@ -69,10 +70,22 @@ export function ExcalidrawWrapper({
   const activeTouchesRef = useRef<Set<number>>(new Set());
   const saveTimerRef = useRef<number | null>(null);
   const isHydratingRef = useRef<boolean>(false);
+  const localDirtyRef = useRef<boolean>(false);
   const lastCanvasIdRef = useRef<string>(canvas.id);
+  const lastSyncedSceneKeyRef = useRef<string>("");
+  const hydratedFilesRef = useRef<Record<string, BinaryFileEntry>>({});
+  const latestSceneRef = useRef<{
+    elements: OnChangeArgs[0];
+    appState: OnChangeArgs[1];
+    files: OnChangeArgs[2];
+  } | null>(null);
   const filePointerMetaRef = useRef<
     Record<string, { driveFileId?: string; localBlobKey?: string; mimeType: string }>
   >({});
+
+  useEffect(() => {
+    localDirtyRef.current = localDirty;
+  }, [localDirty]);
 
   // Initial scene data for current canvas
   const [initialData, setInitialData] = useState<InitialDataType>(() => {
@@ -122,9 +135,22 @@ export function ExcalidrawWrapper({
             : {},
       } as InitialDataType;
 
-      if (lastCanvasIdRef.current !== canvas.id) {
+      const sceneSyncKey = `${canvas.id}:${canvas.updated_at}:${
+        Array.isArray(rawScene.elements) ? rawScene.elements.length : 0
+      }:${hasFiles ? Object.keys((rawScene.fileMap ?? rawScene.files ?? {}) as object).join(",") : ""}`;
+
+      const canvasChanged = lastCanvasIdRef.current !== canvas.id;
+      const externalSceneUpdated =
+        !localDirtyRef.current && lastSyncedSceneKeyRef.current !== sceneSyncKey;
+
+      if (canvasChanged || externalSceneUpdated) {
         lastCanvasIdRef.current = canvas.id;
-        setLocalDirty(false);
+        lastSyncedSceneKeyRef.current = sceneSyncKey;
+        if (canvasChanged) {
+          setLocalDirty(false);
+          localDirtyRef.current = false;
+          hydratedFilesRef.current = {};
+        }
         setInitialData(baseSceneData);
         if (excalidrawAPI) {
           isHydratingRef.current = true;
@@ -162,6 +188,8 @@ export function ExcalidrawWrapper({
             ? (hydrated.files as Record<string, BinaryFileEntry>)
             : {};
 
+        hydratedFilesRef.current = hydratedFiles;
+
         if (excalidrawAPI) {
           const fileList = Object.values(hydratedFiles).filter(
             (entry) => entry && typeof entry.dataURL === "string"
@@ -169,6 +197,7 @@ export function ExcalidrawWrapper({
           if (fileList.length > 0) {
             isHydratingRef.current = true;
             excalidrawAPI.addFiles(fileList);
+            excalidrawAPI.updateScene(baseSceneData as never);
             window.setTimeout(() => {
               isHydratingRef.current = false;
             }, 120);
@@ -189,7 +218,21 @@ export function ExcalidrawWrapper({
     return () => {
       active = false;
     };
-  }, [canvas.id, canvas.scene_json, excalidrawAPI, syncPointerMetaFromScene]);
+  }, [canvas.id, canvas.updated_at, canvas.scene_json, excalidrawAPI, syncPointerMetaFromScene]);
+
+  // Ensure late-mounting Excalidraw receives hydrated files as soon as excalidrawAPI is ready
+  useEffect(() => {
+    if (!excalidrawAPI) return;
+    const fileList = Object.values(hydratedFilesRef.current).filter(
+      (entry) => entry && typeof entry.dataURL === "string"
+    );
+    if (fileList.length === 0) return;
+    isHydratingRef.current = true;
+    excalidrawAPI.addFiles(fileList);
+    window.setTimeout(() => {
+      isHydratingRef.current = false;
+    }, 120);
+  }, [excalidrawAPI]);
 
   // Palm-rejection capture listener for iPad / Apple Pencil Pencil-Only mode
   useEffect(() => {
@@ -319,77 +362,97 @@ export function ExcalidrawWrapper({
     };
   }, [excalidrawAPI]);
 
-  // Cleanup save timer on unmount
+  const persistSceneNow = useCallback(async () => {
+    const snapshot = latestSceneRef.current;
+    if (!snapshot) return;
+
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+
+    try {
+      const { elements, appState, files } = snapshot;
+      // Attach known driveFileId/localBlobKey pointers to scene files before stripping
+      const enrichedFiles: Record<string, Record<string, unknown>> = {};
+      for (const [fId, fEntry] of Object.entries(files ?? {})) {
+        const meta = filePointerMetaRef.current[fId];
+        enrichedFiles[fId] = {
+          ...(fEntry as Record<string, unknown>),
+          ...(meta?.driveFileId ? { driveFileId: meta.driveFileId } : {}),
+          ...(meta?.localBlobKey ? { localBlobKey: meta.localBlobKey } : {}),
+        };
+      }
+
+      const serializableAppState = {
+        viewBackgroundColor: appState.viewBackgroundColor,
+        gridSize: appState.gridSize,
+        currentItemFontFamily: appState.currentItemFontFamily,
+      };
+
+      const { cleanedScene, extractedFiles } = stripDataUrlsFromScene({
+        elements: elements as unknown as Record<string, unknown>[],
+        appState: serializableAppState,
+        files: enrichedFiles,
+        fileMap: filePointerMetaRef.current,
+      });
+
+      // Cache any newly embedded/pasted images locally in Dexie so offline reload preserves them
+      await Promise.all(
+        extractedFiles.map(async (item) => {
+          const existingMeta = filePointerMetaRef.current[item.fileId];
+          const blobKey = existingMeta?.localBlobKey ?? item.fileId;
+          filePointerMetaRef.current[item.fileId] = {
+            ...existingMeta,
+            mimeType: item.mimeType,
+            localBlobKey: blobKey,
+          };
+          const blob = dataUrlToBlob(item.dataURL);
+          if (blob) {
+            await putSnapshotBlob(blobKey, blob, item.mimeType).catch(() => undefined);
+          }
+        })
+      );
+
+      await onSave({
+        scene_json: cleanedScene,
+      });
+      setLocalDirty(false);
+      localDirtyRef.current = false;
+    } catch {
+      // Parent handles offline / error state
+    }
+  }, [onSave]);
+
+  // Flush pending debounced save on unmount so recent edits or pasted snapshots are not lost
   useEffect(() => {
     return () => {
       if (saveTimerRef.current) {
         window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+        void persistSceneNow();
       }
     };
-  }, []);
+  }, [persistSceneNow]);
 
   const handleSceneChange = useCallback(
     (elements: OnChangeArgs[0], appState: OnChangeArgs[1], files: OnChangeArgs[2]) => {
       if (isHydratingRef.current) return;
 
+      latestSceneRef.current = { elements, appState, files };
+
       if (saveTimerRef.current) {
         window.clearTimeout(saveTimerRef.current);
       }
       setLocalDirty(true);
+      localDirtyRef.current = true;
 
-      saveTimerRef.current = window.setTimeout(async () => {
-        try {
-          // Attach known driveFileId/localBlobKey pointers to scene files before stripping
-          const enrichedFiles: Record<string, Record<string, unknown>> = {};
-          for (const [fId, fEntry] of Object.entries(files ?? {})) {
-            const meta = filePointerMetaRef.current[fId];
-            enrichedFiles[fId] = {
-              ...(fEntry as Record<string, unknown>),
-              ...(meta?.driveFileId ? { driveFileId: meta.driveFileId } : {}),
-              ...(meta?.localBlobKey ? { localBlobKey: meta.localBlobKey } : {}),
-            };
-          }
-
-          const serializableAppState = {
-            viewBackgroundColor: appState.viewBackgroundColor,
-            gridSize: appState.gridSize,
-            currentItemFontFamily: appState.currentItemFontFamily,
-          };
-
-          const { cleanedScene, extractedFiles } = stripDataUrlsFromScene({
-            elements: elements as unknown as Record<string, unknown>[],
-            appState: serializableAppState,
-            files: enrichedFiles,
-            fileMap: filePointerMetaRef.current,
-          });
-
-          // Cache any newly embedded/pasted images locally in Dexie so offline reload preserves them
-          await Promise.all(
-            extractedFiles.map(async (item) => {
-              const existingMeta = filePointerMetaRef.current[item.fileId];
-              const blobKey = existingMeta?.localBlobKey ?? item.fileId;
-              filePointerMetaRef.current[item.fileId] = {
-                ...existingMeta,
-                mimeType: item.mimeType,
-                localBlobKey: blobKey,
-              };
-              const blob = dataUrlToBlob(item.dataURL);
-              if (blob) {
-                await putSnapshotBlob(blobKey, blob, item.mimeType).catch(() => undefined);
-              }
-            })
-          );
-
-          await onSave({
-            scene_json: cleanedScene,
-          });
-          setLocalDirty(false);
-        } catch {
-          // Parent handles offline / error state
-        }
+      saveTimerRef.current = window.setTimeout(() => {
+        saveTimerRef.current = null;
+        void persistSceneNow();
       }, 1500);
     },
-    [onSave]
+    [persistSceneNow]
   );
 
   const handleInsertOcclusionBox = useCallback(() => {
@@ -466,6 +529,18 @@ export function ExcalidrawWrapper({
           >
             <EyeOff className="h-4 w-4" />
             Thêm ô che nhãn
+          </Button>
+
+          <Button
+            type="button"
+            size="sm"
+            variant={localDirty ? "default" : "outline"}
+            disabled={!excalidrawAPI || !latestSceneRef.current}
+            className="min-h-[44px] px-3 text-[14px] font-semibold"
+            onClick={() => void persistSceneNow()}
+          >
+            <Save className="h-4 w-4" />
+            Lưu ngay
           </Button>
 
           <span className="hidden text-[13px] text-muted-foreground xl:inline">

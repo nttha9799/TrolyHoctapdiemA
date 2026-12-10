@@ -13,7 +13,7 @@ import {
 } from "@/lib/drive/client";
 
 describe("Phase 3: Drive Upload Validation", () => {
-  it("exposes the expected allowed MIME set (PDF, Images, Word, PowerPoint, Excel)", () => {
+  it("exposes the expected allowed MIME set (PDF, Images, Office, Media, Text, Archive)", () => {
     expect(Array.from(ALLOWED_UPLOAD_MIMES).sort()).toEqual([
       "application/msword",
       "application/pdf",
@@ -22,9 +22,25 @@ describe("Phase 3: Drive Upload Validation", () => {
       "application/vnd.openxmlformats-officedocument.presentationml.presentation",
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.rar",
+      "application/x-rar-compressed",
+      "application/x-zip-compressed",
+      "application/zip",
+      "audio/mp4",
+      "audio/mpeg",
+      "audio/wav",
+      "audio/x-m4a",
+      "audio/x-wav",
       "image/jpeg",
       "image/png",
       "image/webp",
+      "text/csv",
+      "text/markdown",
+      "text/plain",
+      "video/mp4",
+      "video/quicktime",
+      "video/webm",
+      "video/x-m4v",
     ]);
   });
 
@@ -88,14 +104,14 @@ describe("Phase 3: Drive Upload Validation", () => {
   });
 
   it("rejects other unsupported file formats clearly", () => {
-    const txtRes = validateUploadFile("notes.txt", "text/plain");
-    expect(txtRes.ok).toBe(false);
-    if (!txtRes.ok) {
-      expect(txtRes.error).toContain("PDF");
+    const exeRes = validateUploadFile("installer.exe", "application/x-msdownload");
+    expect(exeRes.ok).toBe(false);
+    if (!exeRes.ok) {
+      expect(exeRes.error).toContain("PDF");
     }
 
-    const zipRes = validateUploadFile("archive.zip", "application/zip");
-    expect(zipRes.ok).toBe(false);
+    const dmgRes = validateUploadFile("app.dmg", "application/x-apple-diskimage");
+    expect(dmgRes.ok).toBe(false);
   });
 
   it("accepts .pdf, .png, .jpg/.jpeg, and .webp", () => {

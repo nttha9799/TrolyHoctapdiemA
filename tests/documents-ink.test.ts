@@ -1,6 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { hydrateSceneFiles } from "@/lib/canvas-utils";
 import { createDemoRepository, resetDemoData } from "@/lib/data/demo-repository";
-import { groupCourseDocuments, normalizeDocumentStem } from "@/lib/documents";
+import {
+  getDocumentTypeMeta,
+  groupCourseDocuments,
+  isMediaDocument,
+  normalizeDocumentStem,
+} from "@/lib/documents";
+import { validateUploadFile } from "@/lib/drive/client";
 import type { PdfInkLayerPosition, StudyDocument } from "@/types/database";
 
 function makeDoc(overrides: Partial<StudyDocument>): StudyDocument {
@@ -157,5 +164,90 @@ describe("Document Grouping & Direct PDF Ink Persistence", () => {
     await repo.deleteDocument(doc.id);
     expect(await repo.getDocument(doc.id)).toBeNull();
     expect(await repo.listPdfAnnotations(doc.id)).toHaveLength(0);
+  });
+
+  it("validates video, audio, text, and archive upload formats and type metadata", () => {
+    const mp4 = validateUploadFile("Bai giang 1.mp4", "");
+    expect(mp4).toEqual({
+      ok: true,
+      fileType: "video",
+      normalizedMime: "video/mp4",
+    });
+
+    const mov = validateUploadFile("Clip.MOV", "video/quicktime");
+    expect(mov).toEqual({
+      ok: true,
+      fileType: "video",
+      normalizedMime: "video/quicktime",
+    });
+
+    const mp3 = validateUploadFile("Ghi am.mp3", "audio/mpeg");
+    expect(mp3).toEqual({
+      ok: true,
+      fileType: "audio",
+      normalizedMime: "audio/mpeg",
+    });
+
+    const md = validateUploadFile("Tom tat.md", "application/octet-stream");
+    expect(md).toEqual({
+      ok: true,
+      fileType: "text",
+      normalizedMime: "text/markdown",
+    });
+
+    const zip = validateUploadFile("Bo de.zip", "application/x-zip-compressed");
+    expect(zip).toEqual({
+      ok: true,
+      fileType: "archive",
+      normalizedMime: "application/x-zip-compressed",
+    });
+
+    expect(isMediaDocument({ file_type: "video" })).toBe(true);
+    expect(isMediaDocument({ file_type: "audio" })).toBe(true);
+    expect(isMediaDocument({ file_type: "pdf" })).toBe(false);
+
+    expect(getDocumentTypeMeta("video").label).toBe("Video");
+    expect(getDocumentTypeMeta("audio").label).toBe("Audio");
+    expect(getDocumentTypeMeta("text").label).toBe("Văn bản");
+    expect(getDocumentTypeMeta("archive").label).toBe("Tệp nén");
+  });
+
+  it("hydrates QuickCapture image blobs via localBlobKey when Excalidraw opens", async () => {
+    const blobKey = "snapshot-123";
+    const imgEl = {
+      id: "img-1",
+      type: "image",
+      x: 40,
+      y: 40,
+      width: 320,
+      height: 240,
+      fileId: blobKey,
+    };
+    const scene = {
+      elements: [imgEl],
+      files: {
+        [blobKey]: {
+          id: blobKey,
+          mimeType: "image/webp",
+          localBlobKey: blobKey,
+        },
+      },
+      fileMap: {
+        [blobKey]: {
+          mimeType: "image/webp",
+          localBlobKey: blobKey,
+        },
+      },
+    };
+
+    const hydrated = await hydrateSceneFiles(scene, {
+      resolveLocalBlob: async (key) =>
+        key === blobKey ? new Blob(["fake-webp"], { type: "image/webp" }) : null,
+      blobToDataUrl: async (_blob, mimeType) => `data:${mimeType};base64,ZmFrZQ==`,
+    });
+
+    const files = hydrated.files as Record<string, { dataURL?: string; mimeType?: string }>;
+    expect(files[blobKey]?.dataURL).toBe("data:image/webp;base64,ZmFrZQ==");
+    expect(files[blobKey]?.mimeType).toBe("image/webp");
   });
 });

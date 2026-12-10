@@ -402,7 +402,21 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
       toast.success("Đã dán ảnh vào Trang viết tay!");
       suppressNextOverlayHistoryBack();
       onOpenChange(false);
-      router.push(`/courses/${selectedCourseId}/workspace/${targetChapterId}?tab=canvas`);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("tha:workspace-refresh", {
+            detail: {
+              courseId: selectedCourseId,
+              chapterId: targetChapterId,
+              tab: "canvas",
+              canvasId: board.id,
+            },
+          })
+        );
+      }
+      router.push(
+        `/courses/${selectedCourseId}/workspace/${targetChapterId}?tab=canvas&canvasId=${encodeURIComponent(board.id)}`
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Không thể dán ảnh vào Trang viết tay.");
     } finally {

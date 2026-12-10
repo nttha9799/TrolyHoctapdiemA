@@ -42,6 +42,18 @@ function inferMimeType(
     return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
   }
   if (lower.endsWith(".xls") || fileType === "excel") return "application/vnd.ms-excel";
+  if (lower.endsWith(".mov")) return "video/quicktime";
+  if (lower.endsWith(".webm")) return "video/webm";
+  if (lower.endsWith(".m4v")) return "video/x-m4v";
+  if (lower.endsWith(".mp4") || fileType === "video") return "video/mp4";
+  if (lower.endsWith(".m4a")) return "audio/mp4";
+  if (lower.endsWith(".wav")) return "audio/wav";
+  if (lower.endsWith(".mp3") || fileType === "audio") return "audio/mpeg";
+  if (lower.endsWith(".md")) return "text/markdown";
+  if (lower.endsWith(".csv")) return "text/csv";
+  if (lower.endsWith(".txt") || fileType === "text") return "text/plain";
+  if (lower.endsWith(".rar")) return "application/vnd.rar";
+  if (lower.endsWith(".zip") || fileType === "archive") return "application/zip";
   return "image/png";
 }
 

@@ -25,6 +25,7 @@ import {
   PenTool,
   Plus,
   Redo2,
+  RefreshCw,
   StickyNote,
   Trash2,
   Undo2,
@@ -44,6 +45,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { resolveClientRepository } from "@/lib/data/repository";
 import {
+  deleteCachedPdf,
   getCachedPdf,
   putCachedPdf,
   putSnapshotBlob,
@@ -185,9 +187,22 @@ function resolveDocumentFetchUrl(doc: StudyDocument): string {
     return doc.drive_file_id;
   }
   if (doc.drive_file_id.startsWith("demo-")) {
-    return "/sample-textbook.pdf";
+    return doc.file_type === "image" ? "" : "/sample-textbook.pdf";
   }
   return `/api/drive/file/${encodeURIComponent(doc.drive_file_id)}`;
+}
+
+function normalizeBlobForDoc(blob: Blob, doc: StudyDocument): Blob {
+  if (blob.type && blob.type !== "application/octet-stream") {
+    return blob;
+  }
+  const fallbackMime =
+    doc.mime_type && doc.mime_type !== "application/octet-stream"
+      ? doc.mime_type
+      : doc.file_type === "image"
+        ? "image/png"
+        : "application/pdf";
+  return new Blob([blob], { type: fallbackMime });
 }
 
 function mergeLineRects(rects: PdfHighlightRect[]): PdfHighlightRect[] {
@@ -313,6 +328,8 @@ export function PDFViewerWorkspace({
     "loading"
   );
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState<number>(0);
+  const [imageLoadFailed, setImageLoadFailed] = useState<boolean>(false);
 
   // Annotations
   const [annotations, setAnnotations] = useState<PdfAnnotation[]>([]);
@@ -392,6 +409,7 @@ export function PDFViewerWorkspace({
     async function loadBinary() {
       setCacheStatus("loading");
       setLoadError(null);
+      setImageLoadFailed(false);
       setFileUrl(null);
 
       try {
@@ -399,20 +417,25 @@ export function PDFViewerWorkspace({
         if (!active) return;
 
         if (cachedBlob) {
-          createdObjectUrl = URL.createObjectURL(cachedBlob);
+          const normalized = normalizeBlobForDoc(cachedBlob, doc);
+          createdObjectUrl = URL.createObjectURL(normalized);
           setFileUrl(createdObjectUrl);
           setCacheStatus("cached");
           return;
         }
 
         const fetchUrl = resolveDocumentFetchUrl(doc);
+        if (!fetchUrl) {
+          throw new Error("Ảnh Demo chưa có dữ liệu trên thiết bị này. Hãy tải ảnh lên lại.");
+        }
         const response = await fetch(fetchUrl);
         if (!response.ok) {
           throw new Error(`Không thể tải tài liệu (HTTP ${response.status}).`);
         }
-        const blob = await response.blob();
+        const rawBlob = await response.blob();
         if (!active) return;
 
+        const blob = normalizeBlobForDoc(rawBlob, doc);
         const stored = await putCachedPdf(doc.id, doc.updated_at, blob, doc.title);
         if (!active) return;
 
@@ -424,7 +447,7 @@ export function PDFViewerWorkspace({
         const message =
           err instanceof Error
             ? err.message
-            : "Không thể tải tài liệu PDF. Kiểm tra kết nối mạng hoặc cache Offline.";
+            : "Không thể tải tài liệu. Kiểm tra kết nối mạng hoặc cache Offline.";
         setLoadError(message);
         setCacheStatus("error");
       }
@@ -438,7 +461,7 @@ export function PDFViewerWorkspace({
         URL.revokeObjectURL(createdObjectUrl);
       }
     };
-  }, [doc.id, doc.updated_at, doc.drive_file_id, doc.title]);
+  }, [doc, reloadNonce]);
 
   // Load annotations for document
   useEffect(() => {
@@ -1580,6 +1603,18 @@ export function PDFViewerWorkspace({
               Nếu bạn đang dùng Google Drive, hãy kiểm tra lại kết nối trong phần Cài đặt hoặc
               chuyển sang chế độ Demo.
             </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                await deleteCachedPdf(doc.id).catch(() => undefined);
+                setReloadNonce((n) => n + 1);
+              }}
+            >
+              <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+              Tải lại tài liệu
+            </Button>
           </div>
         )}
 
@@ -1606,14 +1641,35 @@ export function PDFViewerWorkspace({
                   onDocumentLoadSuccess={handleDocumentLoadSuccess}
                   onDocumentLoadError={handleDocumentLoadError}
                 />
+              ) : imageLoadFailed ? (
+                <div className="flex min-h-[280px] w-[300px] max-w-full flex-col items-center justify-center gap-3 p-6 text-center sm:w-[420px]">
+                  <BookOpen className="h-8 w-8 text-muted-foreground" />
+                  <p className="text-sm font-semibold text-foreground">
+                    Không hiển thị được ảnh trên trình duyệt này
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      await deleteCachedPdf(doc.id).catch(() => undefined);
+                      setReloadNonce((n) => n + 1);
+                    }}
+                  >
+                    <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                    Tải lại ảnh
+                  </Button>
+                </div>
               ) : (
                 /* Image Document Fallback */
                 <img
                   src={fileUrl}
                   alt={doc.title}
                   data-doc-image="true"
-                  style={{ width: `${renderedWidth}px` }}
+                  decoding="async"
+                  style={{ width: `${Math.max(240, renderedWidth)}px` }}
                   className="block h-auto max-w-none"
+                  onError={() => setImageLoadFailed(true)}
                 />
               )}
 

@@ -950,7 +950,7 @@ export default function CourseHubPage() {
                 )}
                 {uploadingDoc
                   ? `Đang tải lên (${uploadDocProgress}%)`
-                  : "Tải tài liệu (PDF, Word, PPT, Excel, Ảnh)"}
+                  : "Tải tài liệu (PDF, Word, PPT, Excel, Video, Ảnh...)"}
               </Button>
 
               {uploadingDoc && <Progress value={uploadDocProgress} />}

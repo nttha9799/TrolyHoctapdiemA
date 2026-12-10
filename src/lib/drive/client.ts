@@ -11,10 +11,69 @@ export const ALLOWED_UPLOAD_MIMES = new Set([
   "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   "application/vnd.ms-excel",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "video/mp4",
+  "video/quicktime",
+  "video/webm",
+  "video/x-m4v",
+  "audio/mpeg",
+  "audio/mp4",
+  "audio/x-m4a",
+  "audio/wav",
+  "audio/x-wav",
+  "text/plain",
+  "text/markdown",
+  "text/csv",
+  "application/zip",
+  "application/x-zip-compressed",
+  "application/vnd.rar",
+  "application/x-rar-compressed",
 ]);
 
-export const DOCUMENT_FILE_INPUT_ACCEPT =
-  ".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.ppt,.pptx,.xls,.xlsx,application/pdf,image/png,image/jpeg,image/webp,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+export const DOCUMENT_FILE_INPUT_ACCEPT = [
+  ".pdf",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".doc",
+  ".docx",
+  ".ppt",
+  ".pptx",
+  ".xls",
+  ".xlsx",
+  ".mp4",
+  ".mov",
+  ".webm",
+  ".m4v",
+  ".mp3",
+  ".m4a",
+  ".wav",
+  ".txt",
+  ".md",
+  ".csv",
+  ".zip",
+  ".rar",
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-powerpoint",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "video/mp4",
+  "video/quicktime",
+  "video/webm",
+  "audio/mpeg",
+  "audio/mp4",
+  "audio/wav",
+  "text/plain",
+  "text/markdown",
+  "text/csv",
+  "application/zip",
+].join(",");
 
 export const MAX_DIRECT_UPLOAD_BYTES = Math.floor(3.5 * 1024 * 1024); // 3.5 MB (safe under Vercel 4.5 MB limit)
 
@@ -33,6 +92,18 @@ const EXTENSION_TO_MIME: Record<string, string> = {
   ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   ".xls": "application/vnd.ms-excel",
   ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".mp4": "video/mp4",
+  ".mov": "video/quicktime",
+  ".webm": "video/webm",
+  ".m4v": "video/x-m4v",
+  ".mp3": "audio/mpeg",
+  ".m4a": "audio/mp4",
+  ".wav": "audio/wav",
+  ".txt": "text/plain",
+  ".md": "text/markdown",
+  ".csv": "text/csv",
+  ".zip": "application/zip",
+  ".rar": "application/vnd.rar",
 };
 
 const MIME_TO_FILE_TYPE: Record<string, DocumentFileType> = {
@@ -46,6 +117,22 @@ const MIME_TO_FILE_TYPE: Record<string, DocumentFileType> = {
   "application/vnd.openxmlformats-officedocument.presentationml.presentation": "powerpoint",
   "application/vnd.ms-excel": "excel",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "excel",
+  "video/mp4": "video",
+  "video/quicktime": "video",
+  "video/webm": "video",
+  "video/x-m4v": "video",
+  "audio/mpeg": "audio",
+  "audio/mp4": "audio",
+  "audio/x-m4a": "audio",
+  "audio/wav": "audio",
+  "audio/x-wav": "audio",
+  "text/plain": "text",
+  "text/markdown": "text",
+  "text/csv": "text",
+  "application/zip": "archive",
+  "application/x-zip-compressed": "archive",
+  "application/vnd.rar": "archive",
+  "application/x-rar-compressed": "archive",
 };
 
 function getFileExtension(fileName: string): string {
@@ -64,7 +151,7 @@ export type ValidateUploadFileResult =
   | { ok: false; error: string };
 
 /**
- * Validates uploaded textbook, slide, worksheet, or image metadata against THA format rules.
+ * Validates uploaded textbook, slide, worksheet, media, or archive metadata against THA format rules.
  */
 export function validateUploadFile(
   fileName: string,
@@ -77,7 +164,7 @@ export function validateUploadFile(
   if (!effectiveMime || effectiveMime === "application/octet-stream") {
     effectiveMime = EXTENSION_TO_MIME[ext] ?? "";
   } else if (!ALLOWED_UPLOAD_MIMES.has(effectiveMime) && EXTENSION_TO_MIME[ext]) {
-    // Handle browsers that send vendor/variant MIME strings for .docx/.xlsx/.pptx
+    // Handle browsers that send vendor/variant MIME strings for .docx/.xlsx/.pptx/.rar/.md
     effectiveMime = EXTENSION_TO_MIME[ext];
   }
 
@@ -85,7 +172,7 @@ export function validateUploadFile(
     return {
       ok: false,
       error:
-        "Chỉ hỗ trợ định dạng PDF, Ảnh (PNG/JPG/WEBP), Word (DOC/DOCX), PowerPoint (PPT/PPTX) và Excel (XLS/XLSX).",
+        "Chỉ hỗ trợ PDF, Ảnh, Word, PowerPoint, Excel, Video (MP4/MOV/WEBM), Audio (MP3/M4A/WAV), Văn bản (TXT/MD/CSV) và Nén (ZIP/RAR).",
     };
   }
 

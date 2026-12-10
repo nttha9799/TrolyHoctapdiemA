@@ -12,10 +12,12 @@ import {
   ExternalLink,
   FilePlus2,
   FileText,
+  Film,
   FolderOpen,
   Link2,
   Loader2,
   Maximize2,
+  Music,
   PenTool,
   Plus,
   StickyNote,
@@ -38,11 +40,14 @@ import {
   type ChapterWorkspaceData,
   type SyncState,
 } from "@/lib/data/repository";
+import { getCachedPdf } from "@/lib/db/dexie";
 import {
   getDocumentDownloadUrl,
   getDocumentTypeMeta,
   getGoogleDriveViewUrl,
   groupCourseDocuments,
+  isMediaDocument,
+  isOfficeDocument,
   isPreviewableDocument,
   type GroupedCourseDocument,
 } from "@/lib/documents";
@@ -106,6 +111,96 @@ function mapSyncStateToBadge(
   return "demo";
 }
 
+function WorkspaceMediaPlayer({ doc }: { doc: StudyDocument }) {
+  const [srcUrl, setSrcUrl] = useState<string | null>(() =>
+    doc.drive_file_id.startsWith("/")
+      ? doc.drive_file_id
+      : doc.drive_file_id.startsWith("demo-")
+        ? null
+        : `/api/drive/file/${encodeURIComponent(doc.drive_file_id)}`
+  );
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl: string | null = null;
+    setError(null);
+
+    if (doc.drive_file_id.startsWith("/")) {
+      setSrcUrl(doc.drive_file_id);
+      return;
+    }
+    if (!doc.drive_file_id.startsWith("demo-")) {
+      setSrcUrl(`/api/drive/file/${encodeURIComponent(doc.drive_file_id)}`);
+      return;
+    }
+
+    setSrcUrl(null);
+    void getCachedPdf(doc.id, doc.updated_at)
+      .then((blob) => {
+        if (!active) return;
+        if (!blob) {
+          setError("Tệp Demo chưa có dữ liệu trên máy này. Hãy tải lên lại để phát.");
+          return;
+        }
+        const typedBlob =
+          blob.type && blob.type !== "application/octet-stream"
+            ? blob
+            : new Blob([blob], { type: doc.mime_type || "video/mp4" });
+        objectUrl = URL.createObjectURL(typedBlob);
+        setSrcUrl(objectUrl);
+      })
+      .catch(() => {
+        if (active) setError("Không thể đọc tệp media từ bộ nhớ đệm.");
+      });
+
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [doc.id, doc.updated_at, doc.drive_file_id, doc.mime_type]);
+
+  if (error) {
+    return (
+      <p className="rounded-xl border border-dashed border-destructive/40 bg-destructive/5 px-4 py-3 text-xs text-destructive">
+        {error}
+      </p>
+    );
+  }
+
+  if (!srcUrl) {
+    return (
+      <div className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
+        <Loader2 className="h-4 w-4 animate-spin" />
+        Đang chuẩn bị trình phát...
+      </div>
+    );
+  }
+
+  if (doc.file_type === "video") {
+    return (
+      <video
+        key={srcUrl}
+        src={srcUrl}
+        controls
+        playsInline
+        preload="metadata"
+        className="max-h-[60vh] w-full max-w-3xl rounded-xl border border-border bg-black shadow-sm"
+      />
+    );
+  }
+
+  return (
+    <audio
+      key={srcUrl}
+      src={srcUrl}
+      controls
+      preload="metadata"
+      className="w-full max-w-xl"
+    />
+  );
+}
+
 function ChapterWorkspaceInner() {
   const params = useParams<{ courseId: string; chapterId: string }>();
   const searchParams = useSearchParams();
@@ -113,6 +208,8 @@ function ChapterWorkspaceInner() {
   const courseId = params?.courseId ?? "";
   const chapterId = params?.chapterId ?? "";
   const queryDocId = searchParams.get("doc");
+  const queryTab = searchParams.get("tab");
+  const queryCanvasId = searchParams.get("canvasId");
   const queryPageRaw = searchParams.get("page");
   const queryPage = queryPageRaw ? Number.parseInt(queryPageRaw, 10) : undefined;
 
@@ -182,22 +279,59 @@ function ChapterWorkspaceInner() {
             ? prev
             : data.notes[0]?.id ?? ""
         );
-        setActiveCanvasId((prev) =>
-          prev && data.canvasBoards.some((c) => c.id === prev)
+        setActiveCanvasId((prev) => {
+          if (queryCanvasId && data.canvasBoards.some((c) => c.id === queryCanvasId)) {
+            return queryCanvasId;
+          }
+          return prev && data.canvasBoards.some((c) => c.id === prev)
             ? prev
-            : data.canvasBoards[0]?.id ?? ""
-        );
+            : data.canvasBoards[0]?.id ?? "";
+        });
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Không thể tải không gian học tập.");
     } finally {
       setLoading(false);
     }
-  }, [courseId, chapterId, queryDocId]);
+  }, [courseId, chapterId, queryDocId, queryCanvasId]);
 
   useEffect(() => {
     void loadWorkspace();
   }, [loadWorkspace]);
+
+  // Honor ?tab=canvas&canvasId=... and live refresh events (e.g., from QuickCaptureModal)
+  useEffect(() => {
+    if (queryTab === "canvas") {
+      setRightTab("canvas");
+      setMobileView("canvas");
+    }
+    if (queryCanvasId) {
+      setActiveCanvasId(queryCanvasId);
+    }
+  }, [queryTab, queryCanvasId]);
+
+  useEffect(() => {
+    const handleWorkspaceRefresh = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        courseId?: string;
+        chapterId?: string;
+        tab?: RightTab;
+        canvasId?: string;
+      }>).detail;
+      if (detail?.courseId && detail.courseId !== courseId) return;
+      if (detail?.chapterId && detail.chapterId !== chapterId) return;
+      if (detail?.tab === "canvas") {
+        setRightTab("canvas");
+        setMobileView("canvas");
+      }
+      if (detail?.canvasId) {
+        setActiveCanvasId(detail.canvasId);
+      }
+      void loadWorkspace();
+    };
+    window.addEventListener("tha:workspace-refresh", handleWorkspaceRefresh);
+    return () => window.removeEventListener("tha:workspace-refresh", handleWorkspaceRefresh);
+  }, [courseId, chapterId, loadWorkspace]);
 
   // Flush offline sync queue on mount and when browser goes back online
   useEffect(() => {
@@ -499,7 +633,7 @@ function ChapterWorkspaceInner() {
             Môn học chưa có tài liệu nào
           </h2>
           <p className="max-w-sm text-xs text-muted-foreground">
-            Tải lên giáo trình PDF, ảnh, hoặc file Word / PowerPoint / Excel để lưu trữ, đọc, viết tay Apple Pencil trực tiếp và cắt vùng ảnh.
+            Tải lên giáo trình PDF, ảnh, Word / PowerPoint / Excel, Video, Audio, TXT/MD/CSV hoặc file nén ZIP/RAR để lưu trữ và học tập ngay trong chương này.
           </p>
           <Button
             type="button"
@@ -520,10 +654,18 @@ function ChapterWorkspaceInner() {
     if (!isPreviewableDocument(activeDocument)) {
       const meta = getDocumentTypeMeta(activeDocument.file_type);
       const driveViewUrl = getGoogleDriveViewUrl(activeDocument.drive_file_id);
+      const isMedia = isMediaDocument(activeDocument);
+      const isOffice = isOfficeDocument(activeDocument);
       return (
         <div className="flex h-full min-h-[360px] flex-col items-center justify-center gap-4 rounded-2xl border border-border bg-card p-6 text-center shadow-sm">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-            <FileText className="h-7 w-7" />
+            {activeDocument.file_type === "video" ? (
+              <Film className="h-7 w-7" />
+            ) : activeDocument.file_type === "audio" ? (
+              <Music className="h-7 w-7" />
+            ) : (
+              <FileText className="h-7 w-7" />
+            )}
           </div>
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-center gap-2">
@@ -537,10 +679,16 @@ function ChapterWorkspaceInner() {
             <p className="text-xs text-muted-foreground">
               {formatBytes(activeDocument.file_size_bytes)} · Định dạng {meta.label} ({meta.extHint})
             </p>
-            <p className="mx-auto max-w-md pt-1 text-xs text-muted-foreground">
-              Trình xem trực tiếp và viết tay Apple Pencil hỗ trợ file PDF &amp; Ảnh. Bạn có thể tải file này về mở trên iPad hoặc gắn kèm bản PDF tương ứng ngay bên dưới để gộp chung thành 1 mục.
-            </p>
+            {!isMedia && (
+              <p className="mx-auto max-w-md pt-1 text-xs text-muted-foreground">
+                {isOffice
+                  ? "Trình xem trực tiếp và viết tay Apple Pencil hỗ trợ file PDF & Ảnh. Bạn có thể tải file này về mở trên iPad hoặc gắn kèm bản PDF tương ứng ngay bên dưới để gộp chung thành 1 mục."
+                  : "Bạn có thể tải tệp này về máy hoặc mở trực tiếp trên Google Drive."}
+              </p>
+            )}
           </div>
+
+          {isMedia && <WorkspaceMediaPlayer doc={activeDocument} />}
 
           <div className="flex flex-wrap items-center justify-center gap-2">
             <a

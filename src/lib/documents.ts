@@ -13,6 +13,13 @@ export function isPreviewableDocument(
   return doc.file_type === "pdf" || doc.file_type === "image";
 }
 
+export function isMediaDocument(
+  doc: Pick<StudyDocument, "file_type"> | null | undefined
+): boolean {
+  if (!doc) return false;
+  return doc.file_type === "video" || doc.file_type === "audio";
+}
+
 export function isOfficeDocument(
   doc: Pick<StudyDocument, "file_type"> | null | undefined
 ): boolean {
@@ -21,7 +28,7 @@ export function isOfficeDocument(
 }
 
 const KNOWN_EXT_REGEX =
-  /\.(pdf|docx?|pptx?|xlsx?|png|jpe?g|webp)$/i;
+  /\.(pdf|docx?|pptx?|xlsx?|png|jpe?g|webp|mp4|mov|webm|m4v|mp3|m4a|wav|txt|md|csv|zip|rar)$/i;
 
 /**
  * Strips known document/image extensions and collapses spaces so paired files
@@ -81,6 +88,38 @@ export function getDocumentTypeMeta(fileType: DocumentFileType): DocumentTypeMet
         badgeClass:
           "border-emerald-300/80 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200",
       };
+    case "video":
+      return {
+        label: "Video",
+        shortLabel: "VIDEO",
+        extHint: ".mp4",
+        badgeClass:
+          "border-indigo-300/80 bg-indigo-50 text-indigo-800 dark:border-indigo-900 dark:bg-indigo-950/50 dark:text-indigo-200",
+      };
+    case "audio":
+      return {
+        label: "Audio",
+        shortLabel: "AUDIO",
+        extHint: ".mp3",
+        badgeClass:
+          "border-amber-300/80 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-200",
+      };
+    case "text":
+      return {
+        label: "Văn bản",
+        shortLabel: "TXT",
+        extHint: ".txt",
+        badgeClass:
+          "border-slate-300/80 bg-slate-50 text-slate-800 dark:border-slate-700 dark:bg-slate-900/50 dark:text-slate-200",
+      };
+    case "archive":
+      return {
+        label: "Tệp nén",
+        shortLabel: "ZIP",
+        extHint: ".zip",
+        badgeClass:
+          "border-zinc-300/80 bg-zinc-50 text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900/50 dark:text-zinc-200",
+      };
   }
 }
 
@@ -102,6 +141,14 @@ function getTypePriority(fileType: DocumentFileType): number {
       return 3;
     case "excel":
       return 4;
+    case "video":
+      return 5;
+    case "audio":
+      return 6;
+    case "text":
+      return 7;
+    case "archive":
+      return 8;
   }
 }
 

@@ -4,6 +4,7 @@ import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
+  AlertCircle,
   Bell,
   BellOff,
   Bot,
@@ -94,9 +95,11 @@ function detectPushDeviceLabel(): string {
 }
 
 const GEMINI_MODEL_PRESETS = [
-  { value: "gemini-2.5-flash", label: "gemini-2.5-flash (Khuyên dùng · Free Tier nhanh)" },
+  { value: "gemini-3.5-flash-lite", label: "gemini-3.5-flash-lite (Khuyên dùng · Nhanh & Ổn định)" },
+  { value: "gemini-3.6-flash", label: "gemini-3.6-flash (Cân bằng · Tạo đề & Đề cương sâu)" },
+  { value: "gemini-2.5-flash-lite", label: "gemini-2.5-flash-lite (Nhẹ · Tiết kiệm quota)" },
+  { value: "gemini-2.5-flash", label: "gemini-2.5-flash (Tương thích cũ)" },
   { value: "gemini-2.5-pro", label: "gemini-2.5-pro (Suy luận sâu)" },
-  { value: "gemini-2.0-flash", label: "gemini-2.0-flash (Ổn định)" },
   { value: "__custom__", label: "Nhập tên model tùy chỉnh..." },
 ] as const;
 
@@ -178,7 +181,7 @@ function SettingsPageInner() {
 
   // Phase 5: Gemini BYOK Settings
   const [aiLoading, setAiLoading] = useState(true);
-  const [aiModelPreset, setAiModelPreset] = useState<string>("gemini-2.5-flash");
+  const [aiModelPreset, setAiModelPreset] = useState<string>("gemini-3.5-flash-lite");
   const [customAiModel, setCustomAiModel] = useState<string>("");
   const [savingModel, setSavingModel] = useState(false);
   const [keyStorageMode, setKeyStorageMode] = useState<AiKeyStorageMode>("cloud");
@@ -190,6 +193,12 @@ function SettingsPageInner() {
   const [showApiKey, setShowApiKey] = useState(false);
   const [savingKey, setSavingKey] = useState(false);
   const [deletingKey, setDeletingKey] = useState(false);
+  const [testingKey, setTestingKey] = useState(false);
+  const [keyTestResult, setKeyTestResult] = useState<{
+    ok: boolean;
+    message: string;
+    workingModel?: string;
+  } | null>(null);
 
   const [cacheState, setCacheState] = useState<CacheDisplayState>({
     totalBytes: 0,
@@ -251,7 +260,9 @@ function SettingsPageInner() {
         school: settings?.school ?? null,
       });
 
-      const savedModel = settings?.ai_model?.trim() || "gemini-2.5-flash";
+      const rawSavedModel = settings?.ai_model?.trim() || "gemini-3.5-flash-lite";
+      const savedModel =
+        rawSavedModel === "gemini-2.0-flash" ? "gemini-3.5-flash-lite" : rawSavedModel;
       const matchesPreset = GEMINI_MODEL_PRESETS.some(
         (p) => p.value !== "__custom__" && p.value === savedModel
       );
@@ -675,10 +686,65 @@ function SettingsPageInner() {
         setCloudLast4(null);
         toast.success("Đã xóa Gemini API Key khỏi Cloud.");
       }
+      setKeyTestResult(null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Xóa API Key thất bại.");
     } finally {
       setDeletingKey(false);
+    }
+  };
+
+  const handleTestGeminiKey = async () => {
+    setTestingKey(true);
+    setKeyTestResult(null);
+    try {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      const typedKey = apiKeyInput.trim();
+      const localKey =
+        typeof window !== "undefined"
+          ? window.localStorage.getItem(LOCAL_GEMINI_KEY_LS)?.trim() || ""
+          : "";
+      if (typedKey) {
+        headers["x-gemini-api-key"] = typedKey;
+      } else if (keyStorageMode === "local" && localKey) {
+        headers["x-gemini-api-key"] = localKey;
+      }
+
+      const preferredModel =
+        aiModelPreset === "__custom__" ? customAiModel.trim() : aiModelPreset;
+
+      const res = await fetch("/api/ai/test-key", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ model: preferredModel || undefined }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        model?: string;
+        message?: string;
+        error?: string;
+      };
+
+      if (res.ok && json.ok) {
+        const msg =
+          json.message ||
+          `Kết nối Gemini AI thành công (model: ${json.model ?? preferredModel}).`;
+        setKeyTestResult({ ok: true, message: msg, workingModel: json.model });
+        toast.success(msg);
+      } else {
+        const errMsg =
+          json.error || "Không thể kết nối Gemini AI với khóa hiện tại.";
+        setKeyTestResult({ ok: false, message: errMsg });
+        toast.error(errMsg);
+      }
+    } catch {
+      const errMsg = "Không thể kết nối tới máy chủ để kiểm tra Gemini API Key.";
+      setKeyTestResult({ ok: false, message: errMsg });
+      toast.error(errMsg);
+    } finally {
+      setTestingKey(false);
     }
   };
 
@@ -956,6 +1022,21 @@ function SettingsPageInner() {
                   {savingKey ? "Đang lưu..." : "Lưu Gemini API Key"}
                 </Button>
 
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void handleTestGeminiKey()}
+                  disabled={testingKey || (!apiKeyInput.trim() && !cloudHasKey && !localHasKey)}
+                  className="min-h-[44px]"
+                >
+                  {testingKey ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="h-4 w-4 text-primary" />
+                  )}
+                  {testingKey ? "Đang kiểm tra..." : "Kiểm tra Key & Kết nối AI"}
+                </Button>
+
                 {((keyStorageMode === "cloud" && cloudHasKey) ||
                   (keyStorageMode === "local" && localHasKey)) && (
                   <Button
@@ -977,6 +1058,24 @@ function SettingsPageInner() {
                   </Button>
                 </Link>
               </div>
+
+              {keyTestResult && (
+                <div
+                  role="status"
+                  className={
+                    keyTestResult.ok
+                      ? "flex items-start gap-2 rounded-xl border border-emerald-300 bg-emerald-50/80 p-3 text-[13px] text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200"
+                      : "flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-[13px] text-destructive"
+                  }
+                >
+                  {keyTestResult.ok ? (
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                  ) : (
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  )}
+                  <span>{keyTestResult.message}</span>
+                </div>
+              )}
 
               <p className="flex items-start gap-2 rounded-xl border border-border bg-muted/40 p-3 text-[13px] leading-relaxed text-muted-foreground">
                 <Lock className="mt-0.5 h-4 w-4 shrink-0 text-primary" />

@@ -1,6 +1,6 @@
 import { resolveClientRepository } from "@/lib/data/repository";
 import { putCachedPdf } from "@/lib/db/dexie";
-import { isOfficeDocument, isPreviewableDocument, normalizeDocumentStem } from "@/lib/documents";
+import { isMediaDocument, isOfficeDocument, isPreviewableDocument, normalizeDocumentStem } from "@/lib/documents";
 import { MAX_DIRECT_UPLOAD_BYTES, validateUploadFile } from "@/lib/drive/client";
 import type { DocumentFileType, StudyDocument } from "@/types/database";
 
@@ -78,7 +78,7 @@ export async function uploadSingleStudyDocument({
       is_snapshot: false,
       linked_document_id: linkedDocumentId,
     });
-    if (isPreviewableDocument(createdDoc)) {
+    if (isPreviewableDocument(createdDoc) || (isMediaDocument(createdDoc) && file.size <= 40 * 1024 * 1024)) {
       await putCachedPdf(createdDoc.id, createdDoc.updated_at, file, createdDoc.title);
     }
     onProgress?.(100);

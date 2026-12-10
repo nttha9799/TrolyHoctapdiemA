@@ -147,7 +147,7 @@ function GenerateAiPageInner() {
   const [fromPage, setFromPage] = useState<number>(1);
   const [toPage, setToPage] = useState<number>(5);
   const [selectedNoteId, setSelectedNoteId] = useState<string>("");
-  const [savedAiModel, setSavedAiModel] = useState<string>("gemini-2.5-flash");
+  const [savedAiModel, setSavedAiModel] = useState<string>("gemini-3.5-flash-lite");
   const [hasKeyConfigured, setHasKeyConfigured] = useState<boolean | null>(null);
   const [generatingMode1, setGeneratingMode1] = useState(false);
   const [mode1ProgressText, setMode1ProgressText] = useState<string>("");
@@ -172,7 +172,11 @@ function GenerateAiPageInner() {
       setCourses(courseList);
 
       if (settings?.ai_model) {
-        setSavedAiModel(settings.ai_model);
+        setSavedAiModel(
+          settings.ai_model.trim() === "gemini-2.0-flash"
+            ? "gemini-3.5-flash-lite"
+            : settings.ai_model
+        );
       }
 
       // Check key presence (localStorage or cloud)

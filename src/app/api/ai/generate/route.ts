@@ -1,23 +1,26 @@
 import { NextResponse } from "next/server";
 import {
-  ApiError,
   GoogleGenAI,
   Type,
   type Part,
   type Schema,
 } from "@google/genai";
 import { z } from "zod";
-import { decryptSecret } from "@/lib/crypto";
+import {
+  buildCandidateModels,
+  classifyGeminiError,
+  extractErrorStatus,
+  isAuthKeyError,
+  resolveServerGeminiKey,
+  shouldRetryWithoutSchema,
+} from "@/lib/ai/gemini-helpers";
 import {
   buildSmartPrompt,
   sanitizeAndParseAiJson,
 } from "@/lib/schemas/ai-import";
-import { isSupabaseConfigured } from "@/lib/supabase/client";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 
-const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
 const MAX_PDF_DECODED_BYTES = Math.floor(3.5 * 1024 * 1024); // 3.5 MB
 
 const generateAiRequestSchema = z.object({
@@ -119,77 +122,6 @@ function getDecodedBase64Bytes(cleanBase64: string): number {
   return Buffer.byteLength(cleanBase64, "base64");
 }
 
-function classifyGeminiError(err: unknown): {
-  status: number;
-  code: string;
-  suggestMode2?: boolean;
-  error: string;
-} {
-  const status =
-    err instanceof ApiError
-      ? err.status
-      : typeof err === "object" &&
-          err !== null &&
-          "status" in err &&
-          typeof (err as { status: unknown }).status === "number"
-        ? (err as { status: number }).status
-        : 500;
-
-  const rawMessage = err instanceof Error ? err.message : String(err ?? "");
-  const lower = rawMessage.toLowerCase();
-
-  if (
-    status === 429 ||
-    lower.includes("429") ||
-    lower.includes("resource_exhausted") ||
-    lower.includes("quota") ||
-    lower.includes("rate limit")
-  ) {
-    return {
-      status: 429,
-      code: "RATE_LIMIT",
-      suggestMode2: true,
-      error:
-        "Hệ thống AI tạm thời vượt lượt dùng miễn phí. Bạn có thể bấm chuyển sang Tạo bằng Prompt (không cần khóa AI) ngay nhé.",
-    };
-  }
-
-  if (
-    status === 401 ||
-    status === 403 ||
-    lower.includes("api_key_invalid") ||
-    lower.includes("api key not valid") ||
-    lower.includes("invalid api key") ||
-    lower.includes("permission_denied") ||
-    lower.includes("unauthorized")
-  ) {
-    return {
-      status: 401,
-      code: "INVALID_API_KEY",
-      error:
-        "Khóa Gemini AI chưa đúng hoặc đã hết hiệu lực. Vui lòng kiểm tra lại trong Cài đặt.",
-    };
-  }
-
-  if (status === 413 || lower.includes("payload too large")) {
-    return {
-      status: 413,
-      code: "PAYLOAD_TOO_LARGE",
-      suggestMode2: true,
-      error:
-        "Tài liệu PDF vượt quá dung lượng cho phép. Hãy chọn ít trang hơn hoặc dùng Tạo bằng Prompt.",
-    };
-  }
-
-  return {
-    status: status >= 400 && status < 600 ? status : 500,
-    code: "AI_GENERATION_FAILED",
-    suggestMode2: true,
-    error:
-      "Không thể tạo nội dung tự động lúc này. Bạn có thể thử lại hoặc chuyển sang Tạo bằng Prompt.",
-  };
-}
-
 export async function POST(request: Request) {
   let rawBody: unknown;
   try {
@@ -234,37 +166,7 @@ export async function POST(request: Request) {
   }
 
   // Resolve Gemini API key (header first, never logged, then encrypted DB key)
-  let apiKey = request.headers.get("x-gemini-api-key")?.trim() || null;
-  let savedModel: string | null = null;
-
-  if (!apiKey && isSupabaseConfigured()) {
-    try {
-      const supabase = await createSupabaseServerClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-
-      if (user) {
-        const { data: settingsRow } = await supabase
-          .from("user_settings")
-          .select("encrypted_gemini_key, ai_model")
-          .eq("user_id", user.id)
-          .maybeSingle();
-
-        const typedSettings = settingsRow as {
-          encrypted_gemini_key?: string | null;
-          ai_model?: string | null;
-        } | null;
-
-        savedModel = typedSettings?.ai_model?.trim() || null;
-        if (typedSettings?.encrypted_gemini_key) {
-          apiKey = decryptSecret(typedSettings.encrypted_gemini_key);
-        }
-      }
-    } catch {
-      // Fall through to missing key check if session/decryption fails
-    }
-  }
+  const { apiKey, savedModel } = await resolveServerGeminiKey(request);
 
   if (!apiKey) {
     return NextResponse.json(
@@ -278,8 +180,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const resolvedModel =
-    input.model?.trim() || savedModel || DEFAULT_GEMINI_MODEL;
+  const candidateModels = buildCandidateModels(input.model?.trim() || savedModel);
 
   const prompt = buildSmartPrompt({
     courseName: input.courseName,
@@ -306,47 +207,88 @@ export async function POST(request: Request) {
       ? STUDY_GUIDE_RESPONSE_SCHEMA
       : QUIZ_RESPONSE_SCHEMA;
 
-  try {
-    const ai = new GoogleGenAI({ apiKey });
-    const response = await ai.models.generateContent({
-      model: resolvedModel,
-      contents: parts,
-      config: {
-        responseMimeType: "application/json",
-        responseSchema,
-        temperature: 0.3,
-      },
-    });
+  const ai = new GoogleGenAI({ apiKey });
+  let lastError: unknown = null;
+  let lastModel = candidateModels[0];
+  let lastInvalidOutput: { errorSummary: string; issues: unknown[] } | null = null;
 
-    const rawText = response.text ?? "";
-    const parsed = sanitizeAndParseAiJson(rawText, input.outputType);
-    if (!parsed.ok) {
-      return NextResponse.json(
-        {
-          code: "INVALID_AI_OUTPUT",
-          suggestMode2: true,
-          error: parsed.errorSummary,
-          issues: parsed.issues,
+  for (const model of candidateModels) {
+    lastModel = model;
+
+    const tryGenerate = async (useSchema: boolean) => {
+      return ai.models.generateContent({
+        model,
+        contents: parts,
+        config: {
+          responseMimeType: "application/json",
+          ...(useSchema ? { responseSchema } : {}),
+          temperature: 0.3,
         },
-        { status: 422 }
-      );
-    }
+      });
+    };
 
-    return NextResponse.json({
-      ok: true,
-      data: parsed.data,
-      repairedLatex: parsed.repairedLatex,
-      model: resolvedModel,
-    });
-  } catch (err) {
-    const classified = classifyGeminiError(err);
+    try {
+      let response;
+      try {
+        response = await tryGenerate(true);
+      } catch (schemaErr) {
+        if (shouldRetryWithoutSchema(schemaErr)) {
+          response = await tryGenerate(false);
+        } else {
+          throw schemaErr;
+        }
+      }
+
+      const rawText = response.text ?? "";
+      const parsed = sanitizeAndParseAiJson(rawText, input.outputType);
+      if (parsed.ok) {
+        return NextResponse.json({
+          ok: true,
+          data: parsed.data,
+          repairedLatex: parsed.repairedLatex,
+          model,
+        });
+      }
+
+      lastInvalidOutput = {
+        errorSummary: parsed.errorSummary,
+        issues: parsed.issues,
+      };
+    } catch (err) {
+      lastError = err;
+      if (isAuthKeyError(err) || extractErrorStatus(err) === 413) {
+        const classified = classifyGeminiError(err, model);
+        return NextResponse.json(
+          {
+            code: classified.code,
+            ...(classified.suggestMode2 ? { suggestMode2: true } : {}),
+            error: classified.error,
+          },
+          { status: classified.status }
+        );
+      }
+    }
+  }
+
+  if (lastInvalidOutput && !lastError) {
     return NextResponse.json(
       {
-        code: classified.code,
-        ...(classified.suggestMode2 ? { suggestMode2: true } : {}),
-        error: classified.error,
+        code: "INVALID_AI_OUTPUT",
+        suggestMode2: true,
+        error: lastInvalidOutput.errorSummary,
+        issues: lastInvalidOutput.issues,
       },
-      { status: classified.status }
+      { status: 422 }
     );
   }
+
+  const classified = classifyGeminiError(lastError, lastModel);
+  return NextResponse.json(
+    {
+      code: classified.code,
+      ...(classified.suggestMode2 ? { suggestMode2: true } : {}),
+      error: classified.error,
+    },
+    { status: classified.status }
+  );
 }
