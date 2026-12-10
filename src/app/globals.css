@@ -250,3 +250,8 @@ html[data-reduce-motion="true"] *::after {
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
 }
+
+.tha-excalidraw-transparent .excalidraw,
+.tha-excalidraw-transparent .excalidraw.theme--dark {
+  background-color: transparent !important;
+}

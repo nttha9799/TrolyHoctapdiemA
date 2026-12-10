@@ -146,12 +146,16 @@ export function ExcalidrawWrapper({
   // Initial scene data for current canvas
   const [initialData, setInitialData] = useState<InitialDataType>(() => {
     const raw = (canvas.scene_json ?? {}) as unknown as Record<string, unknown>;
+    const rawAppState =
+      raw.appState && typeof raw.appState === "object"
+        ? (raw.appState as Record<string, unknown>)
+        : {};
     return {
       elements: Array.isArray(raw.elements) ? (raw.elements as never[]) : [],
-      appState:
-        raw.appState && typeof raw.appState === "object"
-          ? (raw.appState as Record<string, unknown>)
-          : {},
+      appState: {
+        ...rawAppState,
+        viewBackgroundColor: "transparent",
+      },
     } as InitialDataType;
   });
 
@@ -183,12 +187,16 @@ export function ExcalidrawWrapper({
         (rawScene.fileMap && Object.keys(rawScene.fileMap as object).length > 0) ||
         (rawScene.files && Object.keys(rawScene.files as object).length > 0);
 
+      const rawAppState =
+        rawScene.appState && typeof rawScene.appState === "object"
+          ? (rawScene.appState as Record<string, unknown>)
+          : {};
       const baseSceneData: InitialDataType = {
         elements: Array.isArray(rawScene.elements) ? (rawScene.elements as never[]) : [],
-        appState:
-          rawScene.appState && typeof rawScene.appState === "object"
-            ? (rawScene.appState as Record<string, unknown>)
-            : {},
+        appState: {
+          ...rawAppState,
+          viewBackgroundColor: "transparent",
+        },
       } as InitialDataType;
 
       const sceneSyncKey = `${canvas.id}:${canvas.updated_at}:${
@@ -653,6 +661,11 @@ export function ExcalidrawWrapper({
     setPaperPattern(next);
     paperPatternRef.current = next;
     applyPaperOverlayStyle(next, resolvedTheme === "dark");
+    if (excalidrawAPI) {
+      excalidrawAPI.updateScene({
+        appState: { viewBackgroundColor: "transparent" },
+      });
+    }
     if (typeof window !== "undefined") {
       try {
         window.localStorage.setItem(`tha:canvas-paper:${canvas.id}`, next);
@@ -856,13 +869,18 @@ export function ExcalidrawWrapper({
         </div>
       </div>
 
-      {/* Excalidraw Canvas Surface */}
+      {/* Excalidraw Canvas Surface (paper grid sits at z-0 underneath transparent canvas z-[1]) */}
       <div
         ref={stageRef}
         className="relative h-[500px] min-h-[420px] flex-1 lg:h-auto lg:min-h-[460px]"
         style={{ touchAction: "none" }}
       >
-        <div className="absolute inset-0">
+        <div
+          ref={gridOverlayRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-0 bg-white dark:bg-[#121212]"
+        />
+        <div className="tha-excalidraw-transparent absolute inset-0 z-[1]">
           <Excalidraw
             excalidrawAPI={(api) => setExcalidrawAPI(api)}
             initialData={initialData}
@@ -884,11 +902,6 @@ export function ExcalidrawWrapper({
             }}
           />
         </div>
-        <div
-          ref={gridOverlayRef}
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-[2]"
-        />
       </div>
     </section>
   );
