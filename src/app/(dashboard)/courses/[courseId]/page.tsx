@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -15,17 +15,14 @@ import {
   CalendarClock,
   CheckCircle2,
   Clock,
-  Download,
-  ExternalLink,
-  FilePlus2,
   FileText,
   Globe,
   GraduationCap,
   HelpCircle,
   Layers,
-  Link2,
   Loader2,
   MapPin,
+  MoreHorizontal,
   Pencil,
   Plus,
   Sparkles,
@@ -44,6 +41,7 @@ import {
   SESSION_TYPE_BADGE_CLASS,
   SESSION_TYPE_LABELS,
 } from "@/components/academic/academic-labels";
+import { AddMaterialModal } from "@/components/academic/AddMaterialModal";
 import {
   ChapterFormModal,
   type ChapterFormValues,
@@ -52,19 +50,27 @@ import {
   CourseFormModal,
   type CourseFormValues,
 } from "@/components/academic/CourseFormModal";
+import { CourseMaterialsExplorer } from "@/components/academic/CourseMaterialsExplorer";
 import {
   MILESTONE_TYPE_BADGE_CLASS,
   MILESTONE_TYPE_LABELS,
 } from "@/components/academic/academic-labels";
 import { MilestoneModal } from "@/components/academic/MilestoneModal";
 import { ExamBuilderModal } from "@/components/exam/ExamBuilderModal";
-import { DeleteDocumentDialog } from "@/components/pdf/DeleteDocumentDialog";
+import {
+  ConfirmAttachCompanionDialog,
+  type PendingCompanionAttach,
+} from "@/components/pdf/ConfirmAttachCompanionDialog";
+import {
+  DeleteDocumentDialog,
+  deleteStudyDocuments,
+  type DeleteDocumentScope,
+} from "@/components/pdf/DeleteDocumentDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -76,6 +82,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -84,11 +91,8 @@ import {
   type CourseHubData,
 } from "@/lib/data/repository";
 import {
-  getDocumentDownloadUrl,
-  getDocumentTypeMeta,
-  getGoogleDriveViewUrl,
   groupCourseDocuments,
-  isPreviewableDocument,
+  isLinkDocument,
   type GroupedCourseDocument,
 } from "@/lib/documents";
 import { DOCUMENT_FILE_INPUT_ACCEPT } from "@/lib/drive/client";
@@ -98,7 +102,6 @@ import { isDemoCookieSetClient, isSupabaseConfigured } from "@/lib/supabase/clie
 import {
   COURSE_CATEGORY_LABELS,
   cn,
-  formatBytes,
   getCourseColorToken,
 } from "@/lib/utils";
 import type {
@@ -115,10 +118,12 @@ const CHAPTER_STATUS_OPTIONS: Array<{ value: ChapterStatus; label: string }> = [
   { value: "completed", label: CHAPTER_STATUS_LABELS.completed },
 ];
 
-export default function CourseHubPage() {
+function CourseHubPageInner() {
   const params = useParams<{ courseId: string }>();
+  const searchParams = useSearchParams();
   const courseId = params?.courseId ?? "";
   const queryClient = useQueryClient();
+  const tabParam = searchParams.get("tab");
 
   const [courseModalOpen, setCourseModalOpen] = useState(false);
   const [chapterModalOpen, setChapterModalOpen] = useState(false);
@@ -130,9 +135,26 @@ export default function CourseHubPage() {
   const [reviewPromptChapter, setReviewPromptChapter] = useState<Chapter | null>(null);
   const docFileInputRef = useRef<HTMLInputElement | null>(null);
   const pairTargetDocIdRef = useRef<string | null>(null);
+  const pairReplaceCompanionsRef = useRef<StudyDocument[]>([]);
   const [uploadingDoc, setUploadingDoc] = useState(false);
   const [uploadDocProgress, setUploadDocProgress] = useState(0);
+  const [pendingAttach, setPendingAttach] = useState<PendingCompanionAttach | null>(null);
   const [deleteDocGroup, setDeleteDocGroup] = useState<GroupedCourseDocument | null>(null);
+  const [deleteDocDefaultScope, setDeleteDocDefaultScope] = useState<DeleteDocumentScope>("all");
+  const [activeHubTab, setActiveHubTab] = useState<"overview" | "materials">(
+    tabParam === "materials" ? "materials" : "overview"
+  );
+  const [openChapterMenuId, setOpenChapterMenuId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (tabParam === "materials") {
+      setActiveHubTab("materials");
+    } else if (tabParam === "overview") {
+      setActiveHubTab("overview");
+    }
+  }, [tabParam]);
+  const [addMaterialOpen, setAddMaterialOpen] = useState(false);
+  const [addMaterialDefaultFolderId, setAddMaterialDefaultFolderId] = useState<string | null>(null);
 
   const {
     data: hub,
@@ -313,45 +335,66 @@ export default function CourseHubPage() {
     const fileList = Array.from(e.target.files ?? []);
     e.target.value = "";
     const explicitLinkTargetId = pairTargetDocIdRef.current;
+    const replacingCompanions = pairReplaceCompanionsRef.current;
     pairTargetDocIdRef.current = null;
+    pairReplaceCompanionsRef.current = [];
     if (fileList.length === 0) return;
+
+    if (explicitLinkTargetId) {
+      const targetDoc = hub?.documents.find((d) => d.id === explicitLinkTargetId);
+      if (targetDoc) {
+        setPendingAttach({
+          targetDoc,
+          replacingCompanions,
+          file: fileList[0],
+        });
+        return;
+      }
+    }
+  };
+
+  const handleConfirmAttachCompanion = async () => {
+    if (!pendingAttach || uploadingDoc) return;
+    const { targetDoc, replacingCompanions, file } = pendingAttach;
 
     setUploadingDoc(true);
     setUploadDocProgress(10);
 
     try {
-      const targetChapterId = orderedChapters[0]?.id ?? null;
-      const { uploaded, pairedCount } = await uploadStudyDocumentBatch({
-        files: fileList,
+      const { uploaded } = await uploadStudyDocumentBatch({
+        files: [file],
         courseId,
-        chapterId: targetChapterId,
-        explicitLinkTargetId,
+        chapterId: targetDoc.chapter_id ?? null,
+        explicitLinkTargetId: targetDoc.id,
         existingDocuments: hub?.documents ?? [],
         onProgress: setUploadDocProgress,
       });
 
-      invalidateHub();
-      if (uploaded.length === 1) {
-        toast.success(
-          pairedCount > 0
-            ? `Đã tải "${uploaded[0].title}" và gộp chung với bản tương ứng!`
-            : `Đã tải lên "${uploaded[0].title}" vào thư viện môn học!`
-        );
-      } else {
-        toast.success(
-          pairedCount > 0
-            ? `Đã tải lên ${uploaded.length} tài liệu và tự động gộp ${pairedCount} cặp bản trùng tên!`
-            : `Đã tải lên ${uploaded.length} tài liệu vào thư viện môn học!`
-        );
+      if (replacingCompanions.length > 0) {
+        await deleteStudyDocuments(replacingCompanions);
       }
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Tải lên tài liệu thất bại."
+
+      invalidateHub();
+      setPendingAttach(null);
+      toast.success(
+        replacingCompanions.length > 0
+          ? `Đã đổi bản gốc sang "${uploaded[0]?.title ?? file.name}".`
+          : `Đã gắn "${uploaded[0]?.title ?? file.name}" vào "${targetDoc.title}".`
       );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Không thể gắn tài liệu.");
     } finally {
       setUploadingDoc(false);
       setUploadDocProgress(0);
     }
+  };
+
+  const handleChooseAnotherAttachFile = () => {
+    if (!pendingAttach) return;
+    pairTargetDocIdRef.current = pendingAttach.targetDoc.id;
+    pairReplaceCompanionsRef.current = pendingAttach.replacingCompanions;
+    setPendingAttach(null);
+    docFileInputRef.current?.click();
   };
 
   if (isLoading) {
@@ -411,7 +454,7 @@ export default function CourseHubPage() {
     );
   }
 
-  const { course, semester, documents, clarifyItems, latestExam, schedules, stats } = hub;
+  const { course, semester, documents, folders, notes, clarifyItems, schedules, stats } = hub;
   const groupedDocuments = groupCourseDocuments(documents);
   const isCloudDocumentsMode = isSupabaseConfigured() && !isDemoCookieSetClient();
   const token = getCourseColorToken(course.color_token);
@@ -427,22 +470,23 @@ export default function CourseHubPage() {
       <div className="space-y-3">
         <Link
           href="/courses"
-          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          className="hidden min-h-[44px] items-center gap-1.5 rounded-xl px-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground lg:inline-flex"
         >
           <ArrowLeft className="h-4 w-4" />
           Danh sách Môn học
         </Link>
 
-        <section
-          className={cn(
-            "rounded-2xl border p-5 shadow-sm sm:p-6",
-            token.bg,
-            token.border
-          )}
-        >
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <section className="relative overflow-hidden rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
+          <div aria-hidden className={cn("absolute inset-y-0 left-0 w-1.5", token.dot)} />
+          <div className="flex flex-col gap-4 pl-2 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex min-w-0 items-start gap-4">
-              <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-card/90 text-3xl shadow-sm">
+              <span
+                className={cn(
+                  "flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border text-3xl shadow-xs",
+                  token.bg,
+                  token.border
+                )}
+              >
                 {course.emoji || "📚"}
               </span>
 
@@ -457,191 +501,150 @@ export default function CourseHubPage() {
                     {COURSE_CATEGORY_LABELS[course.category]}
                   </span>
                   {semester && (
-                    <span className={cn("inline-flex items-center gap-1 text-[13px] font-medium", token.text)}>
+                    <span className="inline-flex items-center gap-1 text-[13px] font-medium text-muted-foreground">
                       <Layers className="h-3.5 w-3.5" />
                       {semester.name}
                     </span>
                   )}
                 </div>
 
-                <h1
-                  className={cn(
-                    "font-heading text-[26px] font-extrabold tracking-tight sm:text-[32px]",
-                    token.text
-                  )}
-                >
+                <h1 className="font-heading text-[26px] font-extrabold tracking-tight text-foreground sm:text-[32px]">
                   {course.name}
                 </h1>
 
-                <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm", token.text)}>
-                  <span className="font-mono font-semibold tabular-nums">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground sm:text-sm">
+                  <span className="font-mono font-semibold tabular-nums text-foreground">
                     {course.credits} tín chỉ
                   </span>
                   <span>Giảng viên: {course.instructor_name || "Chưa cập nhật"}</span>
-                  {course.target_grade && (
-                    <span className="font-mono font-semibold">
-                      Mục tiêu: {course.target_grade}
-                    </span>
-                  )}
                 </div>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href={`/courses/${courseId}/workspace/general`}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-sm hover:bg-primary/90"
+              >
+                <FileText className="h-4 w-4" />
+                Vào học
+              </Link>
               <Button
                 type="button"
                 variant="outline"
-                className="min-h-[44px] bg-card/90 hover:bg-card"
+                className="min-h-[44px]"
                 onClick={() => setExamBuilderOpen(true)}
               >
                 <GraduationCap className="h-4 w-4 text-primary" />
-                Thi thử môn này
+                Thi thử
               </Button>
               <Button
                 type="button"
                 variant="outline"
-                className="min-h-[44px] bg-card/90 hover:bg-card"
+                className="min-h-[44px]"
                 onClick={() => setCourseModalOpen(true)}
               >
                 <Pencil className="h-4 w-4" />
-                Sửa môn học
-              </Button>
-              <Button
-                type="button"
-                className="min-h-[44px]"
-                onClick={() => {
-                  setEditingChapter(null);
-                  setChapterModalOpen(true);
-                }}
-              >
-                <Plus className="h-4 w-4" />
-                Thêm Chương
+                Sửa
               </Button>
             </div>
           </div>
         </section>
       </div>
 
-      {/* 4 Compact Quick KPI Tiles */}
-      <section aria-label="Tổng quan môn học" className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-        <Card>
-          <CardContent className="flex h-full flex-col justify-center gap-1.5 px-3.5 py-3">
-            <div className="flex items-center justify-between gap-2">
-              <p className="truncate text-xs font-medium text-muted-foreground">Tiến độ Chương</p>
-              <span className="shrink-0 whitespace-nowrap font-mono text-xl font-bold tabular-nums text-foreground">
-                {stats.completedChapters}/{stats.totalChapters}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <Progress value={progressPct} className="h-1.5 flex-1" />
-              <span className="shrink-0 whitespace-nowrap font-mono text-[11px] text-muted-foreground tabular-nums">
-                {progressPct}%
-              </span>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="flex h-full items-center justify-between gap-2.5 px-3.5 py-3">
-            <div className="min-w-0 space-y-0.5">
-              <p className="truncate text-xs font-medium text-muted-foreground">Cần hỏi lại</p>
-              <p className="truncate text-xs text-muted-foreground">
-                {stats.openClarifyCount > 0 ? "Đang mở / cần hỏi" : "Không tồn đọng"}
-              </p>
-            </div>
-            <span className="shrink-0 whitespace-nowrap font-mono text-xl font-bold tabular-nums text-foreground">
-              {stats.openClarifyCount}
-            </span>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="flex h-full items-center justify-between gap-2.5 px-3.5 py-3">
-            <div className="min-w-0 space-y-0.5">
-              <p className="truncate text-xs font-medium text-muted-foreground">Thi thử gần nhất</p>
-              <Link
-                href="/exams"
-                className="inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline"
-              >
-                Vào Phòng thi
-                <ArrowUpRight className="h-3 w-3" />
-              </Link>
-            </div>
-            {latestExam?.score_10 !== null && latestExam?.score_10 !== undefined ? (
-              <span className="shrink-0 whitespace-nowrap font-mono text-xl font-bold tabular-nums text-foreground">
-                {latestExam.score_10.toFixed(1)}/10
-              </span>
-            ) : (
-              <span className="shrink-0 whitespace-nowrap rounded-lg bg-muted px-2 py-1 text-xs font-semibold text-muted-foreground">
-                Chưa thi
-              </span>
+      {/* Clean 2-Tab Switcher: Tổng quan & Tài liệu */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Khu vực học tập của môn"
+          className="inline-flex flex-wrap items-center gap-1 rounded-2xl border border-border bg-card p-1 shadow-sm"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeHubTab === "overview"}
+            onClick={() => setActiveHubTab("overview")}
+            className={cn(
+              "inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-sm font-semibold transition-colors",
+              activeHubTab === "overview"
+                ? "bg-primary text-primary-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
             )}
-          </CardContent>
-        </Card>
+          >
+            <Sparkles className="h-4 w-4" />
+            Tổng quan
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeHubTab === "materials"}
+            onClick={() => setActiveHubTab("materials")}
+            className={cn(
+              "inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-sm font-semibold transition-colors",
+              activeHubTab === "materials"
+                ? "bg-primary text-primary-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <FileText className="h-4 w-4" />
+            Tài liệu ({groupedDocuments.length})
+          </button>
+        </div>
+      </div>
 
-        <Card>
-          <CardContent className="flex h-full items-center justify-between gap-2.5 px-3.5 py-3">
-            <div className="min-w-0 space-y-0.5">
-              <p className="truncate text-xs font-medium text-muted-foreground">Tài liệu PDF</p>
-              <p className="truncate text-xs text-muted-foreground">
-                {stats.noteCount} ghi chú đã lưu
-              </p>
-            </div>
-            <span className="shrink-0 whitespace-nowrap font-mono text-xl font-bold tabular-nums text-foreground">
-              {stats.documentCount}
-            </span>
-          </CardContent>
-        </Card>
-      </section>
-
-      {/* Main Content: Chapters Tree + Side Panels */}
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-        {/* Left: Chapters Tree (8 cols) */}
-        <section className="space-y-4 xl:col-span-8">
-          <Card>
-            <CardHeader className="flex flex-col gap-3 pb-3 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <CardTitle className="flex items-center gap-2">
+      {/* Tab 1: Overview (Chapters + Embedded Progress on Left, Exam/Schedule/Clarify on Right) */}
+      {activeHubTab === "overview" && (
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+          <Card className="lg:col-span-7 xl:col-span-8">
+            <CardHeader className="space-y-3 pb-3">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
                   <Sparkles className="h-5 w-5 text-primary" />
-                  Cây Chương &amp; Chủ đề
+                  Chương học ({orderedChapters.length})
                 </CardTitle>
-                <CardDescription>
-                  Sắp xếp thứ tự học, đánh dấu tiến độ và mở Góc học bài cho từng chương.
-                </CardDescription>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="min-h-[38px]"
+                  onClick={() => {
+                    setEditingChapter(null);
+                    setChapterModalOpen(true);
+                  }}
+                >
+                  <Plus className="h-4 w-4" />
+                  Chương
+                </Button>
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                className="min-h-[44px] shrink-0"
-                onClick={() => {
-                  setEditingChapter(null);
-                  setChapterModalOpen(true);
-                }}
-              >
-                <Plus className="h-4 w-4" />
-                Thêm Chương
-              </Button>
+
+              <div className="flex items-center gap-3 rounded-xl border border-border/80 bg-secondary/35 px-3 py-2">
+                <span className="shrink-0 text-xs font-semibold text-muted-foreground">
+                  Tiến độ chương
+                </span>
+                <Progress value={progressPct} className="h-2 flex-1" />
+                <span className="shrink-0 whitespace-nowrap font-mono text-xs font-bold tabular-nums text-foreground">
+                  {stats.completedChapters}/{stats.totalChapters} ({progressPct}%)
+                </span>
+              </div>
             </CardHeader>
 
             <CardContent className="space-y-3">
               {orderedChapters.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-border bg-muted/30 p-8 text-center space-y-3">
-                  <p className="font-heading text-base font-semibold text-foreground">
-                    Môn học này chưa có chương nào
-                  </p>
-                  <p className="text-[14px] text-muted-foreground">
-                    Tạo các chương theo đề cương môn học để theo dõi tiến độ và mở Góc học bài (PDF + Ghi chú + Viết tay).
+                <div className="rounded-2xl border border-dashed border-border bg-secondary/25 p-6 text-center space-y-2.5">
+                  <p className="font-heading text-sm font-semibold text-foreground">
+                    Chưa có chương nào — dùng nút Vào học ở trên để học ngay
                   </p>
                   <Button
                     type="button"
-                    className="min-h-[44px]"
+                    variant="outline"
+                    size="sm"
                     onClick={() => {
                       setEditingChapter(null);
                       setChapterModalOpen(true);
                     }}
                   >
                     <Plus className="h-4 w-4" />
-                    Tạo chương đầu tiên
+                    Tạo chương
                   </Button>
                 </div>
               ) : (
@@ -650,14 +653,21 @@ export default function CourseHubPage() {
                     const isCompleted = chapter.status === "completed";
                     const isInProgress = chapter.status === "in_progress";
                     const reviewSchedule = reviewByChapterId.get(chapter.id);
+                    const chDocCount = documents.filter(
+                      (d) => d.chapter_id === chapter.id && !isLinkDocument(d)
+                    ).length;
+                    const chLinkCount = documents.filter(
+                      (d) => d.chapter_id === chapter.id && isLinkDocument(d)
+                    ).length;
+                    const chNoteCount = notes.filter((n) => n.chapter_id === chapter.id).length;
+                    const menuOpen = openChapterMenuId === chapter.id;
 
                     return (
                       <li
                         key={chapter.id}
                         className="rounded-2xl border border-border bg-background/60 p-4 transition-colors hover:border-primary/40"
                       >
-                        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                          {/* Chapter Info */}
+                        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                           <div className="flex min-w-0 flex-1 items-start gap-3">
                             <span
                               className={cn(
@@ -672,7 +682,7 @@ export default function CourseHubPage() {
                               #{idx + 1}
                             </span>
 
-                            <div className="min-w-0 flex-1 space-y-1.5">
+                            <div className="min-w-0 flex-1 space-y-1">
                               <div className="flex flex-wrap items-center gap-2">
                                 <h3 className="font-heading text-base font-bold text-foreground">
                                   {chapter.title}
@@ -684,47 +694,42 @@ export default function CourseHubPage() {
                                   </Badge>
                                 )}
                                 {reviewSchedule?.is_mastered ? (
-                                  <Badge variant="success">
-                                    <Sparkles className="h-3 w-3" />
-                                    Đã nhớ vững
-                                  </Badge>
+                                  <Badge variant="success">Đã nhớ vững</Badge>
                                 ) : reviewSchedule ? (
-                                  <Badge
-                                    variant="default"
-                                    className="font-mono tabular-nums"
-                                  >
-                                    <Brain className="h-3 w-3" />
-                                    Lần ôn thứ {reviewSchedule.stage_index + 1} · Hạn{" "}
-                                    {formatDateVnDayMonth(reviewSchedule.next_review_date)}
+                                  <Badge variant="outline" className="font-mono text-xs tabular-nums">
+                                    <Brain className="h-3 w-3 text-primary" />
+                                    Ôn lần {reviewSchedule.stage_index + 1} · {formatDateVnDayMonth(reviewSchedule.next_review_date)}
                                   </Badge>
                                 ) : null}
                               </div>
+
                               {chapter.description && (
-                                <p className="text-[15px] leading-relaxed text-muted-foreground">
+                                <p className="text-sm text-muted-foreground">
                                   {chapter.description}
                                 </p>
                               )}
 
-                              <div className="pt-1">
-                                <Link
-                                  href={`/courses/${courseId}/workspace/${chapter.id}`}
-                                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary px-4 py-2 text-[14px] font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
-                                >
-                                  <FileText className="h-4 w-4" />
-                                  Mở Góc học bài
-                                  <ArrowUpRight className="h-4 w-4" />
-                                </Link>
-                              </div>
+                              <p className="font-mono text-xs text-muted-foreground">
+                                {chDocCount} tài liệu · {chLinkCount} link · {chNoteCount} ghi chú
+                              </p>
                             </div>
                           </div>
 
-                          {/* Controls: Status + Reorder + Edit/Delete */}
                           <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
-                            <div className="w-40">
+                            <Link
+                              href={`/courses/${courseId}/workspace/${chapter.id}`}
+                              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
+                            >
+                              <FileText className="h-4 w-4" />
+                              Vào học
+                              <ArrowUpRight className="h-3.5 w-3.5" />
+                            </Link>
+
+                            <div className="min-w-0 flex-1 sm:w-36 sm:flex-none">
                               <Select
                                 aria-label={`Trạng thái ${chapter.title}`}
                                 value={chapter.status}
-                                className="min-h-[44px]"
+                                className="min-h-[42px]"
                                 disabled={updateChapterStatusMutation.isPending}
                                 onValueChange={(next) => {
                                   const nextStatus = next as ChapterStatus;
@@ -751,54 +756,76 @@ export default function CourseHubPage() {
                               />
                             </div>
 
-                            <div className="flex items-center gap-1">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="icon"
-                                aria-label={`Chuyển ${chapter.title} lên trên`}
-                                disabled={idx === 0 || reorderChaptersMutation.isPending}
-                                onClick={() => handleMoveChapter(idx, -1)}
-                              >
-                                <ArrowUp className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="icon"
-                                aria-label={`Chuyển ${chapter.title} xuống dưới`}
-                                disabled={
-                                  idx === orderedChapters.length - 1 ||
-                                  reorderChaptersMutation.isPending
-                                }
-                                onClick={() => handleMoveChapter(idx, 1)}
-                              >
-                                <ArrowDown className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                aria-label={`Sửa ${chapter.title}`}
-                                onClick={() => {
-                                  setEditingChapter(chapter);
-                                  setChapterModalOpen(true);
-                                }}
-                              >
-                                <Pencil className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                aria-label={`Xóa ${chapter.title}`}
-                                onClick={() => setDeleteChapterTarget(chapter)}
-                              >
-                                <Trash2 className="h-4 w-4 text-destructive" />
-                              </Button>
-                            </div>
+                            <Button
+                              type="button"
+                              variant={menuOpen ? "secondary" : "outline"}
+                              size="icon"
+                              aria-label={`Tùy chọn cho ${chapter.title}`}
+                              aria-expanded={menuOpen}
+                              onClick={() =>
+                                setOpenChapterMenuId((prev) =>
+                                  prev === chapter.id ? null : chapter.id
+                                )
+                              }
+                            >
+                              <MoreHorizontal className="h-4 w-4" />
+                            </Button>
                           </div>
                         </div>
+
+                        {menuOpen && (
+                          <div className="mt-3 flex flex-wrap items-center justify-end gap-1.5 border-t border-border/70 pt-2.5">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={idx === 0 || reorderChaptersMutation.isPending}
+                              onClick={() => handleMoveChapter(idx, -1)}
+                            >
+                              <ArrowUp className="h-3.5 w-3.5" />
+                              Lên
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={
+                                idx === orderedChapters.length - 1 ||
+                                reorderChaptersMutation.isPending
+                              }
+                              onClick={() => handleMoveChapter(idx, 1)}
+                            >
+                              <ArrowDown className="h-3.5 w-3.5" />
+                              Xuống
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setEditingChapter(chapter);
+                                setChapterModalOpen(true);
+                                setOpenChapterMenuId(null);
+                              }}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                              Sửa
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="text-destructive hover:bg-destructive/10"
+                              onClick={() => {
+                                setDeleteChapterTarget(chapter);
+                                setOpenChapterMenuId(null);
+                              }}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Xóa
+                            </Button>
+                          </div>
+                        )}
                       </li>
                     );
                   })}
@@ -806,481 +833,267 @@ export default function CourseHubPage() {
               )}
             </CardContent>
           </Card>
-        </section>
 
-        {/* Right: Milestones + PDF Documents + Clarify Items + Schedules (4 cols) */}
-        <aside className="space-y-6 xl:col-span-4">
-          {/* Cột mốc kỳ thi & đi lâm sàng */}
-          <Card>
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between gap-2">
-                <CardTitle className="flex items-center gap-2">
-                  <CalendarClock className="h-5 w-5 text-primary" />
-                  Kỳ thi &amp; Lịch đi viện
-                </CardTitle>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => {
-                    setEditingMilestone(null);
-                    setMilestoneModalOpen(true);
-                  }}
-                >
-                  <Plus className="h-4 w-4" />
-                  Thêm mốc
-                </Button>
-              </div>
-              <CardDescription>Lưu ngày thi lý thuyết, thi chạy trạm hoặc trực viện</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-2.5">
-              {milestones.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-border p-4 text-center text-[14px] text-muted-foreground">
-                  Chưa có kỳ thi hay lịch đi viện nào cho môn này.
-                </p>
-              ) : (
-                <ul className="space-y-2">
-                  {milestones.map((m) => (
-                    <li
-                      key={m.id}
-                      className="flex items-start justify-between gap-2 rounded-xl border border-border bg-background/60 p-3"
-                    >
-                      <label className="flex flex-1 cursor-pointer items-start gap-2.5">
-                        <input
-                          type="checkbox"
-                          checked={m.is_done}
-                          onChange={(e) =>
-                            toggleMilestoneDoneMutation.mutate({
-                              id: m.id,
-                              isDone: e.target.checked,
-                            })
-                          }
-                          className="mt-1 h-4 w-4 shrink-0 rounded border-input accent-primary"
-                        />
-                        <div className="min-w-0 space-y-1">
-                          <span
-                            className={cn(
-                              "inline-block rounded-full border px-2 py-0.5 text-[12px] font-semibold",
-                              MILESTONE_TYPE_BADGE_CLASS[m.milestone_type]
-                            )}
-                          >
-                            {MILESTONE_TYPE_LABELS[m.milestone_type]}
-                          </span>
-                          <p
-                            className={cn(
-                              "text-[15px] font-bold text-foreground",
-                              m.is_done && "line-through opacity-60"
-                            )}
-                          >
-                            {m.title}
-                          </p>
-                          <p className="font-mono text-[13px] text-muted-foreground tabular-nums">
-                            {new Intl.DateTimeFormat("vi-VN", {
-                              timeZone: "Asia/Ho_Chi_Minh",
-                              day: "2-digit",
-                              month: "2-digit",
-                              year: "numeric",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            }).format(new Date(m.due_at))}
-                          </p>
-                          {m.location && (
-                            <p className="text-[13px] text-muted-foreground">{m.location}</p>
-                          )}
-                        </div>
-                      </label>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          setEditingMilestone(m);
-                          setMilestoneModalOpen(true);
-                        }}
-                      >
-                        Sửa
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Tài liệu học tập của môn */}
-          <Card>
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between gap-2">
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <FileText className="h-4 w-4 text-primary" />
-                  Tài liệu học tập của môn
-                </CardTitle>
-                <Badge variant="secondary" className="font-mono tabular-nums">
-                  {groupedDocuments.length}
-                </Badge>
-              </div>
-              <CardDescription>
-                PDF, Ảnh, Word, PowerPoint, Excel (tự gộp cặp file trùng tên thành 1 mục)
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <input
-                ref={docFileInputRef}
-                type="file"
-                multiple
-                accept={DOCUMENT_FILE_INPUT_ACCEPT}
-                className="hidden"
-                onChange={handleUploadCourseDocument}
-              />
-
-              <Button
-                type="button"
-                variant="secondary"
-                className="min-h-[44px] w-full text-xs font-semibold"
-                disabled={uploadingDoc}
-                onClick={() => {
-                  pairTargetDocIdRef.current = null;
-                  docFileInputRef.current?.click();
-                }}
-              >
-                {uploadingDoc ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+          <div className="space-y-5 lg:col-span-5 xl:col-span-4">
+            <Card>
+              <CardHeader className="pb-3">
+                <div className="flex items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <CalendarClock className="h-5 w-5 text-primary" />
+                    Lịch thi ({milestones.length})
+                  </CardTitle>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      setEditingMilestone(null);
+                      setMilestoneModalOpen(true);
+                    }}
+                  >
+                    <Plus className="h-4 w-4" />
+                    Thêm mốc
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-2.5">
+                {milestones.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-border p-4 text-center text-sm text-muted-foreground">
+                    Chưa có kỳ thi hay lịch đi viện nào cho môn này.
+                  </p>
                 ) : (
-                  <FilePlus2 className="h-4 w-4" />
-                )}
-                {uploadingDoc
-                  ? `Đang tải lên (${uploadDocProgress}%)`
-                  : "Tải tài liệu (PDF, Word, PPT, Excel, Video, Ảnh...)"}
-              </Button>
-
-              {uploadingDoc && <Progress value={uploadDocProgress} />}
-
-              {groupedDocuments.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-                  Chưa có tài liệu nào. Bạn có thể chọn nhiều tệp cùng lúc (VD: cả PPTX &amp; PDF) để hệ thống tự gộp gọn.
-                </p>
-              ) : (
-                <ul className="space-y-2.5">
-                  {groupedDocuments.map((group) => {
-                    const doc = group.primary;
-                    const primaryMeta = getDocumentTypeMeta(doc.file_type);
-                    const previewable = isPreviewableDocument(doc);
-                    const targetChapterId = doc.chapter_id ?? fallbackWorkspaceChapterId;
-                    const primaryDriveUrl = getGoogleDriveViewUrl(doc.drive_file_id);
-
-                    return (
+                  <ul className="space-y-2">
+                    {milestones.map((m) => (
                       <li
-                        key={group.key}
-                        className="rounded-xl border border-border bg-background/60 p-3 space-y-2"
+                        key={m.id}
+                        className="flex items-start justify-between gap-2 rounded-xl border border-border bg-background/60 p-3"
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <p className="truncate text-sm font-semibold text-foreground">
-                              {doc.title}
+                        <label className="flex flex-1 cursor-pointer items-start gap-2.5">
+                          <input
+                            type="checkbox"
+                            checked={m.is_done}
+                            onChange={(e) =>
+                              toggleMilestoneDoneMutation.mutate({
+                                id: m.id,
+                                isDone: e.target.checked,
+                              })
+                            }
+                            className="mt-1 h-4 w-4 shrink-0 rounded border-input accent-primary"
+                          />
+                          <div className="min-w-0 space-y-1">
+                            <span
+                              className={cn(
+                                "inline-block rounded-full border px-2 py-0.5 text-xs font-semibold",
+                                MILESTONE_TYPE_BADGE_CLASS[m.milestone_type]
+                              )}
+                            >
+                              {MILESTONE_TYPE_LABELS[m.milestone_type]}
+                            </span>
+                            <p
+                              className={cn(
+                                "text-sm font-bold text-foreground",
+                                m.is_done && "line-through opacity-60"
+                              )}
+                            >
+                              {m.title}
                             </p>
-                            <div className="flex flex-wrap items-center gap-1">
-                              <Badge
-                                variant="outline"
-                                className={cn("font-mono text-[10px]", primaryMeta.badgeClass)}
-                              >
-                                {primaryMeta.shortLabel}
-                              </Badge>
-                              {group.companions.map((comp) => {
-                                const cMeta = getDocumentTypeMeta(comp.file_type);
-                                return (
-                                  <Badge
-                                    key={comp.id}
-                                    variant="outline"
-                                    className={cn("font-mono text-[10px]", cMeta.badgeClass)}
-                                  >
-                                    + {cMeta.shortLabel}
-                                  </Badge>
-                                );
-                              })}
-                            </div>
+                            <p className="font-mono text-xs text-muted-foreground tabular-nums">
+                              {new Intl.DateTimeFormat("vi-VN", {
+                                timeZone: "Asia/Ho_Chi_Minh",
+                                day: "2-digit",
+                                month: "2-digit",
+                                year: "numeric",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              }).format(new Date(m.due_at))}
+                            </p>
                           </div>
-
-                          <Button
-                            type="button"
-                            size="icon"
-                            variant="ghost"
-                            aria-label={`Xóa tài liệu ${doc.title}`}
-                            title="Xóa tài liệu"
-                            onClick={() => setDeleteDocGroup(group)}
-                            className="h-9 w-9 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </div>
-
-                        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-muted-foreground tabular-nums">
-                          <span>{formatBytes(doc.file_size_bytes)}</span>
-                          {previewable ? (
-                            <span>
-                              Trang {doc.last_read_page}
-                              {doc.page_count ? `/${doc.page_count}` : ""}
-                            </span>
-                          ) : (
-                            <span>Chưa có bản PDF xem trước</span>
-                          )}
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                          {previewable ? (
-                            <Link
-                              href={`/courses/${courseId}/workspace/${targetChapterId}?doc=${doc.id}`}
-                              className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-primary/10 px-2.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary/15"
-                            >
-                              Mở đọc &amp; viết tay
-                              <ArrowUpRight className="h-3.5 w-3.5" />
-                            </Link>
-                          ) : (
-                            <a
-                              href={getDocumentDownloadUrl(doc)}
-                              download
-                              className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-primary/10 px-2.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary/15"
-                            >
-                              <Download className="h-3.5 w-3.5" />
-                              Tải về ({primaryMeta.shortLabel})
-                            </a>
-                          )}
-
-                          {group.companions.map((comp) => {
-                            const compMeta = getDocumentTypeMeta(comp.file_type);
-                            const compDriveUrl = getGoogleDriveViewUrl(comp.drive_file_id);
-                            return (
-                              <React.Fragment key={comp.id}>
-                                <a
-                                  href={getDocumentDownloadUrl(comp)}
-                                  download
-                                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 text-[11px] font-semibold text-foreground hover:bg-muted"
-                                >
-                                  <Download className="h-3 w-3" />
-                                  Bản gốc {compMeta.shortLabel}
-                                </a>
-                                {compDriveUrl && (
-                                  <a
-                                    href={compDriveUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground"
-                                  >
-                                    <ExternalLink className="h-3 w-3" />
-                                    Drive
-                                  </a>
-                                )}
-                              </React.Fragment>
-                            );
-                          })}
-
-                          {!previewable && primaryDriveUrl && (
-                            <a
-                              href={primaryDriveUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground"
-                            >
-                              <ExternalLink className="h-3 w-3" />
-                              Mở trên Drive
-                            </a>
-                          )}
-
-                          {(!previewable || group.companions.length === 0) && (
-                            <button
-                              type="button"
-                              disabled={uploadingDoc}
-                              onClick={() => {
-                                pairTargetDocIdRef.current = doc.id;
-                                docFileInputRef.current?.click();
-                              }}
-                              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-dashed border-border px-2 py-1 text-[11px] font-semibold text-muted-foreground hover:border-primary/40 hover:text-foreground"
-                            >
-                              <Link2 className="h-3 w-3" />
-                              {previewable ? "Gắn bản gốc" : "Gắn bản PDF"}
-                            </button>
-                          )}
-                        </div>
+                        </label>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setEditingMilestone(m);
+                            setMilestoneModalOpen(true);
+                          }}
+                        >
+                          Sửa
+                        </Button>
                       </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
+                    ))}
+                  </ul>
+                )}
+              </CardContent>
+            </Card>
 
-          {/* Kiến thức cần làm rõ */}
-          <Card>
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between gap-2">
-                <CardTitle className="flex items-center gap-2">
-                  <HelpCircle className="h-5 w-5 text-primary" />
-                  Cần hỏi lại
-                </CardTitle>
-                <Badge
-                  variant={stats.openClarifyCount > 0 ? "warning" : "secondary"}
-                  className="font-mono tabular-nums"
-                >
-                  {stats.openClarifyCount} mở
-                </Badge>
-              </div>
-              <CardDescription>Tự động kéo vào Checklist chuẩn bị bài trước buổi học</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-2.5">
-              {clarifyItems.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-                  Chưa có điểm nghẽn kiến thức nào được ghi nhận cho môn này.
-                </p>
-              ) : (
-                <ul className="space-y-2">
-                  {clarifyItems.slice(0, 6).map((item) => {
-                    const targetChapterId = item.chapter_id ?? fallbackWorkspaceChapterId;
+            <Card>
+              <CardHeader className="pb-3">
+                <div className="flex items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <CalendarClock className="h-4 w-4 text-primary" />
+                    Lịch học của môn
+                  </CardTitle>
+                  <Link href="/timetable" className="text-xs font-semibold text-primary hover:underline">
+                    Chỉnh trên TKB
+                  </Link>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {schedules.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                    Chưa gán lịch học tuần cho môn này.
+                  </p>
+                ) : (
+                  schedules.map((sch) => {
+                    const isOnline = sch.delivery_mode === "online";
+                    const daysLabel =
+                      sch.repeat_days && sch.repeat_days.length > 0
+                        ? sch.repeat_days.map((d) => DAY_OF_WEEK_SHORT[d]).join(", ")
+                        : DAY_OF_WEEK_LABELS[sch.day_of_week];
                     return (
-                      <li
-                        key={item.id}
-                        className="rounded-xl border border-border bg-background/60 p-3 space-y-1.5"
-                      >
+                      <div key={sch.id} className="space-y-1 rounded-xl border border-border bg-background/60 p-3">
                         <div className="flex flex-wrap items-center justify-between gap-1.5">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Badge
-                              variant={
-                                item.status === "resolved"
-                                  ? "success"
-                                  : item.priority === "urgent"
-                                    ? "destructive"
-                                    : "warning"
-                              }
-                            >
-                              {item.status === "resolved"
-                                ? CLARIFY_STATUS_LABELS.resolved
-                                : CLARIFY_PRIORITY_LABELS[item.priority]}
-                            </Badge>
-                          </div>
-                          {item.page_number && (
-                            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                              Trang {item.page_number}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-sm font-medium text-foreground">{item.title}</p>
-                        <div className="flex items-center gap-3">
-                          <Link
-                            href="/clarify"
-                            className="inline-flex items-center gap-1 text-[14px] font-semibold text-primary hover:underline"
-                          >
-                            Xem trong Cần hỏi lại
-                            <ArrowUpRight className="h-3.5 w-3.5" />
-                          </Link>
-                          {item.chapter_id && (
-                            <Link
-                              href={`/courses/${courseId}/workspace/${targetChapterId}`}
-                              className="inline-flex items-center gap-1 text-[14px] font-medium text-muted-foreground hover:text-foreground hover:underline"
-                            >
-                              Mở Góc học bài
-                            </Link>
-                          )}
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Lịch học định kỳ của môn */}
-          <Card>
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between gap-2">
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <CalendarClock className="h-4 w-4 text-primary" />
-                  Lịch học của môn
-                </CardTitle>
-                <Link
-                  href="/timetable"
-                  className="text-xs font-semibold text-primary hover:underline"
-                >
-                  Chỉnh sửa trên TKB
-                </Link>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              {schedules.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-                  Chưa gán lịch học tuần cho môn này.
-                </p>
-              ) : (
-                schedules.map((sch) => {
-                  const isOnline = sch.delivery_mode === "online";
-                  const daysLabel =
-                    sch.repeat_days && sch.repeat_days.length > 0
-                      ? sch.repeat_days.map((d) => DAY_OF_WEEK_SHORT[d]).join(", ")
-                      : DAY_OF_WEEK_LABELS[sch.day_of_week];
-                  return (
-                    <div
-                      key={sch.id}
-                      className="space-y-1 rounded-xl border border-border bg-background/60 p-3"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-1.5">
-                        <span className="font-heading text-xs font-bold text-foreground">
-                          {sch.recurrence_type === "once" && sch.start_date
-                            ? formatDateVnNumeric(sch.start_date)
-                            : daysLabel}
-                        </span>
-                        <div className="flex items-center gap-1">
-                          {isOnline && (
-                            <span className="inline-flex items-center gap-0.5 rounded-full border border-sky-300 bg-sky-100/80 px-2 py-0.5 text-[10px] font-semibold text-sky-900 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-200">
-                              <Globe className="h-2.5 w-2.5" />
-                              Online
-                            </span>
-                          )}
+                          <span className="font-heading text-xs font-bold text-foreground">
+                            {sch.recurrence_type === "once" && sch.start_date
+                              ? formatDateVnNumeric(sch.start_date)
+                              : daysLabel}
+                          </span>
                           <span
                             className={cn(
-                              "rounded-full border px-2 py-0.5 text-[10px] font-semibold",
+                              "rounded-full border px-2 py-0.5 text-[12px] font-semibold",
                               SESSION_TYPE_BADGE_CLASS[sch.session_type]
                             )}
                           >
                             {SESSION_TYPE_LABELS[sch.session_type]}
                           </span>
                         </div>
+                        <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                          <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                            <Clock className="h-3 w-3" />
+                            {formatTimeShort(sch.start_time)}–{formatTimeShort(sch.end_time)}
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            {isOnline ? (
+                              <>
+                                <Globe className="h-3 w-3 text-sky-600" />
+                                {sch.meeting_platform || "Trực tuyến"}
+                              </>
+                            ) : (
+                              <>
+                                <MapPin className="h-3 w-3" />
+                                {sch.room || "Chưa gán"}
+                              </>
+                            )}
+                          </span>
+                        </div>
                       </div>
-                      <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                        <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-                          <Clock className="h-3 w-3" />
-                          {formatTimeShort(sch.start_time)}–{formatTimeShort(sch.end_time)}
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          {isOnline ? (
-                            <>
-                              <Globe className="h-3 w-3 text-sky-600" />
-                              {sch.meeting_platform || "Trực tuyến"}
-                            </>
-                          ) : (
-                            <>
-                              <MapPin className="h-3 w-3" />
-                              {sch.room || "Chưa gán"}
-                            </>
-                          )}
-                        </span>
+                    );
+                  })
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="pb-3">
+                <div className="flex items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <HelpCircle className="h-4 w-4 text-primary" />
+                    Thắc mắc ({stats.openClarifyCount})
+                  </CardTitle>
+                  <Link
+                    href={`/clarify?courseId=${encodeURIComponent(courseId)}`}
+                    className="text-xs font-semibold text-primary hover:underline"
+                  >
+                    Mở trang Thắc mắc
+                  </Link>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {clarifyItems.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                    Chưa có câu hỏi nào cho môn này.
+                  </p>
+                ) : (
+                  clarifyItems.slice(0, 4).map((item) => (
+                    <div key={item.id} className="rounded-xl border border-border bg-background/60 p-3 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge
+                          variant={
+                            item.status === "resolved"
+                              ? "success"
+                              : item.priority === "urgent"
+                                ? "destructive"
+                                : "warning"
+                          }
+                        >
+                          {item.status === "resolved"
+                            ? CLARIFY_STATUS_LABELS.resolved
+                            : CLARIFY_PRIORITY_LABELS[item.priority]}
+                        </Badge>
+                        {item.page_number && (
+                          <span className="font-mono text-xs text-muted-foreground">
+                            Trang {item.page_number}
+                          </span>
+                        )}
                       </div>
-                      {(sch.start_date || sch.repeat_until) && (
-                        <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                          {sch.recurrence_type === "once"
-                            ? `Buổi học ngày ${formatDateVnNumeric(sch.start_date)}`
-                            : `${sch.start_date ? `Từ ${formatDateVnNumeric(sch.start_date)}` : ""}${
-                                sch.repeat_until
-                                  ? ` đến ${formatDateVnNumeric(sch.repeat_until)}`
-                                  : ""
-                              }`}
-                        </p>
-                      )}
+                      <p className="text-sm font-medium text-foreground">{item.title}</p>
                     </div>
-                  );
-                })
-              )}
-            </CardContent>
-          </Card>
-        </aside>
-      </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      )}
+
+      {/* Hidden single-file input used by "Gắn bản gốc / Gắn bản PDF / Đổi bản gốc" */}
+      <input
+        ref={docFileInputRef}
+        type="file"
+        accept={DOCUMENT_FILE_INPUT_ACCEPT}
+        className="hidden"
+        onChange={handleUploadCourseDocument}
+      />
+
+      {/* Tab 2: Materials Explorer (Unified Upload + Link, Folders, Tree/List View) */}
+      {activeHubTab === "materials" && (
+        <CourseMaterialsExplorer
+          courseId={courseId}
+          folders={folders}
+          groupedDocuments={groupedDocuments}
+          chapters={orderedChapters}
+          fallbackWorkspaceChapterId={fallbackWorkspaceChapterId}
+          uploadingDoc={uploadingDoc}
+          uploadDocProgress={uploadDocProgress}
+          onOpenAddMaterial={(defaultFolderId = null) => {
+            setAddMaterialDefaultFolderId(defaultFolderId);
+            setAddMaterialOpen(true);
+          }}
+          onAttachCompanion={(docId, replaceCompanions) => {
+            pairTargetDocIdRef.current = docId;
+            pairReplaceCompanionsRef.current = replaceCompanions;
+            docFileInputRef.current?.click();
+          }}
+          onDeleteGroup={(group, scope) => {
+            setDeleteDocDefaultScope(scope);
+            setDeleteDocGroup(group);
+          }}
+          onMutated={() => invalidateHub()}
+        />
+      )}
+
+      {/* Unified Add Material Modal (File Upload + Web Link) */}
+      <AddMaterialModal
+        open={addMaterialOpen}
+        onOpenChange={setAddMaterialOpen}
+        courseId={courseId}
+        chapters={orderedChapters}
+        folders={folders}
+        existingDocuments={documents}
+        defaultFolderId={addMaterialDefaultFolderId}
+        onCompleted={() => invalidateHub()}
+      />
 
       {/* Edit Course Modal */}
       <CourseFormModal
@@ -1440,8 +1253,36 @@ export default function CourseHubPage() {
           if (!open) setDeleteDocGroup(null);
         }}
         isCloudMode={isCloudDocumentsMode}
+        defaultScope={deleteDocDefaultScope}
         onDeleted={() => invalidateHub()}
       />
+
+      {/* Confirm Attach / Replace Companion Document */}
+      <ConfirmAttachCompanionDialog
+        open={Boolean(pendingAttach)}
+        onOpenChange={(open) => {
+          if (!open) setPendingAttach(null);
+        }}
+        pending={pendingAttach}
+        busy={uploadingDoc}
+        onChooseAnother={handleChooseAnotherAttachFile}
+        onConfirm={handleConfirmAttachCompanion}
+      />
     </div>
+  );
+}
+
+export default function CourseHubPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="space-y-4">
+          <Skeleton className="h-28 w-full rounded-2xl" />
+          <Skeleton className="h-96 w-full rounded-2xl" />
+        </div>
+      }
+    >
+      <CourseHubPageInner />
+    </Suspense>
   );
 }

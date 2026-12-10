@@ -2,9 +2,19 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { hydrateSceneFiles } from "@/lib/canvas-utils";
 import { createDemoRepository, resetDemoData } from "@/lib/data/demo-repository";
 import {
+  DEFAULT_COURSE_DOCUMENT_FOLDERS,
+  extractYouTubeVideoId,
+  getDocumentExtensionBadge,
   getDocumentTypeMeta,
+  getDomainLabel,
+  getFaviconUrl,
+  getFolderPathLabel,
   groupCourseDocuments,
+  isFolderDescendant,
+  isLinkDocument,
   isMediaDocument,
+  isValidExternalHttpUrl,
+  matchesDocumentFilter,
   normalizeDocumentStem,
 } from "@/lib/documents";
 import { validateUploadFile } from "@/lib/drive/client";
@@ -25,6 +35,9 @@ function makeDoc(overrides: Partial<StudyDocument>): StudyDocument {
     last_read_page: 1,
     is_snapshot: false,
     linked_document_id: overrides.linked_document_id ?? null,
+    external_url: overrides.external_url ?? null,
+    folder_id: overrides.folder_id ?? null,
+    link_tag: overrides.link_tag ?? null,
     created_at: overrides.created_at ?? "2026-12-09T10:00:00.000Z",
     updated_at: overrides.updated_at ?? "2026-12-09T10:00:00.000Z",
   };
@@ -249,5 +262,238 @@ describe("Document Grouping & Direct PDF Ink Persistence", () => {
     const files = hydrated.files as Record<string, { dataURL?: string; mimeType?: string }>;
     expect(files[blobKey]?.dataURL).toBe("data:image/webp;base64,ZmFrZQ==");
     expect(files[blobKey]?.mimeType).toBe("image/webp");
+  });
+
+  it("validates web links, extracts YouTube video IDs, and resolves general workspace + chapter documents", async () => {
+    expect(isValidExternalHttpUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ")).toBe(true);
+    expect(isValidExternalHttpUrl("javascript:alert(1)")).toBe(false);
+    expect(extractYouTubeVideoId("https://youtu.be/dQw4w9WgXcQ")).toBe("dQw4w9WgXcQ");
+    expect(extractYouTubeVideoId("https://www.youtube.com/watch?v=abcDEF12345&t=10")).toBe(
+      "abcDEF12345"
+    );
+    expect(extractYouTubeVideoId("https://www.youtube.com/shorts/xyz987_ABC")).toBe(
+      "xyz987_ABC"
+    );
+    expect(extractYouTubeVideoId("https://notion.so/my-notes")).toBeNull();
+    expect(getDomainLabel("https://www.youtube.com/watch?v=dQw4w9WgXcQ")).toBe("youtube.com");
+    expect(isLinkDocument({ file_type: "link" })).toBe(true);
+    expect(getDocumentTypeMeta("link").shortLabel).toBe("LINK");
+
+    const repo = createDemoRepository();
+    const hub = await repo.getTimetableData();
+    const courseId = hub.courses[0].id;
+
+    const createdLink = await repo.createDocument({
+      course_id: courseId,
+      chapter_id: null,
+      title: "Bài giảng YouTube Giải phẫu",
+      file_type: "link",
+      mime_type: "text/uri-list",
+      drive_file_id: "link-test-1",
+      file_size_bytes: 0,
+      external_url: "https://youtu.be/dQw4w9WgXcQ",
+      link_tag: "Video bài giảng",
+    });
+    expect(createdLink.external_url).toBe("https://youtu.be/dQw4w9WgXcQ");
+
+    const generalWs = await repo.getChapterWorkspaceData(courseId, "general");
+    expect(generalWs).not.toBeNull();
+    expect(generalWs?.chapter.id).toBe("general");
+    expect(generalWs?.notes.length).toBeGreaterThanOrEqual(1);
+    expect(generalWs?.canvasBoards.length).toBeGreaterThanOrEqual(1);
+    expect(generalWs?.documents.some((d) => d.id === createdLink.id)).toBe(true);
+  });
+
+  it("resolves exact file extension badges, favicons, filters, and unlimited-depth safe folders", async () => {
+    expect(
+      getDocumentExtensionBadge(
+        makeDoc({
+          title: "Giao trinh Noi khoa",
+          file_type: "word",
+          mime_type:
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        })
+      ).label
+    ).toBe("DOCX");
+    expect(
+      getDocumentExtensionBadge(
+        makeDoc({
+          title: "Slide buoi 1.pptx",
+          file_type: "powerpoint",
+          mime_type: "application/octet-stream",
+        })
+      ).label
+    ).toBe("PPTX");
+    expect(
+      getDocumentExtensionBadge(
+        makeDoc({
+          title: "Tom tat",
+          file_type: "text",
+          mime_type: "text/markdown",
+        })
+      ).label
+    ).toBe("MD");
+    expect(
+      getDocumentExtensionBadge(
+        makeDoc({
+          title: "Video bai giang",
+          file_type: "video",
+          mime_type: "video/mp4",
+        })
+      ).label
+    ).toBe("MP4");
+    expect(
+      getDocumentExtensionBadge(
+        makeDoc({
+          title: "Video YouTube",
+          file_type: "link",
+          mime_type: "text/uri-list",
+          external_url: "https://youtu.be/dQw4w9WgXcQ",
+        })
+      ).label
+    ).toBe("Link");
+
+    expect(getFaviconUrl("https://www.youtube.com/watch?v=123")).toContain(
+      "domain=www.youtube.com"
+    );
+    expect(getFaviconUrl("not-a-url")).toBeNull();
+
+    const pdfGroup = {
+      key: "g1",
+      primary: makeDoc({
+        id: "g1",
+        title: "Giai phau tim",
+        file_type: "pdf",
+        mime_type: "application/pdf",
+      }),
+      companions: [
+        makeDoc({
+          id: "g1-c",
+          title: "Giai phau tim",
+          file_type: "word",
+          mime_type:
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        }),
+      ],
+    };
+    const linkGroup = {
+      key: "g2",
+      primary: makeDoc({
+        id: "g2",
+        title: "Bai giang online",
+        file_type: "link",
+        mime_type: "text/uri-list",
+        external_url: "https://notion.so/anatomy",
+      }),
+      companions: [],
+    };
+    expect(matchesDocumentFilter(pdfGroup, "pdf", "tim")).toBe(true);
+    expect(matchesDocumentFilter(pdfGroup, "office", "docx")).toBe(true);
+    expect(matchesDocumentFilter(pdfGroup, "link", "")).toBe(false);
+    expect(matchesDocumentFilter(linkGroup, "link", "notion.so")).toBe(true);
+
+    // Demo repository: 3-level nested folders, cycle guard, and safe deletion
+    const repo = createDemoRepository();
+    const courses = await repo.listCourses();
+    const courseId = courses[0].course.id;
+
+    const rootFolder = await repo.createDocumentFolder({
+      course_id: courseId,
+      name: "Tai lieu on thi",
+    });
+    const level2 = await repo.createDocumentFolder({
+      course_id: courseId,
+      parent_folder_id: rootFolder.id,
+      name: "De cuong",
+    });
+    const level3 = await repo.createDocumentFolder({
+      course_id: courseId,
+      parent_folder_id: level2.id,
+      name: "Noi khoa",
+    });
+
+    const listed = await repo.listDocumentFolders(courseId);
+    expect(isFolderDescendant(listed, level3.id, rootFolder.id)).toBe(true);
+    expect(isFolderDescendant(listed, rootFolder.id, level3.id)).toBe(false);
+    expect(getFolderPathLabel(listed, level3.id)).toBe(
+      "Tai lieu on thi / De cuong / Noi khoa"
+    );
+
+    await expect(
+      repo.updateDocumentFolder(rootFolder.id, { parent_folder_id: level3.id })
+    ).rejects.toThrow();
+
+    const fileInLevel2 = await repo.createDocument({
+      course_id: courseId,
+      folder_id: level2.id,
+      title: "De cuong tim mach",
+      file_type: "pdf",
+      mime_type: "application/pdf",
+      drive_file_id: "/sample-textbook.pdf",
+      file_size_bytes: 512,
+    });
+
+    // Safe delete level2 -> level3 & fileInLevel2 reparented to rootFolder (no files lost!)
+    await repo.deleteDocumentFolder(level2.id);
+    const foldersAfter = await repo.listDocumentFolders(courseId);
+    const reparentedLevel3 = foldersAfter.find((f) => f.id === level3.id);
+    expect(reparentedLevel3?.parent_folder_id).toBe(rootFolder.id);
+
+    const movedDoc = await repo.getDocument(fileInLevel2.id);
+    expect(movedDoc?.folder_id).toBe(rootFolder.id);
+  });
+
+  it("deletes extra notes and canvas boards cleanly in Workspace", async () => {
+    const repo = createDemoRepository();
+    const courses = await repo.listCourses();
+    const courseId = courses[0].course.id;
+
+    const note = await repo.createNote({
+      course_id: courseId,
+      chapter_id: null,
+      title: "Ghi chu nhap tam",
+    });
+    const board = await repo.createCanvasBoard({
+      course_id: courseId,
+      chapter_id: null,
+      title: "Bang ve nhap tam",
+    });
+
+    await repo.deleteNote(note.id);
+    await repo.deleteCanvasBoard(board.id);
+
+    const ws = await repo.getChapterWorkspaceData(courseId, "general");
+    expect(ws?.notes.some((n) => n.id === note.id)).toBe(false);
+    expect(ws?.canvasBoards.some((c) => c.id === board.id)).toBe(false);
+  });
+
+  it("seeds the 4 default folders once for existing and newly created courses", async () => {
+    const repo = createDemoRepository();
+    const semesters = await repo.listSemesters();
+    const courses = await repo.listCourses();
+    const existingCourseId = courses[1]?.course.id ?? courses[0].course.id;
+
+    const seededExisting = await repo.listDocumentFolders(existingCourseId);
+    expect(seededExisting.map((f) => f.name)).toEqual([
+      ...DEFAULT_COURSE_DOCUMENT_FOLDERS,
+    ]);
+
+    // Deleting all folders must not cause them to respawn on next load
+    for (const folder of seededExisting) {
+      await repo.deleteDocumentFolder(folder.id);
+    }
+    const afterDeleteAll = await repo.listDocumentFolders(existingCourseId);
+    expect(afterDeleteAll).toEqual([]);
+
+    // Creating a new course automatically creates all 4 default folders
+    const createdCourse = await repo.createCourse({
+      semester_id: semesters[0].id,
+      name: "Dược lý lâm sàng",
+      category: "major",
+    });
+    const newCourseFolders = await repo.listDocumentFolders(createdCourse.id);
+    expect(newCourseFolders.map((f) => f.name)).toEqual([
+      ...DEFAULT_COURSE_DOCUMENT_FOLDERS,
+    ]);
   });
 });

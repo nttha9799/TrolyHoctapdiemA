@@ -11,6 +11,12 @@ import {
   calculateCatchUpSpread,
   calculateNextReview,
 } from "@/lib/ebbinghaus";
+import {
+  DEFAULT_COURSE_DOCUMENT_FOLDERS,
+  isFolderDescendant,
+  markDefaultFoldersSeeded,
+  wasDefaultFoldersSeeded,
+} from "@/lib/documents";
 import { gradeExamSession, selectExamQuestions } from "@/lib/exam-engine";
 import {
   createSupabaseBrowserClient,
@@ -30,6 +36,7 @@ import type {
   ClassSchedule,
   Course,
   CourseMilestone,
+  DocumentFolder,
   ExamAnswerRecord,
   ExamSession,
   GlobalSearchResult,
@@ -46,7 +53,9 @@ import type {
   Semester,
   SessionType,
   StudyDocument,
+  StudyGoal,
   StudyGuide,
+  StudySession,
   UserSettings,
 } from "@/types/database";
 import {
@@ -61,6 +70,7 @@ import {
   createClarifyItemSchema,
   createClassScheduleSchema,
   createCourseSchema,
+  createDocumentFolderSchema,
   createDocumentSchema,
   createExamSessionSchema,
   createMilestoneSchema,
@@ -92,6 +102,7 @@ import {
   updateClarifyItemSchema,
   updateClassScheduleSchema,
   updateCourseSchema,
+  updateDocumentFolderSchema,
   updateDocumentSchema,
   updateMilestoneSchema,
   updatePdfAnnotationSchema,
@@ -111,6 +122,7 @@ import {
   type CreateClarifyInput,
   type CreateClassScheduleInput,
   type CreateCourseInput,
+  type CreateDocumentFolderInput,
   type CreateDocumentInput,
   type CreateExamSessionInput,
   type CreateMilestoneInput,
@@ -119,6 +131,7 @@ import {
   type CreateScheduleExceptionInput,
   type CreateSemesterInput,
   type CreateStudyGuideInput,
+  type CreateStudySessionInput,
   type DashboardSummary,
   type ExamSessionDetail,
   type QuestionFilters,
@@ -131,12 +144,14 @@ import {
   type UpdateClarifyInput,
   type UpdateClassScheduleInput,
   type UpdateCourseInput,
+  type UpdateDocumentFolderInput,
   type UpdateDocumentInput,
   type UpdateMilestoneInput,
   type UpdateQuestionInput,
   type UpdateSemesterInput,
   type UpdateStudyGuideInput,
   type UpdateUserSettingsInput,
+  type UpsertStudyGoalInput,
 } from "./repository";
 
 const SAFE_SETTINGS_SELECT =
@@ -620,7 +635,10 @@ export class SupabaseRepository implements StudyOSRepository {
       throw new Error(`Failed to create course: ${error.message}`);
     }
 
-    return data as Course;
+    const created = data as Course;
+    await this.seedDefaultDocumentFolders(created.id, user.id).catch(() => []);
+
+    return created;
   }
 
   async updateCourse(id: string, patch: UpdateCourseInput): Promise<Course> {
@@ -696,6 +714,7 @@ export class SupabaseRepository implements StudyOSRepository {
       schedulesRes,
       exceptionsRes,
       docsRes,
+      foldersRes,
       notesRes,
       clarifyRes,
       examsRes,
@@ -722,6 +741,11 @@ export class SupabaseRepository implements StudyOSRepository {
         .eq("user_id", user.id)
         .eq("course_id", courseId),
       supabase
+        .from("document_folders")
+        .select("*")
+        .eq("user_id", user.id)
+        .eq("course_id", courseId),
+      supabase
         .from("notes")
         .select("*")
         .eq("user_id", user.id)
@@ -738,6 +762,15 @@ export class SupabaseRepository implements StudyOSRepository {
         .eq("course_id", courseId),
     ]);
 
+    let folders = (foldersRes.error ? [] : foldersRes.data ?? []) as DocumentFolder[];
+    if (!foldersRes.error) {
+      if (folders.length > 0) {
+        markDefaultFoldersSeeded(courseId);
+      } else if (!wasDefaultFoldersSeeded(courseId)) {
+        folders = await this.seedDefaultDocumentFolders(courseId, user.id);
+      }
+    }
+
     return buildCourseHubDataFromData({
       course,
       semesters: (semestersRes.data ?? []) as Semester[],
@@ -745,6 +778,7 @@ export class SupabaseRepository implements StudyOSRepository {
       schedules: (schedulesRes.data ?? []) as ClassSchedule[],
       exceptions: (exceptionsRes.data ?? []) as ScheduleException[],
       documents: (docsRes.data ?? []) as StudyDocument[],
+      folders,
       notes: (notesRes.data ?? []) as Note[],
       clarifyItems: (clarifyRes.data ?? []) as ClarifyItem[],
       examSessions: (examsRes.data ?? []) as ExamSession[],
@@ -1535,6 +1569,190 @@ export class SupabaseRepository implements StudyOSRepository {
     return (data as StudyDocument | null) ?? null;
   }
 
+  private async seedDefaultDocumentFolders(
+    courseId: string,
+    userId: string
+  ): Promise<DocumentFolder[]> {
+    markDefaultFoldersSeeded(courseId);
+    const supabase = this.getClient();
+    const rows = DEFAULT_COURSE_DOCUMENT_FOLDERS.map((name, index) => ({
+      user_id: userId,
+      course_id: courseId,
+      parent_folder_id: null,
+      name,
+      order_index: index,
+    }));
+
+    const { data, error } = await supabase
+      .from("document_folders")
+      .insert(rows)
+      .select("*");
+
+    if (error) {
+      return [];
+    }
+
+    return ((data ?? []) as DocumentFolder[]).sort(
+      (a, b) => a.order_index - b.order_index
+    );
+  }
+
+  async listDocumentFolders(courseId: string): Promise<DocumentFolder[]> {
+    const supabase = this.getClient();
+    const user = await this.getCurrentSessionUser();
+    if (!user) return [];
+
+    const { data, error } = await supabase
+      .from("document_folders")
+      .select("*")
+      .eq("user_id", user.id)
+      .eq("course_id", courseId)
+      .order("order_index", { ascending: true })
+      .order("name", { ascending: true });
+
+    if (error) {
+      if (error.message.toLowerCase().includes("document_folders")) {
+        return [];
+      }
+      throw new Error(`Failed to list document folders: ${error.message}`);
+    }
+
+    const rows = (data ?? []) as DocumentFolder[];
+    if (rows.length > 0) {
+      markDefaultFoldersSeeded(courseId);
+      return rows;
+    }
+
+    if (!wasDefaultFoldersSeeded(courseId)) {
+      return this.seedDefaultDocumentFolders(courseId, user.id);
+    }
+
+    return rows;
+  }
+
+  async createDocumentFolder(
+    input: CreateDocumentFolderInput
+  ): Promise<DocumentFolder> {
+    const parsed = createDocumentFolderSchema.parse(input);
+    const supabase = this.getClient();
+    const user = await this.requireUser();
+
+    const { data, error } = await supabase
+      .from("document_folders")
+      .insert({
+        user_id: user.id,
+        course_id: parsed.course_id,
+        parent_folder_id: parsed.parent_folder_id ?? null,
+        name: parsed.name,
+        order_index: parsed.order_index ?? 0,
+      })
+      .select("*")
+      .single();
+
+    if (error) {
+      throw new Error(`Không thể tạo thư mục: ${error.message}`);
+    }
+
+    return data as DocumentFolder;
+  }
+
+  async updateDocumentFolder(
+    id: string,
+    patch: UpdateDocumentFolderInput
+  ): Promise<DocumentFolder> {
+    const parsed = updateDocumentFolderSchema.parse(patch);
+    const supabase = this.getClient();
+    const user = await this.requireUser();
+
+    if (parsed.parent_folder_id !== undefined && parsed.parent_folder_id !== null) {
+      const { data: currentRow } = await supabase
+        .from("document_folders")
+        .select("course_id")
+        .eq("id", id)
+        .eq("user_id", user.id)
+        .maybeSingle();
+
+      if (currentRow?.course_id) {
+        const courseFolders = await this.listDocumentFolders(
+          currentRow.course_id as string
+        );
+        if (isFolderDescendant(courseFolders, parsed.parent_folder_id, id)) {
+          throw new Error("Không thể chuyển thư mục vào chính nó hoặc thư mục con.");
+        }
+      }
+    }
+
+    const payload: Record<string, unknown> = {
+      updated_at: new Date().toISOString(),
+    };
+    if (parsed.name !== undefined) payload.name = parsed.name;
+    if (parsed.parent_folder_id !== undefined) {
+      payload.parent_folder_id = parsed.parent_folder_id;
+    }
+    if (parsed.order_index !== undefined) {
+      payload.order_index = parsed.order_index;
+    }
+
+    const { data, error } = await supabase
+      .from("document_folders")
+      .update(payload)
+      .eq("id", id)
+      .eq("user_id", user.id)
+      .select("*")
+      .single();
+
+    if (error) {
+      throw new Error(`Không thể cập nhật thư mục: ${error.message}`);
+    }
+
+    return data as DocumentFolder;
+  }
+
+  async deleteDocumentFolder(id: string): Promise<void> {
+    const supabase = this.getClient();
+    const user = await this.requireUser();
+
+    const { data: targetRow } = await supabase
+      .from("document_folders")
+      .select("id, course_id, parent_folder_id")
+      .eq("id", id)
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    if (targetRow?.course_id) {
+      markDefaultFoldersSeeded(targetRow.course_id as string);
+    }
+    const fallbackParentId = (targetRow?.parent_folder_id as string | null) ?? null;
+
+    await supabase
+      .from("document_folders")
+      .update({
+        parent_folder_id: fallbackParentId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("parent_folder_id", id)
+      .eq("user_id", user.id);
+
+    await supabase
+      .from("documents")
+      .update({
+        folder_id: fallbackParentId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("folder_id", id)
+      .eq("user_id", user.id);
+
+    const { error } = await supabase
+      .from("document_folders")
+      .delete()
+      .eq("id", id)
+      .eq("user_id", user.id);
+
+    if (error) {
+      throw new Error(`Không thể xóa thư mục: ${error.message}`);
+    }
+  }
+
   async createDocument(input: CreateDocumentInput): Promise<StudyDocument> {
     const parsed = createDocumentSchema.parse(input);
     const supabase = this.getClient();
@@ -1558,17 +1776,22 @@ export class SupabaseRepository implements StudyOSRepository {
       .from("documents")
       .insert({
         ...basePayload,
+        ...(parsed.folder_id ? { folder_id: parsed.folder_id } : {}),
         ...(parsed.linked_document_id
           ? { linked_document_id: parsed.linked_document_id }
           : {}),
+        ...(parsed.external_url ? { external_url: parsed.external_url } : {}),
+        ...(parsed.link_tag ? { link_tag: parsed.link_tag } : {}),
       })
       .select("*")
       .single();
 
     if (
       error &&
-      parsed.linked_document_id &&
-      error.message.toLowerCase().includes("linked_document_id")
+      (error.message.toLowerCase().includes("linked_document_id") ||
+        error.message.toLowerCase().includes("external_url") ||
+        error.message.toLowerCase().includes("link_tag") ||
+        error.message.toLowerCase().includes("folder_id"))
     ) {
       const fallback = await supabase
         .from("documents")
@@ -1599,12 +1822,19 @@ export class SupabaseRepository implements StudyOSRepository {
     };
     if (parsed.title !== undefined) payload.title = parsed.title;
     if (parsed.chapter_id !== undefined) payload.chapter_id = parsed.chapter_id;
+    if (parsed.folder_id !== undefined) payload.folder_id = parsed.folder_id;
     if (parsed.page_count !== undefined) payload.page_count = parsed.page_count;
     if (parsed.last_read_page !== undefined) {
       payload.last_read_page = parsed.last_read_page;
     }
     if (parsed.linked_document_id !== undefined) {
       payload.linked_document_id = parsed.linked_document_id;
+    }
+    if (parsed.external_url !== undefined) {
+      payload.external_url = parsed.external_url;
+    }
+    if (parsed.link_tag !== undefined) {
+      payload.link_tag = parsed.link_tag;
     }
 
     let { data, error } = await supabase
@@ -1617,11 +1847,18 @@ export class SupabaseRepository implements StudyOSRepository {
 
     if (
       error &&
-      parsed.linked_document_id !== undefined &&
-      error.message.toLowerCase().includes("linked_document_id")
+      ((parsed.linked_document_id !== undefined &&
+        error.message.toLowerCase().includes("linked_document_id")) ||
+        (parsed.folder_id !== undefined &&
+          error.message.toLowerCase().includes("folder_id")))
     ) {
       const fallbackPayload = { ...payload };
-      delete fallbackPayload.linked_document_id;
+      if (error.message.toLowerCase().includes("linked_document_id")) {
+        delete fallbackPayload.linked_document_id;
+      }
+      if (error.message.toLowerCase().includes("folder_id")) {
+        delete fallbackPayload.folder_id;
+      }
       const fallback = await supabase
         .from("documents")
         .update(fallbackPayload)
@@ -1765,6 +2002,8 @@ export class SupabaseRepository implements StudyOSRepository {
     const user = await this.getCurrentSessionUser();
     if (!user) return null;
 
+    const isGeneral = chapterId === "general";
+
     const [courseRes, chapterRes] = await Promise.all([
       supabase
         .from("courses")
@@ -1772,13 +2011,15 @@ export class SupabaseRepository implements StudyOSRepository {
         .eq("id", courseId)
         .eq("user_id", user.id)
         .maybeSingle(),
-      supabase
-        .from("chapters")
-        .select("*")
-        .eq("id", chapterId)
-        .eq("course_id", courseId)
-        .eq("user_id", user.id)
-        .maybeSingle(),
+      isGeneral
+        ? Promise.resolve({ data: null, error: null })
+        : supabase
+            .from("chapters")
+            .select("*")
+            .eq("id", chapterId)
+            .eq("course_id", courseId)
+            .eq("user_id", user.id)
+            .maybeSingle(),
     ]);
 
     if (courseRes.error) {
@@ -1789,8 +2030,37 @@ export class SupabaseRepository implements StudyOSRepository {
     }
 
     const course = courseRes.data as Course | null;
-    const chapter = chapterRes.data as Chapter | null;
-    if (!course || !chapter) return null;
+    if (!course) return null;
+
+    const chapter: Chapter | null = isGeneral
+      ? {
+          id: "general",
+          user_id: course.user_id,
+          course_id: course.id,
+          title: "Góc học chung",
+          description: "Không gian học chung cho toàn môn (không cần chia chương)",
+          order_index: 0,
+          status: "in_progress",
+          completed_at: null,
+          created_at: course.created_at,
+        }
+      : (chapterRes.data as Chapter | null);
+    if (!chapter) return null;
+
+    const targetChapterId = isGeneral ? null : chapterId;
+
+    const notesQuery = supabase
+      .from("notes")
+      .select("*")
+      .eq("user_id", user.id)
+      .eq("course_id", courseId)
+      .order("updated_at", { ascending: false });
+    const canvasesQuery = supabase
+      .from("canvas_boards")
+      .select("*")
+      .eq("user_id", user.id)
+      .eq("course_id", courseId)
+      .order("updated_at", { ascending: false });
 
     const [docsRes, notesRes, canvasesRes, clarifyRes] = await Promise.all([
       supabase
@@ -1800,20 +2070,12 @@ export class SupabaseRepository implements StudyOSRepository {
         .eq("course_id", courseId)
         .eq("is_snapshot", false)
         .order("updated_at", { ascending: false }),
-      supabase
-        .from("notes")
-        .select("*")
-        .eq("user_id", user.id)
-        .eq("course_id", courseId)
-        .eq("chapter_id", chapterId)
-        .order("updated_at", { ascending: false }),
-      supabase
-        .from("canvas_boards")
-        .select("*")
-        .eq("user_id", user.id)
-        .eq("course_id", courseId)
-        .eq("chapter_id", chapterId)
-        .order("updated_at", { ascending: false }),
+      targetChapterId === null
+        ? notesQuery.is("chapter_id", null)
+        : notesQuery.eq("chapter_id", targetChapterId),
+      targetChapterId === null
+        ? canvasesQuery.is("chapter_id", null)
+        : canvasesQuery.eq("chapter_id", targetChapterId),
       supabase
         .from("clarify_items")
         .select("*")
@@ -1845,8 +2107,8 @@ export class SupabaseRepository implements StudyOSRepository {
     if (notes.length === 0) {
       const createdNote = await this.createNote({
         course_id: courseId,
-        chapter_id: chapterId,
-        title: `Ghi chú: ${chapter.title}`,
+        chapter_id: targetChapterId,
+        title: isGeneral ? `Ghi chú chung: ${course.name}` : `Ghi chú: ${chapter.title}`,
         content_json: { type: "doc", content: [{ type: "paragraph" }] },
         content_text: "",
       });
@@ -1856,8 +2118,8 @@ export class SupabaseRepository implements StudyOSRepository {
     if (canvasBoards.length === 0) {
       const createdCanvas = await this.createCanvasBoard({
         course_id: courseId,
-        chapter_id: chapterId,
-        title: `Bảng vẽ: ${chapter.title}`,
+        chapter_id: targetChapterId,
+        title: isGeneral ? `Bảng vẽ chung: ${course.name}` : `Bảng vẽ: ${chapter.title}`,
       });
       canvasBoards = [createdCanvas];
     }
@@ -1872,14 +2134,14 @@ export class SupabaseRepository implements StudyOSRepository {
     const documents = ((docsRes.data ?? []) as StudyDocument[])
       .slice()
       .sort((a, b) => {
-        const aMatch = a.chapter_id === chapterId ? 1 : 0;
-        const bMatch = b.chapter_id === chapterId ? 1 : 0;
+        const aMatch = a.chapter_id === targetChapterId ? 1 : 0;
+        const bMatch = b.chapter_id === targetChapterId ? 1 : 0;
         if (aMatch !== bMatch) return bMatch - aMatch;
         return b.updated_at.localeCompare(a.updated_at);
       });
 
     const clarifyItems = ((clarifyRes.data ?? []) as ClarifyItem[]).filter(
-      (item) => item.chapter_id === chapterId || item.chapter_id === null
+      (item) => isGeneral || item.chapter_id === chapterId || item.chapter_id === null
     );
 
     return {
@@ -2033,6 +2295,55 @@ export class SupabaseRepository implements StudyOSRepository {
     }
   }
 
+  async deleteNote(id: string): Promise<void> {
+    const supabase = this.getClient();
+    const user = await this.requireUser();
+
+    const { error } = await supabase
+      .from("notes")
+      .delete()
+      .eq("id", id)
+      .eq("user_id", user.id);
+
+    if (error) {
+      throw new Error(`Không thể xóa ghi chú: ${error.message}`);
+    }
+    this.noteMetaCache.delete(id);
+    await removePendingSyncItem(`note:${id}`).catch(() => undefined);
+  }
+
+  async listCanvasBoards(
+    courseId: string,
+    chapterId: string | null
+  ): Promise<CanvasBoard[]> {
+    const supabase = this.getClient();
+    const user = await this.getCurrentSessionUser();
+    if (!user) return [];
+
+    const targetChapterId = !chapterId || chapterId === "general" ? null : chapterId;
+    let query = supabase
+      .from("canvas_boards")
+      .select("*")
+      .eq("user_id", user.id)
+      .eq("course_id", courseId)
+      .order("updated_at", { ascending: false });
+
+    query =
+      targetChapterId === null
+        ? query.is("chapter_id", null)
+        : query.eq("chapter_id", targetChapterId);
+
+    const { data, error } = await query;
+    if (error) {
+      throw new Error(`Failed to fetch canvas_boards: ${error.message}`);
+    }
+    const boards = (data ?? []) as CanvasBoard[];
+    for (const board of boards) {
+      this.canvasMetaCache.set(board.id, board);
+    }
+    return boards;
+  }
+
   async createCanvasBoard(input: {
     course_id: string;
     chapter_id?: string | null;
@@ -2163,6 +2474,23 @@ export class SupabaseRepository implements StudyOSRepository {
       }
       throw err;
     }
+  }
+
+  async deleteCanvasBoard(id: string): Promise<void> {
+    const supabase = this.getClient();
+    const user = await this.requireUser();
+
+    const { error } = await supabase
+      .from("canvas_boards")
+      .delete()
+      .eq("id", id)
+      .eq("user_id", user.id);
+
+    if (error) {
+      throw new Error(`Không thể xóa bảng vẽ: ${error.message}`);
+    }
+    this.canvasMetaCache.delete(id);
+    await removePendingSyncItem(`canvas:${id}`).catch(() => undefined);
   }
 
   async flushOfflineSyncQueue(): Promise<{ syncedCount: number }> {
@@ -3552,6 +3880,261 @@ export class SupabaseRepository implements StudyOSRepository {
     return sortReviewSchedules(
       results.map((r) => r.data as ReviewSchedule).filter(Boolean)
     );
+  }
+
+  // ==========================================================================
+  // Study Timer / Pomodoro & Daily Course Goals (with localStorage fallback if 0008 unmigrated)
+  // ==========================================================================
+
+  private readFallbackTimerList<T>(key: string): T[] {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as T[]) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private writeFallbackTimerList<T>(key: string, rows: T[]): void {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(key, JSON.stringify(rows));
+    } catch {
+      // Ignore storage quota issues
+    }
+  }
+
+  private isMissingTimerTableError(message: string): boolean {
+    const lower = message.toLowerCase();
+    return (
+      lower.includes("does not exist") ||
+      lower.includes("pgrst205") ||
+      lower.includes("schema cache")
+    );
+  }
+
+  async listStudySessions(fromDate: string, toDate: string): Promise<StudySession[]> {
+    const supabase = this.getClient();
+    const user = await this.getCurrentSessionUser();
+    if (!user) return [];
+
+    const fallbackKey = `tha_cloud_timer_sessions_${user.id}`;
+    const { data, error } = await supabase
+      .from("study_sessions")
+      .select("*")
+      .eq("user_id", user.id)
+      .gte("study_date", fromDate)
+      .lte("study_date", toDate)
+      .order("ended_at", { ascending: false });
+
+    if (error) {
+      if (this.isMissingTimerTableError(error.message)) {
+        return this.readFallbackTimerList<StudySession>(fallbackKey)
+          .filter((s) => s.study_date >= fromDate && s.study_date <= toDate)
+          .sort((a, b) => b.ended_at.localeCompare(a.ended_at));
+      }
+      throw new Error(`Failed to fetch study_sessions: ${error.message}`);
+    }
+
+    return (data ?? []) as StudySession[];
+  }
+
+  async createStudySession(input: CreateStudySessionInput): Promise<StudySession> {
+    const supabase = this.getClient();
+    const user = await this.requireUser();
+    const fallbackKey = `tha_cloud_timer_sessions_${user.id}`;
+
+    const payload = {
+      user_id: user.id,
+      course_id: input.course_id,
+      mode: input.mode,
+      phase: input.phase,
+      planned_seconds: Math.max(0, Math.round(input.planned_seconds)),
+      actual_seconds: Math.max(0, Math.round(input.actual_seconds)),
+      started_at: input.started_at,
+      ended_at: input.ended_at,
+      study_date: input.study_date,
+      completed: Boolean(input.completed),
+    };
+
+    const { data, error } = await supabase
+      .from("study_sessions")
+      .insert(payload)
+      .select("*")
+      .single();
+
+    if (error) {
+      if (this.isMissingTimerTableError(error.message) || isNetworkFailure(error)) {
+        const localRow: StudySession = {
+          id:
+            typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+              ? crypto.randomUUID()
+              : `sess-${Date.now()}`,
+          ...payload,
+          created_at: new Date().toISOString(),
+        };
+        const existing = this.readFallbackTimerList<StudySession>(fallbackKey);
+        this.writeFallbackTimerList(fallbackKey, [localRow, ...existing]);
+        return localRow;
+      }
+      throw new Error(`Failed to create study_session: ${error.message}`);
+    }
+
+    return data as StudySession;
+  }
+
+  async listStudyGoals(dateStr: string): Promise<StudyGoal[]> {
+    const supabase = this.getClient();
+    const user = await this.getCurrentSessionUser();
+    if (!user) return [];
+
+    const fallbackKey = `tha_cloud_timer_goals_${user.id}`;
+    const { data, error } = await supabase
+      .from("study_goals")
+      .select("*")
+      .eq("user_id", user.id)
+      .or(`repeat_daily.eq.true,target_date.eq.${dateStr}`)
+      .order("updated_at", { ascending: false });
+
+    if (error) {
+      if (this.isMissingTimerTableError(error.message)) {
+        return this.readFallbackTimerList<StudyGoal>(fallbackKey)
+          .filter((g) => g.repeat_daily || g.target_date === dateStr)
+          .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+      }
+      throw new Error(`Failed to fetch study_goals: ${error.message}`);
+    }
+
+    return (data ?? []) as StudyGoal[];
+  }
+
+  async upsertStudyGoal(input: UpsertStudyGoalInput): Promise<StudyGoal> {
+    const supabase = this.getClient();
+    const user = await this.requireUser();
+    const fallbackKey = `tha_cloud_timer_goals_${user.id}`;
+    const clampedMinutes = Math.max(5, Math.min(1440, Math.round(input.target_minutes)));
+    const nowIso = new Date().toISOString();
+
+    const saveLocalGoal = (): StudyGoal => {
+      const existing = this.readFallbackTimerList<StudyGoal>(fallbackKey);
+      const matched = input.id
+        ? existing.find((g) => g.id === input.id)
+        : existing.find(
+            (g) =>
+              g.course_id === input.course_id &&
+              ((input.repeat_daily && g.repeat_daily) || g.target_date === input.target_date)
+          );
+      if (matched) {
+        const updated: StudyGoal = {
+          ...matched,
+          course_id: input.course_id,
+          target_date: input.target_date,
+          repeat_daily: input.repeat_daily,
+          target_minutes: clampedMinutes,
+          updated_at: nowIso,
+        };
+        this.writeFallbackTimerList(
+          fallbackKey,
+          existing.map((g) => (g.id === matched.id ? updated : g))
+        );
+        return updated;
+      }
+      const created: StudyGoal = {
+        id:
+          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : `goal-${Date.now()}`,
+        user_id: user.id,
+        course_id: input.course_id,
+        target_date: input.target_date,
+        repeat_daily: input.repeat_daily,
+        target_minutes: clampedMinutes,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+      this.writeFallbackTimerList(fallbackKey, [created, ...existing]);
+      return created;
+    };
+
+    try {
+      const currentGoals = await this.listStudyGoals(input.target_date);
+      const matched = input.id
+        ? currentGoals.find((g) => g.id === input.id)
+        : currentGoals.find(
+            (g) =>
+              g.course_id === input.course_id &&
+              ((input.repeat_daily && g.repeat_daily) || g.target_date === input.target_date)
+          );
+
+      if (matched) {
+        const { data, error } = await supabase
+          .from("study_goals")
+          .update({
+            target_date: input.target_date,
+            repeat_daily: input.repeat_daily,
+            target_minutes: clampedMinutes,
+            updated_at: nowIso,
+          })
+          .eq("id", matched.id)
+          .eq("user_id", user.id)
+          .select("*")
+          .single();
+
+        if (error) {
+          if (this.isMissingTimerTableError(error.message)) return saveLocalGoal();
+          throw new Error(`Failed to update study_goal: ${error.message}`);
+        }
+        return data as StudyGoal;
+      }
+
+      const { data, error } = await supabase
+        .from("study_goals")
+        .insert({
+          user_id: user.id,
+          course_id: input.course_id,
+          target_date: input.target_date,
+          repeat_daily: input.repeat_daily,
+          target_minutes: clampedMinutes,
+        })
+        .select("*")
+        .single();
+
+      if (error) {
+        if (this.isMissingTimerTableError(error.message)) return saveLocalGoal();
+        throw new Error(`Failed to create study_goal: ${error.message}`);
+      }
+      return data as StudyGoal;
+    } catch (err) {
+      if (isNetworkFailure(err)) return saveLocalGoal();
+      throw err;
+    }
+  }
+
+  async deleteStudyGoal(id: string): Promise<void> {
+    const supabase = this.getClient();
+    const user = await this.requireUser();
+    const fallbackKey = `tha_cloud_timer_goals_${user.id}`;
+
+    const { error } = await supabase
+      .from("study_goals")
+      .delete()
+      .eq("id", id)
+      .eq("user_id", user.id);
+
+    if (error) {
+      if (this.isMissingTimerTableError(error.message)) {
+        const existing = this.readFallbackTimerList<StudyGoal>(fallbackKey);
+        this.writeFallbackTimerList(
+          fallbackKey,
+          existing.filter((g) => g.id !== id)
+        );
+        return;
+      }
+      throw new Error(`Failed to delete study_goal: ${error.message}`);
+    }
   }
 }
 

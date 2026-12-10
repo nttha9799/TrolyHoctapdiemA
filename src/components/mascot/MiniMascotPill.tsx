@@ -82,7 +82,7 @@ export function MiniMascotPill({
         className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-1.5 py-1 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         {avatarRing}
-        <span className="rounded-full bg-primary/12 px-2 py-0.5 font-mono text-[11px] font-bold text-primary dark:bg-primary/20">
+        <span className="hidden rounded-full bg-primary/12 px-2 py-0.5 font-mono text-xs font-bold text-primary dark:bg-primary/20 sm:inline-block">
           Lv.{calc.level}
         </span>
       </button>
@@ -116,11 +116,11 @@ export function MiniMascotPill({
           <span className="truncate text-[13px] font-bold text-foreground">
             {stageMeta.name}
           </span>
-          <span className="shrink-0 rounded-md bg-primary/12 px-1.5 py-0.5 font-mono text-[11px] font-bold text-primary">
+          <span className="shrink-0 rounded-md bg-primary/12 px-1.5 py-0.5 font-mono text-xs font-bold text-primary">
             Lv.{calc.level}
           </span>
         </div>
-        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Flame className="h-3 w-3 shrink-0 text-primary" />
           <span className="truncate">
             {profile.current_streak} ngày ·{" "}

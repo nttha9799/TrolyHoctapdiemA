@@ -22,6 +22,7 @@ import {
   Settings,
   Sparkles,
   Sun,
+  Timer,
   UserRound,
   Wand2,
   X,
@@ -30,6 +31,7 @@ import { toast } from "sonner";
 import { QuickCaptureModal } from "@/components/academic/QuickCaptureModal";
 import { GlobalSearchModal } from "@/components/layout/GlobalSearchModal";
 import { MiniMascotPill } from "@/components/mascot/MiniMascotPill";
+import { MiniTimerBar } from "@/components/timer/MiniTimerBar";
 import { useExamGuard, useTheme } from "@/components/providers";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -59,14 +61,15 @@ interface NavItem {
 
 const PRIMARY_NAV_ITEMS: NavItem[] = [
   { href: "/", label: "Hôm nay", icon: LayoutDashboard, matchPrefix: false },
-  { href: "/timetable", label: "Lịch học", icon: CalendarDays, matchPrefix: true },
   { href: "/courses", label: "Học liệu", icon: BookOpen, matchPrefix: true },
+  { href: "/timer", label: "Hẹn giờ học", icon: Timer, matchPrefix: true },
+  { href: "/timetable", label: "Lịch học", icon: CalendarDays, matchPrefix: true },
   { href: "/exams", label: "Phòng thi", icon: GraduationCap, matchPrefix: true },
-  { href: "/clarify", label: "Cần hỏi lại", icon: HelpCircle, matchPrefix: true },
 ];
 
 const SIDEBAR_NAV_ITEMS: NavItem[] = [
   ...PRIMARY_NAV_ITEMS,
+  { href: "/clarify", label: "Thắc mắc", icon: HelpCircle, matchPrefix: true },
   { href: "/settings", label: "Cài đặt", icon: Settings, matchPrefix: true },
 ];
 
@@ -81,7 +84,10 @@ export function AppShell({ children }: AppShellProps) {
   const { resolvedTheme, toggleTheme } = useTheme();
   const { isExamActive, pausedExam, setPausedExam, guardedNavigate } = useExamGuard();
 
-  const [collapsed, setCollapsed] = useState(false);
+  const [sidebarPinned, setSidebarPinned] = useState(false);
+  const [sidebarHovered, setSidebarHovered] = useState(false);
+  const isExpanded = sidebarPinned || sidebarHovered;
+  const collapsed = !isExpanded;
   const [workspaceFullWidth, setWorkspaceFullWidth] = useState(false);
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [userEmail, setUserEmail] = useState<string | null>(null);
@@ -93,7 +99,7 @@ export function AppShell({ children }: AppShellProps) {
   const lastScrollYRef = useRef(0);
   const scrollAccumRef = useRef(0);
 
-  const ROOT_TAB_PATHS = new Set(["/", "/timetable", "/courses", "/exams", "/clarify"]);
+  const ROOT_TAB_PATHS = new Set(["/", "/courses", "/timer", "/timetable", "/exams", "/clarify"]);
   const showMobileBack = !ROOT_TAB_PATHS.has(pathname);
 
   const handleLinkClick = (
@@ -109,6 +115,11 @@ export function AppShell({ children }: AppShellProps) {
   const handleMobileBack = () => {
     if (isExamActive) {
       guardedNavigate("/exams");
+      return;
+    }
+    const workspaceMatch = pathname.match(/^\/courses\/([^/]+)\/workspace\/[^/]+/);
+    if (workspaceMatch?.[1]) {
+      router.push(`/courses/${workspaceMatch[1]}?tab=materials`);
       return;
     }
     if (typeof window !== "undefined" && window.history.length > 1) {
@@ -143,6 +154,7 @@ export function AppShell({ children }: AppShellProps) {
     if (!pathname.includes("/workspace/")) {
       setWorkspaceFullWidth(false);
     }
+    setSidebarHovered(false);
     setChromeHidden(false);
     scrollAccumRef.current = 0;
     if (typeof window !== "undefined") {
@@ -150,62 +162,100 @@ export function AppShell({ children }: AppShellProps) {
     }
   }, [pathname, searchOpen, quickCaptureOpen, moreMenuOpen]);
 
-  // Facebook-style mobile header & footer auto-hide on downward scroll, reveal on upward scroll
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.documentElement.dataset.thaChromeHidden = chromeHidden ? "true" : "false";
+    return () => {
+      delete document.documentElement.dataset.thaChromeHidden;
+    };
+  }, [chromeHidden]);
+
+  // Mobile/Tablet header & bottom bar: hide on downward scroll (swipe-up), reveal on upward scroll (swipe-down)
   useEffect(() => {
     if (typeof window === "undefined") return;
 
     let rafId = 0;
-    lastScrollYRef.current = Math.max(0, window.scrollY);
+    const containerStates = new WeakMap<EventTarget, { lastY: number; accum: number }>();
 
-    const onScroll = () => {
+    const getWindowY = () =>
+      Math.max(
+        0,
+        window.scrollY ||
+          document.documentElement.scrollTop ||
+          document.body?.scrollTop ||
+          0
+      );
+
+    lastScrollYRef.current = getWindowY();
+
+    const applyDelta = (currentY: number, maxScroll: number, lastY: number, accum: number) => {
+      if (currentY <= 16) {
+        setChromeHidden(false);
+        return { lastY: currentY, accum: 0 };
+      }
+
+      if (maxScroll > 0 && currentY >= maxScroll - 6) {
+        return { lastY: currentY, accum };
+      }
+
+      const dy = currentY - lastY;
+      if (Math.abs(dy) < 2) {
+        return { lastY, accum };
+      }
+
+      const nextAccum =
+        (dy > 0 && accum < 0) || (dy < 0 && accum > 0) ? dy : accum + dy;
+
+      if (nextAccum >= 14 && currentY > 40) {
+        setChromeHidden(true);
+        return { lastY: currentY, accum: 0 };
+      }
+      if (nextAccum <= -10) {
+        setChromeHidden(false);
+        return { lastY: currentY, accum: 0 };
+      }
+      return { lastY: currentY, accum: nextAccum };
+    };
+
+    const onWindowScroll = () => {
       if (rafId) return;
       rafId = window.requestAnimationFrame(() => {
         rafId = 0;
-        if (window.innerWidth >= 1024) {
+        if (window.innerWidth >= 1024 || searchOpen || quickCaptureOpen || moreMenuOpen) {
           setChromeHidden(false);
           return;
         }
-        if (searchOpen || quickCaptureOpen || moreMenuOpen) {
-          setChromeHidden(false);
-          return;
-        }
-
-        const currentY = Math.max(0, window.scrollY);
+        const currentY = getWindowY();
         const docHeight = document.documentElement.scrollHeight;
         const maxScroll = docHeight - window.innerHeight;
-
-        // Always keep visible near top
-        if (currentY <= 24) {
-          setChromeHidden(false);
-          lastScrollYRef.current = currentY;
-          scrollAccumRef.current = 0;
-          return;
-        }
-
-        // Ignore bottom rubber-band bounce on iOS
-        if (maxScroll > 0 && currentY >= maxScroll - 6) {
-          lastScrollYRef.current = currentY;
-          return;
-        }
-
-        const dy = currentY - lastScrollYRef.current;
-        lastScrollYRef.current = currentY;
-        if (Math.abs(dy) < 2) return;
-
-        if ((dy > 0 && scrollAccumRef.current < 0) || (dy < 0 && scrollAccumRef.current > 0)) {
-          scrollAccumRef.current = dy;
-        } else {
-          scrollAccumRef.current += dy;
-        }
-
-        if (scrollAccumRef.current >= 14 && currentY > 56) {
-          setChromeHidden(true);
-          scrollAccumRef.current = 0;
-        } else if (scrollAccumRef.current <= -10) {
-          setChromeHidden(false);
-          scrollAccumRef.current = 0;
-        }
+        const next = applyDelta(
+          currentY,
+          maxScroll,
+          lastScrollYRef.current,
+          scrollAccumRef.current
+        );
+        lastScrollYRef.current = next.lastY;
+        scrollAccumRef.current = next.accum;
       });
+    };
+
+    const onCaptureScroll = (event: Event) => {
+      if (window.innerWidth >= 1024 || searchOpen || quickCaptureOpen || moreMenuOpen) {
+        return;
+      }
+      const target = event.target;
+      if (!target || target === document || target === document.documentElement || target === window) {
+        onWindowScroll();
+        return;
+      }
+      if (!(target instanceof HTMLElement)) return;
+      if (target.closest("dialog")) return;
+      if (target.scrollHeight <= target.clientHeight + 24) return;
+
+      const prev = containerStates.get(target) ?? { lastY: target.scrollTop, accum: 0 };
+      const maxScroll = target.scrollHeight - target.clientHeight;
+      const next = applyDelta(target.scrollTop, maxScroll, prev.lastY, prev.accum);
+      containerStates.set(target, next);
     };
 
     const onResize = () => {
@@ -214,14 +264,16 @@ export function AppShell({ children }: AppShellProps) {
       }
     };
 
-    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("scroll", onWindowScroll, { passive: true });
+    document.addEventListener("scroll", onCaptureScroll, { passive: true, capture: true });
     window.addEventListener("resize", onResize, { passive: true });
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
-      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("scroll", onWindowScroll);
+      document.removeEventListener("scroll", onCaptureScroll, true);
       window.removeEventListener("resize", onResize);
     };
-  }, [searchOpen, quickCaptureOpen, moreMenuOpen]);
+  }, [pathname, searchOpen, quickCaptureOpen, moreMenuOpen]);
 
   // Cmd/Ctrl + K global shortcut for Global Search
   useEffect(() => {
@@ -325,6 +377,7 @@ export function AppShell({ children }: AppShellProps) {
     moreMenuOpen ||
     pathname.startsWith("/profile") ||
     pathname.startsWith("/settings") ||
+    pathname.startsWith("/clarify") ||
     pathname.startsWith("/exams/generate");
 
   const showPausedBanner =
@@ -333,239 +386,284 @@ export function AppShell({ children }: AppShellProps) {
 
   return (
     <div className="flex min-h-screen w-full bg-background text-foreground">
-      {/* Desktop Fixed/Collapsible Sidebar (>= 1024px) */}
-      <aside
-        aria-label="Điều hướng chính"
+      {/* Desktop Auto-Collapse Icon Rail with Hover Expand & Pin (>= 1024px) */}
+      <div
         className={cn(
-          "sticky top-0 hidden h-screen shrink-0 flex-col border-r border-border bg-card transition-[width] duration-200 lg:flex",
-          collapsed ? "w-[76px]" : "w-[256px]"
+          "relative hidden shrink-0 transition-[width] duration-200 lg:block",
+          sidebarPinned ? "w-[256px]" : "w-[68px]"
         )}
       >
-        {/* Sidebar Header */}
-        <div
+        <aside
+          aria-label="Điều hướng chính"
+          onMouseEnter={() => setSidebarHovered(true)}
+          onMouseLeave={() => setSidebarHovered(false)}
           className={cn(
-            "flex h-16 items-center border-b border-border px-3",
-            collapsed ? "justify-center" : "justify-between px-4"
+            "fixed left-0 top-0 z-40 hidden h-screen flex-col border-r border-border bg-card transition-[width,box-shadow] duration-200 lg:flex",
+            isExpanded ? "w-[256px]" : "w-[68px]",
+            !sidebarPinned && sidebarHovered && "shadow-xl"
           )}
         >
-          {!collapsed && (
-            <Link
-              href="/"
-              onClick={(e) => handleLinkClick(e, "/")}
-              className="flex items-center gap-2.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <img
-                src="/icons/logo-mark.png"
-                alt="Logo THA"
-                width={36}
-                height={36}
-                className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-sm"
-              />
-              <div className="leading-tight">
-                <span className="font-heading text-base font-extrabold tracking-tight text-foreground">
-                  THA
-                </span>
-                <span className="block text-[12px] font-medium text-muted-foreground">
-                  Thietbi Hotro diemA
-                </span>
-              </div>
-            </Link>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setCollapsed((prev) => !prev)}
-            aria-label={collapsed ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng"}
-            aria-expanded={!collapsed}
-            className="inline-flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          {/* Sidebar Header */}
+          <div
+            className={cn(
+              "flex h-16 items-center border-b border-border px-3",
+              collapsed ? "justify-center" : "justify-between px-4"
+            )}
           >
             {collapsed ? (
-              <PanelLeftOpen className="h-5 w-5" />
+              <Link
+                href="/"
+                onClick={(e) => handleLinkClick(e, "/")}
+                title="THA - Thietbi Hotro diemA"
+                aria-label="Trang chủ THA"
+                className="flex h-10 w-10 items-center justify-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <img
+                  src="/icons/icon-192.png"
+                  alt="Logo THA"
+                  width={36}
+                  height={36}
+                  className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-sm"
+                />
+              </Link>
             ) : (
-              <PanelLeftClose className="h-5 w-5" />
-            )}
-          </button>
-        </div>
-
-        {/* Quick Search & Camera Capture in Sidebar */}
-        <div className={cn("space-y-2 px-3 pt-3", collapsed && "flex flex-col items-center")}>
-          <button
-            type="button"
-            onClick={() => setSearchOpen(true)}
-            aria-label="Tìm kiếm toàn bộ bài học"
-            className={cn(
-              "flex min-h-[44px] w-full items-center gap-2.5 rounded-xl border border-border bg-secondary/50 px-3 py-2 text-[14px] font-semibold text-foreground transition-colors hover:border-primary/40 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              collapsed && "w-11 justify-center px-0"
-            )}
-          >
-            <Search className="h-4 w-4 shrink-0 text-primary" />
-            {!collapsed && (
               <>
-                <span className="flex-1 text-left truncate">Tìm bài học...</span>
-                <kbd className="rounded-md border border-border bg-card px-1.5 py-0.5 font-mono text-[12px] text-muted-foreground">
-                  ⌘K
-                </kbd>
+                <Link
+                  href="/"
+                  onClick={(e) => handleLinkClick(e, "/")}
+                  className="flex items-center gap-2.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <img
+                    src="/icons/icon-192.png"
+                    alt="Logo THA"
+                    width={36}
+                    height={36}
+                    className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-sm"
+                  />
+                  <div className="leading-tight">
+                    <span className="font-heading text-base font-extrabold tracking-tight text-foreground">
+                      THA
+                    </span>
+                    <span className="block text-[12px] font-medium text-muted-foreground">
+                      Thietbi Hotro diemA
+                    </span>
+                  </div>
+                </Link>
+
+                <button
+                  type="button"
+                  onClick={() => setSidebarPinned((prev) => !prev)}
+                  title={sidebarPinned ? "Tự động thu gọn" : "Ghim mở rộng menu"}
+                  aria-label={
+                    sidebarPinned
+                      ? "Tự động thu gọn thanh điều hướng"
+                      : "Ghim mở rộng thanh điều hướng"
+                  }
+                  aria-pressed={sidebarPinned}
+                  className={cn(
+                    "inline-flex h-10 w-10 min-h-[40px] min-w-[40px] items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    sidebarPinned
+                      ? "bg-primary/12 text-primary hover:bg-primary/20"
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                  )}
+                >
+                  {sidebarPinned ? (
+                    <PanelLeftClose className="h-5 w-5" />
+                  ) : (
+                    <PanelLeftOpen className="h-5 w-5" />
+                  )}
+                </button>
               </>
             )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setQuickCaptureOpen(true)}
-            aria-label="Chụp nhanh bài giảng"
-            className={cn(
-              "flex min-h-[44px] w-full items-center gap-2.5 rounded-xl bg-primary/12 px-3 py-2 text-[14px] font-semibold text-primary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-primary/20",
-              collapsed && "w-11 justify-center px-0"
-            )}
-          >
-            <Camera className="h-4 w-4 shrink-0" />
-            {!collapsed && <span className="truncate">Chụp nhanh bài giảng</span>}
-          </button>
-        </div>
-
-        {/* Trial Mode Banner */}
-        {isDemoMode && (
-          <div className={cn("px-3 pt-2.5", collapsed && "flex justify-center")}>
-            {collapsed ? (
-              <span
-                aria-label="Đang ở chế độ dùng thử"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
-              >
-                <Sparkles className="h-4 w-4" />
-              </span>
-            ) : (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2 text-[13px] text-amber-900 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-200">
-                <span className="flex items-center gap-1.5 font-semibold">
-                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                  Chế độ dùng thử
-                </span>
-                <span className="rounded-full bg-amber-200/70 px-2 py-0.5 text-[12px] font-semibold dark:bg-amber-900/70">
-                  Trên máy
-                </span>
-              </div>
-            )}
           </div>
-        )}
 
-        {/* Sidebar Links */}
-        <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-3">
-          {SIDEBAR_NAV_ITEMS.map((item) => {
-            const active = isRouteActive(item);
-            const Icon = item.icon;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={(e) => handleLinkClick(e, item.href)}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "group relative flex min-h-[46px] items-center gap-3 rounded-xl px-3 py-2.5 text-[15px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  collapsed && "justify-center px-2",
-                  active
-                    ? "bg-primary/12 text-primary font-bold dark:bg-primary/20"
-                    : "text-muted-foreground hover:bg-muted/80 hover:text-foreground"
-                )}
-              >
-                <Icon className="h-5 w-5 shrink-0" />
-                {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
-              </Link>
-            );
-          })}
-
-          <button
-            type="button"
-            onClick={() => setMoreMenuOpen(true)}
-            aria-label="Thêm chức năng"
-            aria-expanded={moreMenuOpen}
-            className={cn(
-              "flex min-h-[46px] w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[15px] font-medium text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              collapsed && "justify-center px-2",
-              moreMenuOpen && "bg-primary/12 text-primary font-bold dark:bg-primary/20"
-            )}
-          >
-            <Menu className="h-5 w-5 shrink-0" />
-            {!collapsed && <span className="flex-1 truncate text-left">Thêm chức năng</span>}
-          </button>
-        </nav>
-
-        {/* Sidebar Footer: Mascot Pill, Theme & Clickable Profile Account */}
-        <div className="space-y-2 border-t border-border p-3">
-          <MiniMascotPill variant="sidebar" collapsed={collapsed} />
-
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={themeActionLabel}
-            className={cn(
-              "flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-[15px] font-medium text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              collapsed && "justify-center px-2"
-            )}
-          >
-            <ThemeIcon className="h-5 w-5 shrink-0" />
-            {!collapsed && (
-              <span className="truncate">
-                {resolvedTheme === "dark" ? "Chế độ sáng" : "Chế độ tối"}
-              </span>
-            )}
-          </button>
-
-          {collapsed ? (
-            <Link
-              href="/profile"
-              onClick={(e) => handleLinkClick(e, "/profile")}
-              aria-label="Hồ sơ cá nhân"
-              title="Hồ sơ cá nhân"
+          {/* Quick Search & Camera Capture in Sidebar */}
+          <div className={cn("space-y-2 px-2.5 pt-3", collapsed && "flex flex-col items-center")}>
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              title={collapsed ? "Tìm bài học (⌘K)" : undefined}
+              aria-label="Tìm kiếm toàn bộ bài học"
               className={cn(
-                "flex min-h-[44px] w-full items-center justify-center rounded-xl px-2 py-2 text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                pathname.startsWith("/profile") && "bg-primary/12 text-primary"
+                "flex min-h-[44px] w-full items-center gap-2.5 rounded-xl border border-border bg-secondary/50 px-3 py-2 text-[14px] font-semibold text-foreground transition-colors hover:border-primary/40 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                collapsed && "w-11 justify-center px-0"
               )}
             >
-              <UserRound className="h-5 w-5 shrink-0" />
-            </Link>
-          ) : (
-            <Link
-              href="/profile"
-              onClick={(e) => handleLinkClick(e, "/profile")}
+              <Search className="h-4 w-4 shrink-0 text-primary" />
+              {!collapsed && (
+                <>
+                  <span className="flex-1 text-left truncate">Tìm bài học...</span>
+                  <kbd className="rounded-md border border-border bg-card px-1.5 py-0.5 font-mono text-[12px] text-muted-foreground">
+                    ⌘K
+                  </kbd>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setQuickCaptureOpen(true)}
+              title={collapsed ? "Chụp nhanh bài giảng" : undefined}
+              aria-label="Chụp nhanh bài giảng"
               className={cn(
-                "flex items-center justify-between gap-2 rounded-xl border border-border bg-background/70 px-3 py-2 transition-colors hover:border-primary/40 hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                pathname.startsWith("/profile") && "border-primary/50 bg-primary/10"
+                "flex min-h-[44px] w-full items-center gap-2.5 rounded-xl bg-primary/12 px-3 py-2 text-[14px] font-semibold text-primary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-primary/20",
+                collapsed && "w-11 justify-center px-0"
               )}
             >
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[14px] font-semibold text-foreground">
-                  {userEmail ?? (isDemoMode ? "Tài khoản dùng thử" : "Góc học tập")}
-                </p>
-                <p className="truncate text-[13px] text-muted-foreground">
-                  {userEmail
-                    ? "Hồ sơ cá nhân · Đám mây"
-                    : isDemoMode
-                      ? "Hồ sơ cá nhân · Trên máy"
-                      : "Hồ sơ cá nhân"}
-                </p>
-              </div>
-              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-            </Link>
+              <Camera className="h-4 w-4 shrink-0" />
+              {!collapsed && <span className="truncate">Chụp nhanh bài giảng</span>}
+            </button>
+          </div>
+
+          {/* Trial Mode Banner */}
+          {isDemoMode && (
+            <div className={cn("px-2.5 pt-2.5", collapsed && "flex justify-center")}>
+              {collapsed ? (
+                <span
+                  aria-label="Đang ở chế độ dùng thử"
+                  title="Đang ở chế độ dùng thử"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
+                >
+                  <Sparkles className="h-4 w-4" />
+                </span>
+              ) : (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2 text-[13px] text-amber-900 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-200">
+                  <span className="flex items-center gap-1.5 font-semibold">
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                    Chế độ dùng thử
+                  </span>
+                  <span className="rounded-full bg-amber-200/70 px-2 py-0.5 text-[12px] font-semibold dark:bg-amber-900/70">
+                    Trên máy
+                  </span>
+                </div>
+              )}
+            </div>
           )}
 
-          <button
-            type="button"
-            onClick={() => void handleLogout()}
-            disabled={signingOut}
-            aria-label={isDemoMode && !userEmail ? "Thoát chế độ dùng thử" : "Đăng xuất"}
-            className={cn(
-              "flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-[15px] font-medium text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
-              collapsed && "justify-center px-2"
+          {/* Sidebar Links */}
+          <nav className="flex-1 space-y-1 overflow-y-auto px-2.5 py-3">
+            {SIDEBAR_NAV_ITEMS.map((item) => {
+              const active = isRouteActive(item);
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={(e) => handleLinkClick(e, item.href)}
+                  title={collapsed ? item.label : undefined}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "group relative flex min-h-[46px] items-center gap-3 rounded-xl px-3 py-2.5 text-[15px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    collapsed && "justify-center px-2",
+                    active
+                      ? "bg-primary/12 text-primary font-bold dark:bg-primary/20"
+                      : "text-muted-foreground hover:bg-muted/80 hover:text-foreground"
+                  )}
+                >
+                  <Icon className="h-5 w-5 shrink-0" />
+                  {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
+                </Link>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() => setMoreMenuOpen(true)}
+              title={collapsed ? "Thêm chức năng" : undefined}
+              aria-label="Thêm chức năng"
+              aria-expanded={moreMenuOpen}
+              className={cn(
+                "flex min-h-[46px] w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[15px] font-medium text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                collapsed && "justify-center px-2",
+                moreMenuOpen && "bg-primary/12 text-primary font-bold dark:bg-primary/20"
+              )}
+            >
+              <Menu className="h-5 w-5 shrink-0" />
+              {!collapsed && <span className="flex-1 truncate text-left">Thêm chức năng</span>}
+            </button>
+          </nav>
+
+          {/* Sidebar Footer: Mascot Pill, Theme & Clickable Profile Account */}
+          <div className="space-y-2 border-t border-border p-2.5">
+            <MiniMascotPill variant="sidebar" collapsed={collapsed} />
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={collapsed ? themeActionLabel : undefined}
+              aria-label={themeActionLabel}
+              className={cn(
+                "flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-[15px] font-medium text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                collapsed && "justify-center px-2"
+              )}
+            >
+              <ThemeIcon className="h-5 w-5 shrink-0" />
+              {!collapsed && (
+                <span className="truncate">
+                  {resolvedTheme === "dark" ? "Chế độ sáng" : "Chế độ tối"}
+                </span>
+              )}
+            </button>
+
+            {collapsed ? (
+              <Link
+                href="/profile"
+                onClick={(e) => handleLinkClick(e, "/profile")}
+                aria-label="Hồ sơ cá nhân"
+                title="Hồ sơ cá nhân"
+                className={cn(
+                  "flex min-h-[44px] w-full items-center justify-center rounded-xl px-2 py-2 text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  pathname.startsWith("/profile") && "bg-primary/12 text-primary"
+                )}
+              >
+                <UserRound className="h-5 w-5 shrink-0" />
+              </Link>
+            ) : (
+              <Link
+                href="/profile"
+                onClick={(e) => handleLinkClick(e, "/profile")}
+                className={cn(
+                  "flex items-center justify-between gap-2 rounded-xl border border-border bg-background/70 px-3 py-2 transition-colors hover:border-primary/40 hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  pathname.startsWith("/profile") && "border-primary/50 bg-primary/10"
+                )}
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[14px] font-semibold text-foreground">
+                    {userEmail ?? (isDemoMode ? "Tài khoản dùng thử" : "Góc học tập")}
+                  </p>
+                  <p className="truncate text-[13px] text-muted-foreground">
+                    {userEmail
+                      ? "Hồ sơ cá nhân · Đám mây"
+                      : isDemoMode
+                        ? "Hồ sơ cá nhân · Trên máy"
+                        : "Hồ sơ cá nhân"}
+                  </p>
+                </div>
+                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+              </Link>
             )}
-          >
-            <LogOut className="h-5 w-5 shrink-0" />
-            {!collapsed && (
-              <span className="truncate">
-                {isDemoMode && !userEmail ? "Thoát dùng thử" : "Đăng xuất"}
-              </span>
-            )}
-          </button>
-        </div>
-      </aside>
+
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              disabled={signingOut}
+              title={collapsed ? (isDemoMode && !userEmail ? "Thoát dùng thử" : "Đăng xuất") : undefined}
+              aria-label={isDemoMode && !userEmail ? "Thoát chế độ dùng thử" : "Đăng xuất"}
+              className={cn(
+                "flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-[15px] font-medium text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+                collapsed && "justify-center px-2"
+              )}
+            >
+              <LogOut className="h-5 w-5 shrink-0" />
+              {!collapsed && (
+                <span className="truncate">
+                  {isDemoMode && !userEmail ? "Thoát dùng thử" : "Đăng xuất"}
+                </span>
+              )}
+            </button>
+          </div>
+        </aside>
+      </div>
 
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col">
@@ -577,7 +675,22 @@ export function AppShell({ children }: AppShellProps) {
             chromeHidden ? "-translate-y-full pointer-events-none" : "translate-y-0"
           )}
         >
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setMoreMenuOpen(true)}
+              aria-label="Mở menu chức năng"
+              title="Menu chức năng"
+              aria-expanded={moreMenuOpen}
+              className={cn(
+                "inline-flex h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                isMoreRouteActive
+                  ? "bg-primary/15 text-primary"
+                  : "text-foreground hover:bg-muted"
+              )}
+            >
+              <Menu className="h-5 w-5" />
+            </button>
             {showMobileBack && (
               <button
                 type="button"
@@ -594,7 +707,7 @@ export function AppShell({ children }: AppShellProps) {
               className="flex items-center gap-2 rounded-xl py-1 pr-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <img
-                src="/icons/logo-mark.png"
+                src="/icons/icon-192.png"
                 alt="Logo THA"
                 width={32}
                 height={32}
@@ -604,7 +717,7 @@ export function AppShell({ children }: AppShellProps) {
                 <span className="block font-heading text-base font-extrabold tracking-tight text-foreground">
                   THA
                 </span>
-                <span className="hidden text-[11px] font-medium text-muted-foreground sm:block">
+                <span className="hidden text-xs font-medium text-muted-foreground sm:block">
                   Thietbi Hotro diemA
                 </span>
               </div>
@@ -638,7 +751,7 @@ export function AppShell({ children }: AppShellProps) {
               type="button"
               onClick={toggleTheme}
               aria-label={themeActionLabel}
-              className="inline-flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="hidden h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:inline-flex"
             >
               <ThemeIcon className="h-5 w-5" />
             </button>
@@ -649,7 +762,9 @@ export function AppShell({ children }: AppShellProps) {
         <main
           className={cn(
             "mx-auto w-full flex-1 px-4 pt-[4.5rem] pb-[calc(6rem+env(safe-area-inset-bottom,0px))] sm:px-6 lg:py-7 lg:pb-10",
-            workspaceFullWidth ? "max-w-none lg:px-4" : "max-w-7xl lg:px-8"
+            workspaceFullWidth || pathname.includes("/workspace/")
+              ? "max-w-none lg:px-4"
+              : "max-w-7xl lg:px-8"
           )}
         >
           {showPausedBanner && pausedExam && (
@@ -709,7 +824,7 @@ export function AppShell({ children }: AppShellProps) {
           chromeHidden ? "translate-y-[calc(100%+2rem)] pointer-events-none" : "translate-y-0"
         )}
       >
-        <div className="flex items-center justify-between gap-0.5">
+        <div className="flex items-center justify-around gap-0.5">
           {PRIMARY_NAV_ITEMS.map((item) => {
             const active = isRouteActive(item);
             const Icon = item.icon;
@@ -732,22 +847,6 @@ export function AppShell({ children }: AppShellProps) {
               </Link>
             );
           })}
-
-          <button
-            type="button"
-            onClick={() => setMoreMenuOpen(true)}
-            aria-label="Mở menu chức năng"
-            title="Thêm chức năng"
-            aria-expanded={moreMenuOpen}
-            className={cn(
-              "inline-flex min-h-[44px] min-w-[48px] items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              isMoreRouteActive
-                ? "bg-primary/15 px-4 text-primary"
-                : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
-            )}
-          >
-            <Menu className="h-5 w-5 shrink-0" />
-          </button>
         </div>
       </nav>
 
@@ -757,10 +856,10 @@ export function AppShell({ children }: AppShellProps) {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Menu className="h-5 w-5 text-primary" />
-              Menu &amp; Chức năng
+              Menu
             </DialogTitle>
-            <DialogDescription>
-              Truy cập nhanh hồ sơ cá nhân, công cụ AI, tìm kiếm bài học và cài đặt hệ thống.
+            <DialogDescription className="sr-only">
+              Menu điều hướng
             </DialogDescription>
           </DialogHeader>
 
@@ -780,7 +879,7 @@ export function AppShell({ children }: AppShellProps) {
                     {userEmail ?? (isDemoMode ? "Tài khoản dùng thử" : "Góc học tập")}
                   </p>
                   <p className="truncate text-[13px] text-muted-foreground">
-                    Hồ sơ cá nhân &amp; mục tiêu học tập
+                    Hồ sơ cá nhân
                   </p>
                 </div>
               </div>
@@ -790,7 +889,7 @@ export function AppShell({ children }: AppShellProps) {
             {/* Primary & Extra Navigation Tools */}
             <div className="space-y-2">
               <p className="px-1 text-[12px] font-bold uppercase tracking-wider text-muted-foreground">
-                Công cụ &amp; Học tập
+                Học tập
               </p>
 
               <div className="space-y-1.5">
@@ -820,7 +919,7 @@ export function AppShell({ children }: AppShellProps) {
                 >
                   <span className="flex items-center gap-3">
                     <Wand2 className="h-5 w-5 text-primary" />
-                    Tạo đề &amp; Đề cương AI
+                    Tạo đề AI
                   </span>
                   <ChevronRight className="h-4 w-4 text-muted-foreground" />
                 </button>
@@ -854,7 +953,7 @@ export function AppShell({ children }: AppShellProps) {
                 >
                   <span className="flex items-center gap-3">
                     <Camera className="h-5 w-5 text-primary" />
-                    Chụp nhanh bài giảng
+                    Chụp nhanh
                   </span>
                   <ChevronRight className="h-4 w-4 text-muted-foreground" />
                 </button>
@@ -869,7 +968,7 @@ export function AppShell({ children }: AppShellProps) {
                 >
                   <span className="flex items-center gap-3">
                     <HelpCircle className="h-5 w-5 text-primary" />
-                    Cần hỏi lại
+                    Thắc mắc
                   </span>
                   <ChevronRight className="h-4 w-4 text-muted-foreground" />
                 </button>
@@ -879,7 +978,7 @@ export function AppShell({ children }: AppShellProps) {
             {/* Preferences & Account Actions */}
             <div className="space-y-2 border-t border-border pt-4">
               <p className="px-1 text-[12px] font-bold uppercase tracking-wider text-muted-foreground">
-                Hệ thống &amp; Tài khoản
+                Hệ thống
               </p>
 
               <div className="space-y-1.5">
@@ -931,9 +1030,10 @@ export function AppShell({ children }: AppShellProps) {
         </DialogContent>
       </Dialog>
 
-      {/* Global Search & Quick Camera Capture Modals */}
+      {/* Global Search, Quick Camera Capture & Floating Mini-Timer */}
       <GlobalSearchModal open={searchOpen} onOpenChange={setSearchOpen} />
       <QuickCaptureModal open={quickCaptureOpen} onOpenChange={setQuickCaptureOpen} />
+      <MiniTimerBar />
     </div>
   );
 }

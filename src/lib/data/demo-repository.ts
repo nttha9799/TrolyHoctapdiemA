@@ -6,6 +6,12 @@ import {
   calculateCatchUpSpread,
   calculateNextReview,
 } from "@/lib/ebbinghaus";
+import {
+  DEFAULT_COURSE_DOCUMENT_FOLDERS,
+  isFolderDescendant,
+  markDefaultFoldersSeeded,
+  wasDefaultFoldersSeeded,
+} from "@/lib/documents";
 import { gradeExamSession, selectExamQuestions } from "@/lib/exam-engine";
 import { setDemoCookieClient } from "@/lib/supabase/client";
 import {
@@ -21,6 +27,7 @@ import type {
   ClassSchedule,
   Course,
   CourseMilestone,
+  DocumentFolder,
   ExamAnswerRecord,
   ExamSession,
   GlobalSearchResult,
@@ -36,7 +43,9 @@ import type {
   Semester,
   SessionType,
   StudyDocument,
+  StudyGoal,
   StudyGuide,
+  StudySession,
 } from "@/types/database";
 import {
   createDemoSeedDataset,
@@ -55,6 +64,7 @@ import {
   createClarifyItemSchema,
   createClassScheduleSchema,
   createCourseSchema,
+  createDocumentFolderSchema,
   createDocumentSchema,
   createExamSessionSchema,
   createMilestoneSchema,
@@ -86,6 +96,7 @@ import {
   updateClarifyItemSchema,
   updateClassScheduleSchema,
   updateCourseSchema,
+  updateDocumentFolderSchema,
   updateDocumentSchema,
   updateMilestoneSchema,
   updatePdfAnnotationSchema,
@@ -105,6 +116,7 @@ import {
   type CreateClarifyInput,
   type CreateClassScheduleInput,
   type CreateCourseInput,
+  type CreateDocumentFolderInput,
   type CreateDocumentInput,
   type CreateExamSessionInput,
   type CreateMilestoneInput,
@@ -113,6 +125,7 @@ import {
   type CreateScheduleExceptionInput,
   type CreateSemesterInput,
   type CreateStudyGuideInput,
+  type CreateStudySessionInput,
   type DashboardSummary,
   type ExamSessionDetail,
   type QuestionFilters,
@@ -125,12 +138,14 @@ import {
   type UpdateClarifyInput,
   type UpdateClassScheduleInput,
   type UpdateCourseInput,
+  type UpdateDocumentFolderInput,
   type UpdateDocumentInput,
   type UpdateMilestoneInput,
   type UpdateQuestionInput,
   type UpdateSemesterInput,
   type UpdateStudyGuideInput,
   type UpdateUserSettingsInput,
+  type UpsertStudyGoalInput,
 } from "./repository";
 
 const DEMO_STORE_KEY = "studyos_demo_dataset_v3_nursing";
@@ -518,9 +533,25 @@ export class DemoRepository implements StudyOSRepository {
       created_at: new Date().toISOString(),
     };
 
+    const nowIso = new Date().toISOString();
+    const defaultFolders: DocumentFolder[] = DEFAULT_COURSE_DOCUMENT_FOLDERS.map(
+      (name, index) => ({
+        id: generateUuid(),
+        user_id: DEMO_USER_ID,
+        course_id: created.id,
+        parent_folder_id: null,
+        name,
+        order_index: index,
+        created_at: nowIso,
+        updated_at: nowIso,
+      })
+    );
+    markDefaultFoldersSeeded(created.id);
+
     await saveDemoDataset({
       ...dataset,
       courses: [...dataset.courses, created],
+      documentFolders: [...(dataset.documentFolders ?? []), ...defaultFolders],
     });
 
     return created;
@@ -577,8 +608,37 @@ export class DemoRepository implements StudyOSRepository {
   }
 
   async getCourseHubData(courseId: string): Promise<CourseHubData | null> {
-    const dataset = await loadDemoDataset();
+    let dataset = await loadDemoDataset();
     const course = dataset.courses.find((c) => c.id === courseId) ?? null;
+    if (course) {
+      const existingFolders = (dataset.documentFolders ?? []).filter(
+        (f) => f.course_id === courseId
+      );
+      if (existingFolders.length > 0) {
+        markDefaultFoldersSeeded(courseId);
+      } else if (!wasDefaultFoldersSeeded(courseId)) {
+        markDefaultFoldersSeeded(courseId);
+        const nowIso = new Date().toISOString();
+        const seeded: DocumentFolder[] = DEFAULT_COURSE_DOCUMENT_FOLDERS.map(
+          (name, index) => ({
+            id: generateUuid(),
+            user_id: DEMO_USER_ID,
+            course_id: courseId,
+            parent_folder_id: null,
+            name,
+            order_index: index,
+            created_at: nowIso,
+            updated_at: nowIso,
+          })
+        );
+        dataset = {
+          ...dataset,
+          documentFolders: [...(dataset.documentFolders ?? []), ...seeded],
+        };
+        await saveDemoDataset(dataset);
+      }
+    }
+
     return buildCourseHubDataFromData({
       course,
       semesters: dataset.semesters,
@@ -586,6 +646,7 @@ export class DemoRepository implements StudyOSRepository {
       schedules: dataset.classSchedules,
       exceptions: dataset.scheduleExceptions,
       documents: dataset.documents,
+      folders: dataset.documentFolders ?? [],
       notes: dataset.notes,
       clarifyItems: dataset.clarifyItems,
       examSessions: dataset.examSessions,
@@ -1255,6 +1316,162 @@ export class DemoRepository implements StudyOSRepository {
     return dataset.documents.find((doc) => doc.id === documentId) ?? null;
   }
 
+  async listDocumentFolders(courseId: string): Promise<DocumentFolder[]> {
+    let dataset = await loadDemoDataset();
+    let folders = (dataset.documentFolders ?? []).filter(
+      (folder) => folder.course_id === courseId
+    );
+    const courseExists = dataset.courses.some((c) => c.id === courseId);
+
+    if (folders.length > 0) {
+      markDefaultFoldersSeeded(courseId);
+    } else if (courseExists && !wasDefaultFoldersSeeded(courseId)) {
+      markDefaultFoldersSeeded(courseId);
+      const nowIso = new Date().toISOString();
+      const seeded: DocumentFolder[] = DEFAULT_COURSE_DOCUMENT_FOLDERS.map(
+        (name, index) => ({
+          id: generateUuid(),
+          user_id: DEMO_USER_ID,
+          course_id: courseId,
+          parent_folder_id: null,
+          name,
+          order_index: index,
+          created_at: nowIso,
+          updated_at: nowIso,
+        })
+      );
+      dataset = {
+        ...dataset,
+        documentFolders: [...(dataset.documentFolders ?? []), ...seeded],
+      };
+      await saveDemoDataset(dataset);
+      folders = seeded;
+    }
+
+    return folders
+      .slice()
+      .sort((a, b) => {
+        if (a.order_index !== b.order_index) return a.order_index - b.order_index;
+        return a.name.localeCompare(b.name, "vi");
+      });
+  }
+
+  async createDocumentFolder(
+    input: CreateDocumentFolderInput
+  ): Promise<DocumentFolder> {
+    const parsed = createDocumentFolderSchema.parse(input);
+    const dataset = await loadDemoDataset();
+    const existingFolders = dataset.documentFolders ?? [];
+
+    if (!dataset.courses.some((c) => c.id === parsed.course_id)) {
+      throw new Error("Không tìm thấy môn học để tạo thư mục.");
+    }
+    if (
+      parsed.parent_folder_id &&
+      !existingFolders.some(
+        (f) => f.id === parsed.parent_folder_id && f.course_id === parsed.course_id
+      )
+    ) {
+      throw new Error("Thư mục cha không tồn tại.");
+    }
+
+    const siblingCount = existingFolders.filter(
+      (f) =>
+        f.course_id === parsed.course_id &&
+        (f.parent_folder_id ?? null) === (parsed.parent_folder_id ?? null)
+    ).length;
+
+    const nowIso = new Date().toISOString();
+    const created: DocumentFolder = {
+      id: generateUuid(),
+      user_id: DEMO_USER_ID,
+      course_id: parsed.course_id,
+      parent_folder_id: parsed.parent_folder_id ?? null,
+      name: parsed.name,
+      order_index: parsed.order_index ?? siblingCount,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+
+    await saveDemoDataset({
+      ...dataset,
+      documentFolders: [...existingFolders, created],
+    });
+
+    return created;
+  }
+
+  async updateDocumentFolder(
+    id: string,
+    patch: UpdateDocumentFolderInput
+  ): Promise<DocumentFolder> {
+    const parsed = updateDocumentFolderSchema.parse(patch);
+    const dataset = await loadDemoDataset();
+    const existingFolders = dataset.documentFolders ?? [];
+    const target = existingFolders.find((f) => f.id === id);
+    if (!target) {
+      throw new Error("Không tìm thấy thư mục.");
+    }
+
+    if (parsed.parent_folder_id !== undefined && parsed.parent_folder_id !== null) {
+      const courseFolders = existingFolders.filter(
+        (f) => f.course_id === target.course_id
+      );
+      if (!courseFolders.some((f) => f.id === parsed.parent_folder_id)) {
+        throw new Error("Thư mục đích không tồn tại.");
+      }
+      if (isFolderDescendant(courseFolders, parsed.parent_folder_id, id)) {
+        throw new Error("Không thể chuyển thư mục vào chính nó hoặc thư mục con.");
+      }
+    }
+
+    const updated: DocumentFolder = {
+      ...target,
+      ...(parsed.name !== undefined ? { name: parsed.name } : {}),
+      ...(parsed.parent_folder_id !== undefined
+        ? { parent_folder_id: parsed.parent_folder_id }
+        : {}),
+      ...(parsed.order_index !== undefined
+        ? { order_index: parsed.order_index }
+        : {}),
+      updated_at: new Date().toISOString(),
+    };
+
+    await saveDemoDataset({
+      ...dataset,
+      documentFolders: existingFolders.map((f) => (f.id === id ? updated : f)),
+    });
+
+    return updated;
+  }
+
+  async deleteDocumentFolder(id: string): Promise<void> {
+    const dataset = await loadDemoDataset();
+    const existingFolders = dataset.documentFolders ?? [];
+    const target = existingFolders.find((f) => f.id === id);
+    if (!target) return;
+
+    const fallbackParentId = target.parent_folder_id ?? null;
+    const nowIso = new Date().toISOString();
+    markDefaultFoldersSeeded(target.course_id);
+
+    await saveDemoDataset({
+      ...dataset,
+      documentFolders: existingFolders
+        .filter((f) => f.id !== id)
+        .map((f) =>
+          f.parent_folder_id === id
+            ? { ...f, parent_folder_id: fallbackParentId, updated_at: nowIso }
+            : f
+        ),
+      documents: dataset.documents.map((doc) =>
+        doc.folder_id === id
+          ? { ...doc, folder_id: fallbackParentId, updated_at: nowIso }
+          : doc
+      ),
+    });
+  }
+
   async createDocument(input: CreateDocumentInput): Promise<StudyDocument> {
     const parsed = createDocumentSchema.parse(input);
     const dataset = await loadDemoDataset();
@@ -1270,6 +1487,7 @@ export class DemoRepository implements StudyOSRepository {
       user_id: DEMO_USER_ID,
       course_id: parsed.course_id,
       chapter_id: parsed.chapter_id ?? null,
+      folder_id: parsed.folder_id ?? null,
       title: parsed.title,
       file_type: parsed.file_type,
       mime_type: parsed.mime_type,
@@ -1279,6 +1497,8 @@ export class DemoRepository implements StudyOSRepository {
       last_read_page: parsed.last_read_page ?? 1,
       is_snapshot: parsed.is_snapshot ?? false,
       linked_document_id: parsed.linked_document_id ?? null,
+      external_url: parsed.external_url ?? null,
+      link_tag: parsed.link_tag ?? null,
       created_at: nowIso,
       updated_at: nowIso,
     };
@@ -1308,6 +1528,9 @@ export class DemoRepository implements StudyOSRepository {
       ...(parsed.chapter_id !== undefined
         ? { chapter_id: parsed.chapter_id }
         : {}),
+      ...(parsed.folder_id !== undefined
+        ? { folder_id: parsed.folder_id }
+        : {}),
       ...(parsed.page_count !== undefined
         ? { page_count: parsed.page_count }
         : {}),
@@ -1317,6 +1540,10 @@ export class DemoRepository implements StudyOSRepository {
       ...(parsed.linked_document_id !== undefined
         ? { linked_document_id: parsed.linked_document_id }
         : {}),
+      ...(parsed.external_url !== undefined
+        ? { external_url: parsed.external_url }
+        : {}),
+      ...(parsed.link_tag !== undefined ? { link_tag: parsed.link_tag } : {}),
       updated_at: new Date().toISOString(),
     };
 
@@ -1434,20 +1661,38 @@ export class DemoRepository implements StudyOSRepository {
   ): Promise<ChapterWorkspaceData | null> {
     const dataset = await loadDemoDataset();
     const course = dataset.courses.find((c) => c.id === courseId);
-    const chapter = dataset.chapters.find(
-      (ch) => ch.id === chapterId && ch.course_id === courseId
-    );
-    if (!course || !chapter) {
+    if (!course) {
       return null;
     }
 
+    const isGeneral = chapterId === "general";
+    const chapter: Chapter | undefined = isGeneral
+      ? {
+          id: "general",
+          user_id: course.user_id,
+          course_id: course.id,
+          title: "Góc học chung",
+          description: "Không gian học chung cho toàn môn (không cần chia chương)",
+          order_index: 0,
+          status: "in_progress",
+          completed_at: null,
+          created_at: course.created_at,
+        }
+      : dataset.chapters.find(
+          (ch) => ch.id === chapterId && ch.course_id === courseId
+        );
+    if (!chapter) {
+      return null;
+    }
+
+    const targetChapterId = isGeneral ? null : chapterId;
     let nextNotes = dataset.notes;
     let nextCanvasBoards = dataset.canvasBoards;
     let mutated = false;
     const nowIso = new Date().toISOString();
 
     let chapterNotes = nextNotes
-      .filter((n) => n.course_id === courseId && n.chapter_id === chapterId)
+      .filter((n) => n.course_id === courseId && n.chapter_id === targetChapterId)
       .slice()
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
 
@@ -1456,8 +1701,8 @@ export class DemoRepository implements StudyOSRepository {
         id: generateUuid(),
         user_id: DEMO_USER_ID,
         course_id: courseId,
-        chapter_id: chapterId,
-        title: `Ghi chú: ${chapter.title}`,
+        chapter_id: targetChapterId,
+        title: isGeneral ? `Ghi chú chung: ${course.name}` : `Ghi chú: ${chapter.title}`,
         content_json: { type: "doc", content: [{ type: "paragraph" }] },
         content_text: "",
         updated_at: nowIso,
@@ -1469,7 +1714,7 @@ export class DemoRepository implements StudyOSRepository {
     }
 
     let chapterCanvases = nextCanvasBoards
-      .filter((b) => b.course_id === courseId && b.chapter_id === chapterId)
+      .filter((b) => b.course_id === courseId && b.chapter_id === targetChapterId)
       .slice()
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
 
@@ -1478,8 +1723,8 @@ export class DemoRepository implements StudyOSRepository {
         id: generateUuid(),
         user_id: DEMO_USER_ID,
         course_id: courseId,
-        chapter_id: chapterId,
-        title: `Bảng vẽ: ${chapter.title}`,
+        chapter_id: targetChapterId,
+        title: isGeneral ? `Bảng vẽ chung: ${course.name}` : `Bảng vẽ: ${chapter.title}`,
         scene_json: { elements: [], appState: {} },
         updated_at: nowIso,
         created_at: nowIso,
@@ -1501,8 +1746,8 @@ export class DemoRepository implements StudyOSRepository {
       .filter((doc) => doc.course_id === courseId && !doc.is_snapshot)
       .slice()
       .sort((a, b) => {
-        const aMatch = a.chapter_id === chapterId ? 1 : 0;
-        const bMatch = b.chapter_id === chapterId ? 1 : 0;
+        const aMatch = a.chapter_id === targetChapterId ? 1 : 0;
+        const bMatch = b.chapter_id === targetChapterId ? 1 : 0;
         if (aMatch !== bMatch) return bMatch - aMatch;
         return b.updated_at.localeCompare(a.updated_at);
       });
@@ -1511,7 +1756,7 @@ export class DemoRepository implements StudyOSRepository {
       .filter(
         (item) =>
           item.course_id === courseId &&
-          (item.chapter_id === chapterId || item.chapter_id === null)
+          (isGeneral ? true : item.chapter_id === chapterId || item.chapter_id === null)
       )
       .slice()
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -1591,6 +1836,26 @@ export class DemoRepository implements StudyOSRepository {
     return { note: updated, syncState: "demo" };
   }
 
+  async deleteNote(id: string): Promise<void> {
+    const dataset = await loadDemoDataset();
+    await saveDemoDataset({
+      ...dataset,
+      notes: dataset.notes.filter((n) => n.id !== id),
+    });
+  }
+
+  async listCanvasBoards(
+    courseId: string,
+    chapterId: string | null
+  ): Promise<CanvasBoard[]> {
+    const dataset = await loadDemoDataset();
+    const targetChapterId = !chapterId || chapterId === "general" ? null : chapterId;
+    return dataset.canvasBoards
+      .filter((b) => b.course_id === courseId && b.chapter_id === targetChapterId)
+      .slice()
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  }
+
   async createCanvasBoard(input: {
     course_id: string;
     chapter_id?: string | null;
@@ -1662,6 +1927,14 @@ export class DemoRepository implements StudyOSRepository {
     });
 
     return { canvas: updated, syncState: "demo" };
+  }
+
+  async deleteCanvasBoard(id: string): Promise<void> {
+    const dataset = await loadDemoDataset();
+    await saveDemoDataset({
+      ...dataset,
+      canvasBoards: dataset.canvasBoards.filter((b) => b.id !== id),
+    });
   }
 
   async flushOfflineSyncQueue(): Promise<{ syncedCount: number }> {
@@ -2590,6 +2863,107 @@ export class DemoRepository implements StudyOSRepository {
     return sortReviewSchedules(
       nextSchedules.filter((rs) => updateMap.has(rs.id))
     );
+  }
+
+  // ==========================================================================
+  // Study Timer / Pomodoro & Daily Course Goals
+  // ==========================================================================
+
+  async listStudySessions(fromDate: string, toDate: string): Promise<StudySession[]> {
+    const dataset = await loadDemoDataset();
+    return (dataset.studySessions ?? [])
+      .filter((s) => s.study_date >= fromDate && s.study_date <= toDate)
+      .slice()
+      .sort((a, b) => b.ended_at.localeCompare(a.ended_at));
+  }
+
+  async createStudySession(input: CreateStudySessionInput): Promise<StudySession> {
+    const dataset = await loadDemoDataset();
+    const nowIso = new Date().toISOString();
+    const created: StudySession = {
+      id: generateUuid(),
+      user_id: DEMO_USER_ID,
+      course_id: input.course_id,
+      mode: input.mode,
+      phase: input.phase,
+      planned_seconds: Math.max(0, Math.round(input.planned_seconds)),
+      actual_seconds: Math.max(0, Math.round(input.actual_seconds)),
+      started_at: input.started_at,
+      ended_at: input.ended_at,
+      study_date: input.study_date,
+      completed: Boolean(input.completed),
+      created_at: nowIso,
+    };
+
+    await saveDemoDataset({
+      ...dataset,
+      studySessions: [created, ...(dataset.studySessions ?? [])],
+    });
+    return created;
+  }
+
+  async listStudyGoals(dateStr: string): Promise<StudyGoal[]> {
+    const dataset = await loadDemoDataset();
+    return (dataset.studyGoals ?? [])
+      .filter((g) => g.repeat_daily || g.target_date === dateStr)
+      .slice()
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  }
+
+  async upsertStudyGoal(input: UpsertStudyGoalInput): Promise<StudyGoal> {
+    const dataset = await loadDemoDataset();
+    const existingList = dataset.studyGoals ?? [];
+    const nowIso = new Date().toISOString();
+
+    const matched = input.id
+      ? existingList.find((g) => g.id === input.id)
+      : existingList.find(
+          (g) =>
+            g.course_id === input.course_id &&
+            ((input.repeat_daily && g.repeat_daily) || g.target_date === input.target_date)
+        );
+
+    const clampedMinutes = Math.max(5, Math.min(1440, Math.round(input.target_minutes)));
+
+    if (matched) {
+      const updated: StudyGoal = {
+        ...matched,
+        course_id: input.course_id,
+        target_date: input.target_date,
+        repeat_daily: input.repeat_daily,
+        target_minutes: clampedMinutes,
+        updated_at: nowIso,
+      };
+      await saveDemoDataset({
+        ...dataset,
+        studyGoals: existingList.map((g) => (g.id === matched.id ? updated : g)),
+      });
+      return updated;
+    }
+
+    const created: StudyGoal = {
+      id: generateUuid(),
+      user_id: DEMO_USER_ID,
+      course_id: input.course_id,
+      target_date: input.target_date,
+      repeat_daily: input.repeat_daily,
+      target_minutes: clampedMinutes,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+    await saveDemoDataset({
+      ...dataset,
+      studyGoals: [created, ...existingList],
+    });
+    return created;
+  }
+
+  async deleteStudyGoal(id: string): Promise<void> {
+    const dataset = await loadDemoDataset();
+    await saveDemoDataset({
+      ...dataset,
+      studyGoals: (dataset.studyGoals ?? []).filter((g) => g.id !== id),
+    });
   }
 }
 

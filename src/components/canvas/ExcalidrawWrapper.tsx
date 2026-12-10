@@ -2,16 +2,20 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Excalidraw, convertToExcalidrawElements } from "@excalidraw/excalidraw";
-import "@excalidraw/excalidraw/index.css";
 import {
   Cloud,
   CloudOff,
   EyeOff,
+  Grid3x3,
+  Grip,
   Loader2,
   PenLine,
+  Rows3,
   Save,
   Sparkles,
+  Square,
 } from "lucide-react";
+import { toast } from "sonner";
 import type { SnapshotInsertPayload } from "@/components/pdf/PDFViewerWorkspace";
 import { useTheme } from "@/components/providers";
 import { Badge } from "@/components/ui/badge";
@@ -32,6 +36,41 @@ type BinaryFileEntry = Parameters<ExcalidrawAPI["addFiles"]>[0][number];
 type InitialDataType = Exclude<ExcalidrawComponentProps["initialData"], (() => unknown) | undefined>;
 
 export type CanvasSyncBadgeState = "saved" | "saving" | "offline" | "demo" | "dirty" | "error";
+
+export type CanvasPaperPattern = "blank" | "lined" | "grid" | "dots";
+
+const PAPER_PATTERN_OPTIONS: Array<{
+  id: CanvasPaperPattern;
+  label: string;
+  Icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: "blank", label: "Trắng trơn", Icon: Square },
+  { id: "lined", label: "Kẻ ngang", Icon: Rows3 },
+  { id: "grid", label: "Ô vuông", Icon: Grid3x3 },
+  { id: "dots", label: "Chấm dot-grid", Icon: Grip },
+];
+
+function isCanvasPaperPattern(value: unknown): value is CanvasPaperPattern {
+  return value === "blank" || value === "lined" || value === "grid" || value === "dots";
+}
+
+function readInitialPaperPattern(
+  canvasId: string,
+  sceneJson: Record<string, unknown> | null | undefined
+): CanvasPaperPattern {
+  if (sceneJson && isCanvasPaperPattern(sceneJson.paperPattern)) {
+    return sceneJson.paperPattern;
+  }
+  if (typeof window !== "undefined") {
+    try {
+      const saved = window.localStorage.getItem(`tha:canvas-paper:${canvasId}`);
+      if (isCanvasPaperPattern(saved)) return saved;
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return "blank";
+}
 
 export interface ExcalidrawWrapperProps {
   canvas: CanvasBoard;
@@ -65,8 +104,23 @@ export function ExcalidrawWrapper({
   });
   const [localDirty, setLocalDirty] = useState(false);
   const [hydratingImages, setHydratingImages] = useState(false);
+  const [stageSizeReady, setStageSizeReady] = useState(false);
+  const [paperPattern, setPaperPattern] = useState<CanvasPaperPattern>(() =>
+    readInitialPaperPattern(
+      canvas.id,
+      (canvas.scene_json ?? {}) as unknown as Record<string, unknown>
+    )
+  );
+  const paperPatternRef = useRef<CanvasPaperPattern>(paperPattern);
+  paperPatternRef.current = paperPattern;
 
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const gridOverlayRef = useRef<HTMLDivElement | null>(null);
+  const viewportRef = useRef<{ scrollX: number; scrollY: number; zoom: number }>({
+    scrollX: 0,
+    scrollY: 0,
+    zoom: 1,
+  });
   const activeTouchesRef = useRef<Set<number>>(new Set());
   const saveTimerRef = useRef<number | null>(null);
   const isHydratingRef = useRef<boolean>(false);
@@ -74,6 +128,8 @@ export function ExcalidrawWrapper({
   const lastCanvasIdRef = useRef<string>(canvas.id);
   const lastSyncedSceneKeyRef = useRef<string>("");
   const hydratedFilesRef = useRef<Record<string, BinaryFileEntry>>({});
+  const onSnapshotInsertedRef = useRef(onSnapshotInserted);
+  onSnapshotInsertedRef.current = onSnapshotInserted;
   const latestSceneRef = useRef<{
     elements: OnChangeArgs[0];
     appState: OnChangeArgs[1];
@@ -150,6 +206,9 @@ export function ExcalidrawWrapper({
           setLocalDirty(false);
           localDirtyRef.current = false;
           hydratedFilesRef.current = {};
+          const nextPattern = readInitialPaperPattern(canvas.id, rawScene);
+          setPaperPattern(nextPattern);
+          paperPatternRef.current = nextPattern;
         }
         setInitialData(baseSceneData);
         if (excalidrawAPI) {
@@ -197,7 +256,9 @@ export function ExcalidrawWrapper({
           if (fileList.length > 0) {
             isHydratingRef.current = true;
             excalidrawAPI.addFiles(fileList);
-            excalidrawAPI.updateScene(baseSceneData as never);
+            if (!localDirtyRef.current) {
+              excalidrawAPI.updateScene(baseSceneData as never);
+            }
             window.setTimeout(() => {
               isHydratingRef.current = false;
             }, 120);
@@ -280,9 +341,17 @@ export function ExcalidrawWrapper({
     };
   }, [pencilOnly]);
 
+  // Forward-declared later after persistSceneNow
+  const persistSceneNowRef = useRef<(() => Promise<void>) | null>(null);
+
   // Insert PDF Region Snapshot + Source Label into Excalidraw Scene
   useEffect(() => {
-    if (!pendingSnapshot || !excalidrawAPI) return;
+    const container = stageRef.current;
+    if (!pendingSnapshot || !excalidrawAPI || !stageSizeReady || !container) return;
+
+    const containerW = container.clientWidth;
+    const containerH = container.clientHeight;
+    if (containerW <= 0 || containerH <= 0) return;
 
     const fileId = pendingSnapshot.localBlobKey;
     filePointerMetaRef.current[fileId] = {
@@ -291,28 +360,37 @@ export function ExcalidrawWrapper({
       driveFileId: pendingSnapshot.driveFileId,
     };
 
-    excalidrawAPI.addFiles([
-      {
-        id: fileId as BinaryFileEntry["id"],
-        dataURL: pendingSnapshot.dataUrl as BinaryFileEntry["dataURL"],
-        mimeType: pendingSnapshot.mimeType as BinaryFileEntry["mimeType"],
-        created: Date.now(),
-      },
-    ]);
+    const newFileEntry: BinaryFileEntry = {
+      id: fileId as BinaryFileEntry["id"],
+      dataURL: pendingSnapshot.dataUrl as BinaryFileEntry["dataURL"],
+      mimeType: pendingSnapshot.mimeType as BinaryFileEntry["mimeType"],
+      created: Date.now(),
+    };
+
+    isHydratingRef.current = false;
+    excalidrawAPI.refresh();
+    excalidrawAPI.addFiles([newFileEntry]);
 
     const appState = excalidrawAPI.getAppState();
     const zoom = typeof appState.zoom?.value === "number" ? appState.zoom.value : 1;
-    const viewW = (appState.width || 800) / zoom;
-    const viewH = (appState.height || 600) / zoom;
-    const centerX = -(appState.scrollX || 0) + viewW / 2;
-    const centerY = -(appState.scrollY || 0) + viewH / 2;
+    const stageW = containerW > 0 ? containerW : appState.width || 800;
+    const stageH = containerH > 0 ? containerH : appState.height || 520;
+    const viewW = stageW / zoom;
+    const viewH = stageH / zoom;
+    const baseScrollX = appState.scrollX || 0;
+    const baseScrollY = appState.scrollY || 0;
+    const centerX = -baseScrollX + viewW / 2;
+    const centerY = -baseScrollY + viewH / 2;
 
-    const displayW = Math.min(480, Math.max(180, pendingSnapshot.width));
+    const maxFitW = Math.max(160, Math.min(440, viewW - 72));
+    const displayW = Math.min(maxFitW, Math.max(160, pendingSnapshot.width));
     const displayH = Math.round(
       (displayW / Math.max(1, pendingSnapshot.width)) * pendingSnapshot.height
     );
-    const insertX = Math.round(centerX - displayW / 2);
-    const insertY = Math.round(centerY - displayH / 2);
+    const minSafeX = Math.round(-baseScrollX + 48 / zoom);
+    const minSafeY = Math.round(-baseScrollY + 96 / zoom);
+    const insertX = Math.max(minSafeX, Math.round(centerX - displayW / 2));
+    const insertY = Math.max(minSafeY, Math.round(centerY - displayH / 2));
 
     const newElements = convertToExcalidrawElements([
       {
@@ -322,36 +400,67 @@ export function ExcalidrawWrapper({
         width: displayW,
         height: displayH,
         fileId: fileId as BinaryFileEntry["id"],
+        status: "saved",
       },
       {
         type: "text",
         x: insertX,
         y: insertY + displayH + 12,
         text: pendingSnapshot.sourceLabel,
-        fontSize: 16,
+        fontSize: 15,
       },
     ]);
 
     const currentElements = excalidrawAPI.getSceneElements();
+    const nextElements = [...currentElements, ...newElements];
     excalidrawAPI.updateScene({
-      elements: [...currentElements, ...newElements],
+      elements: nextElements,
     });
     excalidrawAPI.scrollToContent(newElements, { fitToContent: false });
 
-    onSnapshotInserted?.();
-  }, [pendingSnapshot, excalidrawAPI, onSnapshotInserted]);
+    const nextAppState = excalidrawAPI.getAppState();
+    const nextFiles = {
+      ...excalidrawAPI.getFiles(),
+      [fileId]: newFileEntry,
+    };
+    latestSceneRef.current = {
+      elements: nextElements,
+      appState: nextAppState,
+      files: nextFiles,
+    };
+    setLocalDirty(true);
+    localDirtyRef.current = true;
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null;
+      void persistSceneNowRef.current?.();
+    }, 150);
 
-  // Keep Excalidraw canvas dimensions synced when container expands/resizes (e.g., Full-Width toggle)
+    onSnapshotInsertedRef.current?.();
+  }, [pendingSnapshot, excalidrawAPI, stageSizeReady]);
+
+  // Keep Excalidraw canvas dimensions synced when container expands/resizes (e.g., Full-Width toggle or Mobile tab switch)
   useEffect(() => {
     const container = stageRef.current;
-    if (!container || !excalidrawAPI || typeof ResizeObserver === "undefined") return;
+    if (!container || typeof ResizeObserver === "undefined") return;
 
+    const syncDimensions = () => {
+      const hasSize = container.clientWidth > 0 && container.clientHeight > 0;
+      setStageSizeReady(hasSize);
+      if (hasSize && excalidrawAPI) {
+        excalidrawAPI.refresh();
+      }
+    };
+
+    syncDimensions();
     let rafId = 0;
     const observer = new ResizeObserver(() => {
       if (rafId) window.cancelAnimationFrame(rafId);
       rafId = window.requestAnimationFrame(() => {
         rafId = 0;
-        excalidrawAPI.refresh();
+        syncDimensions();
       });
     });
 
@@ -361,6 +470,57 @@ export function ExcalidrawWrapper({
       observer.disconnect();
     };
   }, [excalidrawAPI]);
+
+  const applyPaperOverlayStyle = useCallback(
+    (pattern: CanvasPaperPattern, isDark: boolean) => {
+      const el = gridOverlayRef.current;
+      if (!el) return;
+
+      if (pattern === "blank") {
+        el.style.backgroundImage = "none";
+        el.style.backgroundSize = "";
+        el.style.backgroundPosition = "";
+        return;
+      }
+
+      const { scrollX, scrollY, zoom } = viewportRef.current;
+      const safeZoom = Math.max(0.2, zoom || 1);
+      const offsetX = Math.round(scrollX * safeZoom);
+      const offsetY = Math.round(scrollY * safeZoom);
+
+      if (pattern === "lined") {
+        const step = Math.max(12, 32 * safeZoom);
+        const lineColor = isDark
+          ? "rgba(244, 143, 177, 0.22)"
+          : "rgba(148, 163, 184, 0.36)";
+        el.style.backgroundImage = `linear-gradient(to bottom, ${lineColor} 1px, transparent 1px)`;
+        el.style.backgroundSize = `100% ${step}px`;
+        el.style.backgroundPosition = `0px ${offsetY}px`;
+      } else if (pattern === "grid") {
+        const step = Math.max(10, 28 * safeZoom);
+        const lineColor = isDark
+          ? "rgba(244, 143, 177, 0.18)"
+          : "rgba(148, 163, 184, 0.3)";
+        el.style.backgroundImage = `linear-gradient(to right, ${lineColor} 1px, transparent 1px), linear-gradient(to bottom, ${lineColor} 1px, transparent 1px)`;
+        el.style.backgroundSize = `${step}px ${step}px`;
+        el.style.backgroundPosition = `${offsetX}px ${offsetY}px`;
+      } else {
+        const step = Math.max(10, 24 * safeZoom);
+        const dotColor = isDark
+          ? "rgba(244, 143, 177, 0.3)"
+          : "rgba(100, 116, 139, 0.36)";
+        const dotRadius = Math.max(1, 1.35 * Math.min(safeZoom, 1.4));
+        el.style.backgroundImage = `radial-gradient(circle, ${dotColor} ${dotRadius}px, transparent ${dotRadius}px)`;
+        el.style.backgroundSize = `${step}px ${step}px`;
+        el.style.backgroundPosition = `${offsetX}px ${offsetY}px`;
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    applyPaperOverlayStyle(paperPattern, resolvedTheme === "dark");
+  }, [paperPattern, resolvedTheme, applyPaperOverlayStyle]);
 
   const persistSceneNow = useCallback(async () => {
     const snapshot = latestSceneRef.current;
@@ -415,7 +575,10 @@ export function ExcalidrawWrapper({
       );
 
       await onSave({
-        scene_json: cleanedScene,
+        scene_json: {
+          ...cleanedScene,
+          paperPattern: paperPatternRef.current,
+        },
       });
       setLocalDirty(false);
       localDirtyRef.current = false;
@@ -423,6 +586,7 @@ export function ExcalidrawWrapper({
       // Parent handles offline / error state
     }
   }, [onSave]);
+  persistSceneNowRef.current = persistSceneNow;
 
   // Flush pending debounced save on unmount so recent edits or pasted snapshots are not lost
   useEffect(() => {
@@ -435,8 +599,38 @@ export function ExcalidrawWrapper({
     };
   }, [persistSceneNow]);
 
+  // Ctrl/Cmd + S quick save shortcut for Laptop / iPad with hardware keyboard
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "s") return;
+      if (!excalidrawAPI) return;
+      e.preventDefault();
+      if (!latestSceneRef.current) {
+        latestSceneRef.current = {
+          elements: excalidrawAPI.getSceneElements(),
+          appState: excalidrawAPI.getAppState(),
+          files: excalidrawAPI.getFiles(),
+        };
+      }
+      void persistSceneNow().then(() => {
+        toast.success("Đã lưu bảng vẽ!");
+      });
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [excalidrawAPI, persistSceneNow]);
+
   const handleSceneChange = useCallback(
     (elements: OnChangeArgs[0], appState: OnChangeArgs[1], files: OnChangeArgs[2]) => {
+      const nextZoom =
+        typeof appState?.zoom?.value === "number" ? appState.zoom.value : 1;
+      viewportRef.current = {
+        scrollX: typeof appState?.scrollX === "number" ? appState.scrollX : 0,
+        scrollY: typeof appState?.scrollY === "number" ? appState.scrollY : 0,
+        zoom: nextZoom,
+      };
+      applyPaperOverlayStyle(paperPatternRef.current, resolvedTheme === "dark");
+
       if (isHydratingRef.current) return;
 
       latestSceneRef.current = { elements, appState, files };
@@ -452,8 +646,47 @@ export function ExcalidrawWrapper({
         void persistSceneNow();
       }, 1500);
     },
-    [persistSceneNow]
+    [persistSceneNow, applyPaperOverlayStyle, resolvedTheme]
   );
+
+  const handleSelectPaperPattern = (next: CanvasPaperPattern) => {
+    setPaperPattern(next);
+    paperPatternRef.current = next;
+    applyPaperOverlayStyle(next, resolvedTheme === "dark");
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(`tha:canvas-paper:${canvas.id}`, next);
+      } catch {
+        // ignore storage errors
+      }
+    }
+    if (latestSceneRef.current) {
+      setLocalDirty(true);
+      localDirtyRef.current = true;
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+      saveTimerRef.current = window.setTimeout(() => {
+        saveTimerRef.current = null;
+        void persistSceneNow();
+      }, 600);
+    } else if (excalidrawAPI) {
+      latestSceneRef.current = {
+        elements: excalidrawAPI.getSceneElements(),
+        appState: excalidrawAPI.getAppState(),
+        files: excalidrawAPI.getFiles(),
+      };
+      setLocalDirty(true);
+      localDirtyRef.current = true;
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+      saveTimerRef.current = window.setTimeout(() => {
+        saveTimerRef.current = null;
+        void persistSceneNow();
+      }, 600);
+    }
+  };
 
   const handleInsertOcclusionBox = useCallback(() => {
     if (!excalidrawAPI) return;
@@ -504,19 +737,21 @@ export function ExcalidrawWrapper({
       <div
         role="toolbar"
         aria-label="Thanh công cụ Trang viết tay"
-        className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2"
+        className="flex flex-wrap items-center justify-between gap-1.5 border-b border-border bg-card px-2.5 py-2 sm:gap-2 sm:px-3"
       >
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <Button
             type="button"
             size="sm"
             variant={pencilOnly ? "default" : "outline"}
             aria-pressed={pencilOnly}
-            className="min-h-[44px] px-3 text-[14px] font-semibold"
+            aria-label="Chế độ chỉ vẽ bằng bút"
+            title={pencilOnly ? "Chỉ nhận bút cảm ứng (Chống tì tay)" : "Vẽ bằng tay, chuột & bút"}
+            className="min-h-[40px] shrink-0 whitespace-nowrap px-2.5 text-xs font-semibold"
             onClick={() => setPencilOnly((prev) => !prev)}
           >
             <PenLine className="h-4 w-4" />
-            Chỉ vẽ bằng bút: {pencilOnly ? "BẬT" : "TẮT"}
+            Chỉ bút
           </Button>
 
           <Button
@@ -524,11 +759,12 @@ export function ExcalidrawWrapper({
             size="sm"
             variant="secondary"
             disabled={!excalidrawAPI}
-            className="min-h-[44px] bg-accent px-3 text-[14px] font-semibold text-accent-foreground hover:bg-accent/80"
+            title="Thêm ô che nhãn tự kiểm tra"
+            className="min-h-[40px] shrink-0 whitespace-nowrap bg-accent px-2.5 text-xs font-semibold text-accent-foreground hover:bg-accent/80"
             onClick={handleInsertOcclusionBox}
           >
             <EyeOff className="h-4 w-4" />
-            Thêm ô che nhãn
+            Ô che
           </Button>
 
           <Button
@@ -536,54 +772,80 @@ export function ExcalidrawWrapper({
             size="sm"
             variant={localDirty ? "default" : "outline"}
             disabled={!excalidrawAPI || !latestSceneRef.current}
-            className="min-h-[44px] px-3 text-[14px] font-semibold"
+            title="Lưu bảng vẽ"
+            className="min-h-[40px] shrink-0 whitespace-nowrap px-2.5 text-xs font-semibold"
             onClick={() => void persistSceneNow()}
           >
             <Save className="h-4 w-4" />
-            Lưu ngay
+            Lưu
           </Button>
 
-          <span className="hidden text-[13px] text-muted-foreground xl:inline">
-            {pencilOnly
-              ? "Chống tì tay: chỉ nhận Apple Pencil & chuột"
-              : "Vẽ bằng ngón tay, chuột và Apple Pencil"}
-          </span>
+          <div
+            role="group"
+            aria-label="Kiểu nền giấy bảng vẽ"
+            className="inline-flex shrink-0 items-center gap-0.5 rounded-[10px] border border-border bg-muted/45 p-0.5"
+          >
+            {PAPER_PATTERN_OPTIONS.map(({ id, label, Icon }) => {
+              const active = paperPattern === id;
+              return (
+                <Button
+                  key={id}
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  aria-pressed={active}
+                  aria-label={label}
+                  title={`Nền: ${label}`}
+                  onClick={() => handleSelectPaperPattern(id)}
+                  className={cn(
+                    "h-8 w-8 min-h-[32px] min-w-[32px] rounded-[7px] transition-colors",
+                    active
+                      ? "bg-primary text-primary-foreground shadow-xs hover:bg-primary hover:text-primary-foreground"
+                      : "text-muted-foreground hover:bg-background/80 hover:text-foreground"
+                  )}
+                >
+                  <Icon className="h-4 w-4" />
+                </Button>
+              );
+            })}
+          </div>
         </div>
 
-        <div className="flex items-center gap-2" role="status" aria-live="polite">
+        <div className="flex shrink-0 items-center gap-2" role="status" aria-live="polite">
           {hydratingImages && (
             <Badge variant="outline" className="gap-1">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Đang tải ảnh...
+              <span className="hidden sm:inline">Đang tải ảnh...</span>
             </Badge>
           )}
           {effectiveStatus === "saving" && (
             <Badge variant="outline" className="gap-1">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Đang lưu...
+              <span className="hidden sm:inline">Đang lưu...</span>
             </Badge>
           )}
           {effectiveStatus === "dirty" && (
             <Badge variant="outline" className="gap-1 text-muted-foreground">
-              Chưa lưu...
+              <span className="sm:hidden">•</span>
+              <span className="hidden sm:inline">Chưa lưu...</span>
             </Badge>
           )}
           {effectiveStatus === "saved" && (
-            <Badge variant="success" className="gap-1">
+            <Badge variant="success" className="gap-1" title="Đã lưu Cloud">
               <Cloud className="h-3.5 w-3.5" />
-              Đã lưu Cloud
+              <span className="hidden sm:inline">Đã lưu Cloud</span>
             </Badge>
           )}
           {effectiveStatus === "offline" && (
-            <Badge variant="warning" className="gap-1">
+            <Badge variant="warning" className="gap-1" title="Đã lưu trên máy">
               <CloudOff className="h-3.5 w-3.5" />
-              Đã lưu trên máy
+              <span className="hidden sm:inline">Đã lưu trên máy</span>
             </Badge>
           )}
           {effectiveStatus === "demo" && (
-            <Badge variant="secondary" className="gap-1">
+            <Badge variant="secondary" className="gap-1" title="Chế độ dùng thử">
               <Sparkles className="h-3.5 w-3.5" />
-              Chế độ dùng thử
+              <span className="hidden sm:inline">Chế độ dùng thử</span>
             </Badge>
           )}
           {effectiveStatus === "error" && (
@@ -597,20 +859,35 @@ export function ExcalidrawWrapper({
       {/* Excalidraw Canvas Surface */}
       <div
         ref={stageRef}
-        className="relative min-h-[380px] flex-1"
+        className="relative h-[500px] min-h-[420px] flex-1 lg:h-auto lg:min-h-[460px]"
         style={{ touchAction: "none" }}
       >
-        <Excalidraw
-          excalidrawAPI={(api) => setExcalidrawAPI(api)}
-          initialData={initialData}
-          theme={resolvedTheme === "dark" ? "dark" : "light"}
-          onChange={handleSceneChange}
-          UIOptions={{
-            canvasActions: {
-              loadScene: false,
-              export: false,
-            },
-          }}
+        <div className="absolute inset-0">
+          <Excalidraw
+            excalidrawAPI={(api) => setExcalidrawAPI(api)}
+            initialData={initialData}
+            theme={resolvedTheme === "dark" ? "dark" : "light"}
+            onChange={handleSceneChange}
+            onScrollChange={(scrollX, scrollY, zoom) => {
+              viewportRef.current = {
+                scrollX,
+                scrollY,
+                zoom: typeof zoom?.value === "number" ? zoom.value : 1,
+              };
+              applyPaperOverlayStyle(paperPatternRef.current, resolvedTheme === "dark");
+            }}
+            UIOptions={{
+              canvasActions: {
+                loadScene: false,
+                export: false,
+              },
+            }}
+          />
+        </div>
+        <div
+          ref={gridOverlayRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-[2]"
         />
       </div>
     </section>

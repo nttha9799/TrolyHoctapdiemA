@@ -1,5 +1,6 @@
 import {
   computeLevelAndStage,
+  computeTimerGoalBaseXp,
   createDefaultMascotProfile,
   diffStudyDays,
   GAMIFICATION_RULES,
@@ -460,6 +461,47 @@ export function evaluateAndApplyDemoAction(
           sourceKey: `lesson_prep:${payload.entityId}`,
           requestedBaseXp: 10,
           dailyLimit: 3,
+        },
+        now
+      );
+    }
+
+    case "online_checkin_3m": {
+      return applyAwardToDemoState(
+        prevState,
+        {
+          actionType: "online_checkin_3m",
+          sourceKey: `online_checkin:${studyDate}`,
+          requestedBaseXp: 15,
+          dailyLimit: 1,
+          metadata: { active_seconds: 180 },
+        },
+        now
+      );
+    }
+
+    case "timer_goal_reached": {
+      const targetMin = payload.targetMinutes ?? 0;
+      const baseXp = computeTimerGoalBaseXp(targetMin);
+      if (baseXp <= 0) {
+        return {
+          nextState: prevState,
+          response: {
+            status: "quality_gate_failed",
+            awarded_xp: 0,
+            message: "Mục tiêu tối thiểu 30 phút mới được tính thưởng EXP.",
+            snapshot: toSnapshot(prevState, now),
+          },
+        };
+      }
+      return applyAwardToDemoState(
+        prevState,
+        {
+          actionType: "timer_goal_reached",
+          sourceKey: `timer_goal:${payload.entityId}`,
+          requestedBaseXp: baseXp,
+          dailyLimit: 10,
+          metadata: { target_minutes: targetMin },
         },
         now
       );

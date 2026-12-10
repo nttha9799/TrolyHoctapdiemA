@@ -225,7 +225,7 @@ function LoginFormInner() {
       <div className="mx-auto flex w-full max-w-5xl items-center justify-between">
         <div className="flex items-center gap-2.5">
           <img
-            src="/icons/logo-mark.png"
+            src="/icons/icon-192.png"
             alt="Logo THA"
             width={40}
             height={40}
@@ -265,8 +265,8 @@ function LoginFormInner() {
               Học sâu, ghi chú dễ dàng và ôn thi không xao nhãng
             </h1>
             <p className="text-[15px] leading-relaxed text-muted-foreground sm:text-[16px]">
-              Theo dõi lịch học – lịch đi viện, đọc giáo trình kể cả khi mất mạng, viết vẽ bằng bút
-              Apple Pencil và tự động nhắc ôn bài trước kỳ thi.
+              Theo dõi lịch học, đọc giáo trình kể cả khi mất mạng, ghi chú trực tiếp và tự động
+              nhắc ôn bài trước kỳ thi.
             </p>
           </div>
 
@@ -292,13 +292,13 @@ function LoginFormInner() {
                 disabled={loadingAction !== null}
                 className="min-h-[48px] w-full justify-between text-[15px] font-semibold"
               >
-                <span className="flex items-center gap-2">
+                <span className="flex min-w-0 items-center gap-2">
                   {loadingAction === "demo" ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
                   ) : (
-                    <Sparkles className="h-4 w-4" />
+                    <Sparkles className="h-4 w-4 shrink-0" />
                   )}
-                  Bắt đầu dùng thử ngay (Dữ liệu mẫu Điều dưỡng)
+                  <span className="truncate">Dùng thử ngay</span>
                 </span>
                 <ArrowRight className="h-4 w-4 shrink-0" />
               </Button>
@@ -311,7 +311,7 @@ function LoginFormInner() {
           <CardHeader>
             <CardTitle className="text-[20px]">Đăng nhập tài khoản cá nhân</CardTitle>
             <CardDescription className="text-[15px]">
-              Đăng nhập để đồng bộ bài học giữa Laptop &amp; iPad và kết nối Google Drive.
+              Đăng nhập để đồng bộ bài học trên mọi thiết bị và kết nối Google Drive.
             </CardDescription>
           </CardHeader>
 
@@ -398,7 +398,7 @@ function LoginFormInner() {
               </div>
               <div className="relative flex justify-center text-xs uppercase">
                 <span className="bg-card px-2.5 text-muted-foreground">
-                  Hoặc Email Google &amp; Mật khẩu app
+                  Hoặc đăng nhập bằng Email
                 </span>
               </div>
             </div>
@@ -496,7 +496,7 @@ function LoginFormInner() {
                     disabled={!supabaseReady || loadingAction !== null}
                   >
                     {loadingAction === "signin" && <Loader2 className="h-4 w-4 animate-spin" />}
-                    Đăng nhập bằng Email &amp; Mật khẩu
+                    Đăng nhập
                   </Button>
                 </form>
               </TabsContent>
@@ -569,7 +569,7 @@ function LoginFormInner() {
 
       {/* Footer */}
       <p className="mx-auto w-full max-w-5xl text-center text-[13px] text-muted-foreground">
-        THA - Thietbi Hotro diemA (T · Terminal · H · Helping · A · Apparatus) — thiết kế riêng cho Laptop và iPad Mini 7.
+        THA - Thietbi Hotro diemA (T · Terminal · H · Helping · A · Apparatus)
       </p>
     </div>
   );

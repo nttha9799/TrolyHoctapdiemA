@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   CheckCircle2,
@@ -29,6 +29,7 @@ import { cn } from "@/lib/utils";
 
 interface MascotBentoCardProps {
   hasDueReviews?: boolean;
+  variant?: "full" | "mini";
 }
 
 function getAnimationClass(idle: MascotIdleAnimation, reduceMotion: boolean): string {
@@ -43,7 +44,10 @@ function getAnimationClass(idle: MascotIdleAnimation, reduceMotion: boolean): st
   }
 }
 
-export function MascotBentoCard({ hasDueReviews = false }: MascotBentoCardProps) {
+export function MascotBentoCard({
+  hasDueReviews = false,
+  variant = "full",
+}: MascotBentoCardProps) {
   const {
     snapshot,
     isDemoMode,
@@ -77,8 +81,37 @@ export function MascotBentoCard({ hasDueReviews = false }: MascotBentoCardProps)
       ? stageMeta.dialogues[dialogueIdx % stageMeta.dialogues.length]
       : "";
 
+  useEffect(() => {
+    const count = stageMeta.dialogues.length;
+    if (typeof window === "undefined" || count <= 1) return;
+    const storageKey = `tha:mascot-quote-idx:${profile.current_stage}`;
+    try {
+      const raw = window.sessionStorage.getItem(storageKey);
+      const parsed = raw !== null ? Number.parseInt(raw, 10) : Number.NaN;
+      const nextIdx = Number.isFinite(parsed) && parsed >= 0 ? (parsed + 1) % count : 0;
+      window.sessionStorage.setItem(storageKey, String(nextIdx));
+      setDialogueIdx(nextIdx);
+    } catch {
+      // sessionStorage may be unavailable in restricted contexts
+    }
+  }, [profile.current_stage, stageMeta.dialogues.length]);
+
   const handleCycleDialogue = () => {
-    setDialogueIdx((prev) => prev + 1);
+    setDialogueIdx((prev) => {
+      const count = stageMeta.dialogues.length;
+      const next = count > 0 ? (prev + 1) % count : prev + 1;
+      if (typeof window !== "undefined") {
+        try {
+          window.sessionStorage.setItem(
+            `tha:mascot-quote-idx:${profile.current_stage}`,
+            String(next)
+          );
+        } catch {
+          // ignore
+        }
+      }
+      return next;
+    });
   };
 
   const handleQuickReviewScroll = () => {
@@ -89,47 +122,182 @@ export function MascotBentoCard({ hasDueReviews = false }: MascotBentoCardProps)
     }
   };
 
-  return (
-    <section
-      aria-label="Linh vật đồng hành học tập"
-      className="rounded-3xl border border-border bg-card p-4 shadow-sm sm:p-5"
-    >
-      <div className="flex flex-row items-center gap-4 lg:gap-6">
-        {/* Mascot Artwork + Speech Bubble */}
-        <div className="flex shrink-0 flex-col items-center">
+  if (variant === "mini") {
+    return (
+      <section
+        aria-label="Linh vật đồng hành học tập"
+        className="rounded-2xl border border-border bg-card px-4 py-3 shadow-sm"
+      >
+        <div className="flex items-center gap-3.5">
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
             aria-label={`Xem hồ sơ ${stageMeta.name}`}
-            className="group relative flex h-24 w-24 items-center justify-center rounded-2xl border border-border/70 bg-background/70 p-1.5 transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-[136px] lg:w-[136px]"
+            className="group relative flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-border/80 bg-secondary/45 p-1 transition-colors hover:border-primary/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <img
               src={stageMeta.asset}
               alt={stageMeta.name}
-              width={128}
-              height={128}
+              width={52}
+              height={52}
               className={cn(
-                "h-full w-full object-contain transition-transform group-hover:scale-[1.03]",
+                "h-full w-full object-contain transition-transform group-hover:scale-105",
                 getAnimationClass(stageMeta.idleAnimation, reduceMotion)
               )}
             />
           </button>
 
-          {currentDialogue && (
-            <button
-              type="button"
-              onClick={handleCycleDialogue}
-              title="Bấm để mèo nói câu khác"
-              className="mt-2 hidden max-w-[168px] rounded-xl border border-border/80 bg-secondary/45 px-2.5 py-1 text-center text-[11px] font-medium leading-snug text-muted-foreground transition-colors hover:bg-secondary/80 lg:block"
-            >
-              “{currentDialogue}”
-            </button>
-          )}
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <div className="flex min-w-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(true)}
+                  className="truncate font-heading text-[15px] font-extrabold text-foreground hover:text-primary"
+                >
+                  {stageMeta.name}
+                </button>
+                <Badge
+                  variant="default"
+                  className="bg-primary px-2 py-0.5 font-mono text-xs font-bold text-primary-foreground"
+                >
+                  Lv.{calc.level}
+                </Badge>
+              </div>
+
+              <div className="flex items-center gap-1.5 text-xs">
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#FFD166]/70 bg-[#FFD166]/20 px-2 py-0.5 font-semibold text-amber-950 dark:text-amber-100">
+                  <Flame className="h-3 w-3 text-primary" />
+                  {profile.current_streak}d
+                </span>
+                {checkedInToday ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                    <CheckCircle2 className="h-3 w-3" />
+                    Đã điểm danh
+                  </span>
+                ) : (
+                  <span className="hidden text-xs font-medium text-muted-foreground sm:inline">
+                    +{dailyCheckinRemaining} XP nữa để điểm danh
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <div className="h-2 flex-1 overflow-hidden rounded-full bg-secondary">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#D95C8A] to-[#FFD166] transition-[width] duration-300"
+                  style={{ width: `${calc.progressPercent}%` }}
+                />
+              </div>
+              <span className="shrink-0 font-mono text-xs font-semibold text-muted-foreground tabular-nums">
+                {calc.xpIntoLevel}/{calc.xpRequiredForLevel} XP
+              </span>
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(true)}
+                className="hidden shrink-0 text-xs font-semibold text-primary hover:underline sm:inline"
+              >
+                Chi tiết →
+              </button>
+            </div>
+          </div>
         </div>
 
-        {/* Mascot Stats & Progress */}
+        {isDemoMode && (
+          <div className="mt-2.5 border-t border-border/60 pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setDemoToolsOpen((prev) => !prev)}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-amber-800 hover:underline dark:text-amber-300"
+              >
+                <FlaskConical className="h-3 w-3" />
+                Test nhanh (Demo)
+                {demoToolsOpen ? (
+                  <ChevronUp className="h-3 w-3" />
+                ) : (
+                  <ChevronDown className="h-3 w-3" />
+                )}
+              </button>
+
+              {demoToolsOpen && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => demoTestGrantXp(25)}
+                    className="h-7 rounded-lg px-2 text-xs"
+                  >
+                    +25 XP
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => demoTestGrantXp(150)}
+                    className="h-7 rounded-lg px-2 text-xs"
+                  >
+                    +150 XP
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={demoTestEvolveNext}
+                    className="h-7 rounded-lg px-2 text-xs"
+                  >
+                    <Zap className="h-3 w-3 text-primary" />
+                    Tiến hóa
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={demoTestReset}
+                    className="h-7 rounded-lg px-2 text-xs text-muted-foreground"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Reset
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  return (
+    <section
+      aria-label="Linh vật đồng hành học tập"
+      className="rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5"
+    >
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-5">
+        {/* Larger Mascot Artwork */}
+        <button
+          type="button"
+          onClick={() => setDrawerOpen(true)}
+          aria-label={`Xem hồ sơ ${stageMeta.name}`}
+          className="group relative flex h-24 w-24 shrink-0 items-center justify-center self-center rounded-2xl border border-border/80 bg-secondary/45 p-1.5 transition-colors hover:border-primary/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-28 sm:w-28"
+        >
+          <img
+            src={stageMeta.asset}
+            alt={stageMeta.name}
+            width={112}
+            height={112}
+            className={cn(
+              "h-full w-full object-contain transition-transform group-hover:scale-105",
+              getAnimationClass(stageMeta.idleAnimation, reduceMotion)
+            )}
+          />
+        </button>
+
+        {/* Right Column: Header + Full Quote + Compact Short XP Bar */}
         <div className="min-w-0 flex-1 space-y-2.5">
-          {/* Line 1: Stage Name + Lv Badge + Streak + Freeze */}
+          {/* Top Row: Stage Name + Lv + Streak + Check-in */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -148,86 +316,71 @@ export function MascotBentoCard({ hasDueReviews = false }: MascotBentoCardProps)
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="inline-flex items-center gap-1 rounded-full border border-[#FFD166]/70 bg-[#FFD166]/20 px-2.5 py-0.5 font-semibold text-amber-950 dark:text-amber-100">
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#FFD166]/70 bg-[#FFD166]/20 px-2 py-0.5 font-semibold text-amber-950 dark:text-amber-100">
                 <Flame className="h-3.5 w-3.5 text-primary" />
-                {profile.current_streak} ngày · x{multiplier.toFixed(1)}
+                {profile.current_streak}d · x{multiplier.toFixed(1)}
               </span>
               <span
-                title="Lá chắn bảo hiểm chuỗi học (tự kích hoạt khi lỡ nghỉ 1–2 ngày)"
+                title="Lá chắn bảo hiểm chuỗi học"
                 className="inline-flex items-center gap-1 rounded-full border border-border bg-background/80 px-2 py-0.5 font-medium text-muted-foreground"
               >
-                <Shield className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                <Shield className="h-3 w-3 text-sky-600 dark:text-sky-400" />
                 {profile.streak_freezes}/2
               </span>
+              {checkedInToday ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                  <CheckCircle2 className="h-3 w-3" />
+                  Đã điểm danh
+                </span>
+              ) : (
+                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
+                  +{dailyCheckinRemaining} XP
+                </span>
+              )}
             </div>
           </div>
 
-          {/* Line 2: Level XP Progress Bar */}
-          <div className="space-y-1">
-            <div className="h-2.5 w-full overflow-hidden rounded-full bg-secondary">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-[#BC3461] to-[#FFD166] transition-[width] duration-300"
-                style={{ width: `${calc.progressPercent}%` }}
-              />
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
-              <span className="font-medium text-foreground/90">
-                {calc.xpIntoLevel} / {calc.xpRequiredForLevel} XP{" "}
-                <span className="text-muted-foreground">
-                  (Còn {calc.xpToNext} XP nữa lên Lv. {calc.level + 1})
-                </span>
-              </span>
-              <span className="font-mono text-[11px] font-semibold text-muted-foreground">
-                Hôm nay: {todayBaseXp}/{GAMIFICATION_RULES.dailyBaseXpCap} Base XP
-              </span>
-            </div>
-          </div>
+          {/* Full Prominent Mascot Quote (always visible, never truncated) */}
+          {currentDialogue && (
+            <button
+              type="button"
+              onClick={handleCycleDialogue}
+              title="Bấm để mèo nói câu khác"
+              className="w-full rounded-2xl border border-primary/25 bg-secondary/50 px-3.5 py-2.5 text-left transition-colors hover:bg-secondary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <p className="text-[15px] font-bold leading-snug text-foreground sm:text-base">
+                “{currentDialogue}”
+              </p>
+            </button>
+          )}
 
-          {/* Line 3: NO-SPOILER Next Evolution ETA */}
-          <p className="text-xs font-medium text-muted-foreground sm:text-[13px]">
-            {nextTarget ? (
-              <>
-                Còn{" "}
-                <strong className="font-bold text-foreground">
-                  {nextTarget.xpRemaining.toLocaleString("vi-VN")} XP
-                </strong>{" "}
-                để tiến hóa sang giai đoạn tiếp theo (Lv. {nextTarget.nextLevel}){" "}
-                <span className="hidden sm:inline">
-                  ≈ {nextTarget.estimatedDays} ngày giữ Streak
-                </span>
-              </>
-            ) : (
-              <span className="inline-flex items-center gap-1 font-semibold text-primary">
-                <Sparkles className="h-3.5 w-3.5 text-[#FFD166]" />
-                Đã đạt cảnh giới tiến hóa tối thượng ✨
-              </span>
-            )}
-          </p>
-
-          {/* Line 4: Proof-of-Study Check-in + Quick Study CTA */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-            {checkedInToday ? (
-              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                <span className="inline-flex items-center gap-1.5">
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  Đã điểm danh hôm nay ✓
-                </span>
-                {reachedDailyCap && (
-                  <span className="rounded-full bg-[#FFD166]/20 px-2 py-0.5 text-[11px] font-medium text-amber-900 dark:text-amber-200">
-                    Mèo đã no kiến thức (150/150 Base XP), giữ sức mai học tiếp nhé!
-                  </span>
-                )}
+          {/* Compact Short XP Bar + Quick Links */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="h-2 w-28 overflow-hidden rounded-full bg-secondary sm:w-40">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#D95C8A] to-[#FFD166] transition-[width] duration-300"
+                  style={{ width: `${calc.progressPercent}%` }}
+                />
               </div>
-            ) : (
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="font-medium text-muted-foreground">
-                  Còn{" "}
-                  <strong className="font-bold text-primary">
-                    {dailyCheckinRemaining}/{GAMIFICATION_RULES.proofOfStudyCheckinBaseXp} Base XP
-                  </strong>{" "}
-                  để điểm danh hôm nay
+              <span className="font-mono text-xs font-semibold text-foreground/90 tabular-nums">
+                {calc.xpIntoLevel}/{calc.xpRequiredForLevel} XP
+              </span>
+              {nextTarget ? (
+                <span className="hidden text-xs text-muted-foreground sm:inline">
+                  · Còn {nextTarget.xpRemaining.toLocaleString("vi-VN")} XP
                 </span>
-                {hasDueReviews ? (
+              ) : (
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary">
+                  <Sparkles className="h-3 w-3 text-[#FFD166]" />
+                  Tối thượng
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              {!checkedInToday && (
+                hasDueReviews ? (
                   <Button
                     type="button"
                     size="sm"
@@ -235,7 +388,7 @@ export function MascotBentoCard({ hasDueReviews = false }: MascotBentoCardProps)
                     onClick={handleQuickReviewScroll}
                     className="h-7 rounded-full px-2.5 text-xs"
                   >
-                    Ôn bài ngay
+                    Ôn bài
                   </Button>
                 ) : (
                   <Link href="/exams">
@@ -245,21 +398,26 @@ export function MascotBentoCard({ hasDueReviews = false }: MascotBentoCardProps)
                       variant="outline"
                       className="h-7 rounded-full px-2.5 text-xs"
                     >
-                      Vào luyện tập
+                      Luyện tập
                     </Button>
                   </Link>
-                )}
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(true)}
-              className="text-xs font-semibold text-primary hover:underline"
-            >
-              Xem hồ sơ & Nhật ký XP →
-            </button>
+                )
+              )}
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(true)}
+                className="text-xs font-semibold text-primary hover:underline"
+              >
+                Chi tiết →
+              </button>
+            </div>
           </div>
+
+          {checkedInToday && reachedDailyCap && (
+            <p className="text-xs font-medium text-amber-800 dark:text-amber-200">
+              Đã đạt giới hạn 150/150 Base XP hôm nay.
+            </p>
+          )}
         </div>
       </div>
 

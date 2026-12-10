@@ -7,6 +7,7 @@ import { MotionConfig } from "framer-motion";
 import { AlertTriangle, BookmarkCheck, Loader2, Play, Send } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { MascotProvider } from "@/components/mascot/MascotContext";
+import { StudyTimerProvider } from "@/components/timer/StudyTimerContext";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -256,7 +257,7 @@ export function ExamGuardProvider({ children }: { children: React.ReactNode }) {
               ) : (
                 <BookmarkCheck className="h-4 w-4 text-primary" />
               )}
-              Lưu tạm &amp; Rời đi
+              Lưu rồi rời đi
             </Button>
 
             <Button
@@ -490,8 +491,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
           <ThemeContext.Provider value={value}>
             <ExamGuardProvider>
               <MascotProvider>
-                {children}
-                <Toaster richColors position="top-right" theme={resolvedTheme} />
+                <StudyTimerProvider>
+                  {children}
+                  <Toaster richColors position="top-right" theme={resolvedTheme} />
+                </StudyTimerProvider>
               </MascotProvider>
             </ExamGuardProvider>
           </ThemeContext.Provider>

@@ -6,7 +6,10 @@ export type SfxName =
   | "submit"
   | "timeup"
   | "xp"
-  | "evolve";
+  | "evolve"
+  | "bell_break"
+  | "bell_resume"
+  | "bell_goal";
 export type MotionPreference = "auto" | "on" | "off";
 
 export const THA_SOUND_STORAGE_KEY = "tha_sound_enabled";
@@ -106,6 +109,14 @@ function getAudioContext(): AudioContext | null {
   }
 
   return sharedAudioCtx;
+}
+
+/**
+ * Unlocks / resumes the shared Web Audio context directly inside a user gesture
+ * (e.g., pressing Start on the Study Timer) so countdown completion bells play cleanly on iOS/Safari.
+ */
+export function unlockAudioContext(): void {
+  void getAudioContext();
 }
 
 function scheduleTone(
@@ -305,6 +316,61 @@ export function playSfx(name: SfxName, options?: { force?: boolean }): boolean {
           gain: 0.095,
           type: "sine",
         });
+        break;
+      case "bell_break":
+        // Two warm gentle chime strikes: E5 -> B4
+        scheduleTone(ctx, {
+          startOffset: 0,
+          duration: 0.28,
+          freqStart: 659.25,
+          gain: 0.11,
+          type: "sine",
+        });
+        scheduleTone(ctx, {
+          startOffset: 0.24,
+          duration: 0.42,
+          freqStart: 493.88,
+          gain: 0.11,
+          type: "sine",
+        });
+        scheduleTone(ctx, {
+          startOffset: 0.68,
+          duration: 0.45,
+          freqStart: 659.25,
+          gain: 0.08,
+          type: "sine",
+        });
+        break;
+      case "bell_resume":
+        // Three rising notes to welcome back to a new study session: C5 -> E5 -> G5
+        scheduleTone(ctx, {
+          startOffset: 0,
+          duration: 0.16,
+          freqStart: 523.25,
+          gain: 0.1,
+          type: "triangle",
+        });
+        scheduleTone(ctx, {
+          startOffset: 0.15,
+          duration: 0.16,
+          freqStart: 659.25,
+          gain: 0.1,
+          type: "triangle",
+        });
+        scheduleTone(ctx, {
+          startOffset: 0.3,
+          duration: 0.35,
+          freqStart: 783.99,
+          gain: 0.11,
+          type: "sine",
+        });
+        break;
+      case "bell_goal":
+        // Uplifting 4-note chord arpeggio on completing today's course goal
+        scheduleTone(ctx, { startOffset: 0, duration: 0.14, freqStart: 523.25, gain: 0.09, type: "sine" });
+        scheduleTone(ctx, { startOffset: 0.11, duration: 0.14, freqStart: 659.25, gain: 0.09, type: "sine" });
+        scheduleTone(ctx, { startOffset: 0.22, duration: 0.14, freqStart: 783.99, gain: 0.1, type: "sine" });
+        scheduleTone(ctx, { startOffset: 0.33, duration: 0.45, freqStart: 1046.5, gain: 0.11, type: "sine" });
         break;
     }
     return true;

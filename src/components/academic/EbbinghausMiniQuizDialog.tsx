@@ -230,7 +230,7 @@ export function EbbinghausMiniQuizDialog({
                   Chương này chưa có câu hỏi trắc nghiệm nào
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  Bạn có thể mở Ghi chú &amp; PDF của chương để ôn lại, sau đó chấm mức độ nhớ ngay trên Dashboard.
+                  Bạn có thể mở tài liệu chương để ôn lại, sau đó chấm mức độ nhớ ngay trên Dashboard.
                 </p>
               </div>
               <div className="flex flex-wrap justify-center gap-2 pt-1">
@@ -238,7 +238,7 @@ export function EbbinghausMiniQuizDialog({
                   <Link href={`/courses/${course.id}/workspace/${chapter.id}`}>
                     <Button variant="outline" className="min-h-[44px]">
                       <FileText className="h-4 w-4" />
-                      Mở Ghi chú &amp; PDF
+                      Vào học
                       <ArrowUpRight className="h-4 w-4" />
                     </Button>
                   </Link>
@@ -283,7 +283,7 @@ export function EbbinghausMiniQuizDialog({
                         )}
                       >
                         <span className="text-xs font-bold">{action.label}</span>
-                        <span className="text-[10px] opacity-85">{action.hint}</span>
+                        <span className="text-[12px] opacity-85">{action.hint}</span>
                       </button>
                     ))}
                   </div>
@@ -315,7 +315,7 @@ export function EbbinghausMiniQuizDialog({
                       <Badge variant="outline">Chọn nhiều đáp án</Badge>
                     )}
                     {currentQuestion.source_page && (
-                      <Badge variant="secondary" className="font-mono text-[11px]">
+                      <Badge variant="secondary" className="font-mono text-xs">
                         {currentQuestion.source_page}
                       </Badge>
                     )}

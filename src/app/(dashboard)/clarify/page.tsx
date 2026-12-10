@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -156,12 +156,20 @@ function formatChapterTargetLabel(chapter: Chapter | null): string {
   return `Chương ${chapter.order_index + 1}`;
 }
 
-export default function ClarifyTrackerPage() {
+function ClarifyTrackerInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const initialCourseId = searchParams.get("courseId");
   const queryClient = useQueryClient();
   const { awardAction } = useMascot();
 
-  const [courseFilter, setCourseFilter] = useState<string>("all");
+  const [courseFilter, setCourseFilter] = useState<string>(initialCourseId || "all");
+
+  useEffect(() => {
+    if (initialCourseId) {
+      setCourseFilter(initialCourseId);
+    }
+  }, [initialCourseId]);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [priorityFilter, setPriorityFilter] = useState<PriorityFilter>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -246,8 +254,8 @@ export default function ClarifyTrackerPage() {
       invalidateAll(saved.course_id);
       toast.success(
         vars.id
-          ? "Đã cập nhật mục cần làm rõ."
-          : "Đã thêm thắc mắc vào danh sách làm rõ."
+          ? "Đã cập nhật thắc mắc."
+          : "Đã thêm thắc mắc mới."
       );
       if (saved.status === "resolved") {
         void awardAction(
@@ -320,7 +328,7 @@ export default function ClarifyTrackerPage() {
     onSuccess: (deleted) => {
       setDeleteTarget(null);
       invalidateAll(deleted.course_id);
-      toast.success("Đã xóa mục cần làm rõ.");
+      toast.success("Đã xóa thắc mắc.");
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : "Không thể xóa mục này.");
@@ -447,12 +455,8 @@ export default function ClarifyTrackerPage() {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1.5">
             <h1 className="font-heading text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-              Kiến thức cần làm rõ
+              Thắc mắc
             </h1>
-            <p className="max-w-2xl text-sm text-muted-foreground">
-              Theo dõi các khái niệm chưa hiểu từ giáo trình PDF, gắn Deep-link về đúng trang gốc
-              và chuyển lời giải đáp thành Ghi chú chương chỉ với 1 chạm.
-            </p>
           </div>
 
           <Button
@@ -472,12 +476,12 @@ export default function ClarifyTrackerPage() {
       {/* Filter Bar */}
       <Card>
         <CardContent className="p-4 sm:p-5">
-          <search aria-label="Lọc và tìm kiếm kiến thức cần làm rõ" className="space-y-4">
+          <search aria-label="Lọc và tìm kiếm thắc mắc" className="space-y-4">
             <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
               {/* Search input */}
               <div className="relative md:col-span-7">
                 <label htmlFor="clarify-search-input" className="sr-only">
-                  Tìm kiếm câu hỏi hoặc khái niệm cần làm rõ
+                  Tìm kiếm thắc mắc
                 </label>
                 <Search
                   aria-hidden="true"
@@ -530,64 +534,68 @@ export default function ClarifyTrackerPage() {
 
             {/* Status Pills + Priority Pills */}
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <div
-                role="group"
-                aria-label="Lọc theo trạng thái"
-                className="flex flex-wrap items-center gap-1.5"
-              >
-                <span className="mr-1 text-xs font-medium text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-medium text-muted-foreground">
                   Trạng thái:
                 </span>
-                {STATUS_PILLS.map((pill) => {
-                  const active = statusFilter === pill.value;
-                  return (
-                    <button
-                      key={pill.value}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setStatusFilter(pill.value)}
-                      className={cn(
-                        "inline-flex min-h-[44px] items-center rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        active
-                          ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                          : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
-                      )}
-                    >
-                      {pill.label}
-                    </button>
-                  );
-                })}
+                <div
+                  role="group"
+                  aria-label="Lọc theo trạng thái"
+                  className="inline-flex flex-wrap items-center gap-0.5 rounded-[10px] border border-border bg-muted/45 p-1"
+                >
+                  {STATUS_PILLS.map((pill) => {
+                    const active = statusFilter === pill.value;
+                    return (
+                      <button
+                        key={pill.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setStatusFilter(pill.value)}
+                        className={cn(
+                          "inline-flex h-9 items-center rounded-[7px] px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-8",
+                          active
+                            ? "bg-primary text-primary-foreground shadow-xs"
+                            : "text-muted-foreground hover:bg-background/80 hover:text-foreground"
+                        )}
+                      >
+                        {pill.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
-              <div
-                role="group"
-                aria-label="Lọc theo mức độ ưu tiên"
-                className="flex flex-wrap items-center gap-1.5"
-              >
-                <span className="mr-1 text-xs font-medium text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-medium text-muted-foreground">
                   Ưu tiên:
                 </span>
-                {PRIORITY_PILLS.map((pill) => {
-                  const active = priorityFilter === pill.value;
-                  return (
-                    <button
-                      key={pill.value}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setPriorityFilter(pill.value)}
-                      className={cn(
-                        "inline-flex min-h-[44px] items-center rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        active
-                          ? pill.value === "urgent"
-                            ? "border-red-500 bg-red-600 text-white shadow-sm"
-                            : "border-primary bg-primary/15 text-primary"
-                          : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
-                      )}
-                    >
-                      {pill.label}
-                    </button>
-                  );
-                })}
+                <div
+                  role="group"
+                  aria-label="Lọc theo mức độ ưu tiên"
+                  className="inline-flex flex-wrap items-center gap-0.5 rounded-[10px] border border-border bg-muted/45 p-1"
+                >
+                  {PRIORITY_PILLS.map((pill) => {
+                    const active = priorityFilter === pill.value;
+                    return (
+                      <button
+                        key={pill.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setPriorityFilter(pill.value)}
+                        className={cn(
+                          "inline-flex h-9 items-center rounded-[7px] px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-8",
+                          active
+                            ? pill.value === "urgent"
+                              ? "bg-red-600 text-white shadow-xs"
+                              : "bg-primary text-primary-foreground shadow-xs"
+                            : "text-muted-foreground hover:bg-background/80 hover:text-foreground"
+                        )}
+                      >
+                        {pill.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </search>
@@ -601,7 +609,7 @@ export default function ClarifyTrackerPage() {
             <div className="flex items-center gap-2.5 text-sm text-destructive">
               <AlertCircle className="h-5 w-5 shrink-0" />
               <span>
-                Không thể tải danh sách Kiến thức cần làm rõ:{" "}
+                Không thể tải danh sách Thắc mắc:{" "}
                 {error instanceof Error ? error.message : "Lỗi không xác định"}
               </span>
             </div>
@@ -925,17 +933,16 @@ export default function ClarifyTrackerPage() {
                           <div className="pt-1">
                             <Button
                               type="button"
-                              className="min-h-[44px] w-full sm:w-auto"
+                              className="h-auto min-h-[44px] w-full whitespace-normal py-2.5 text-left sm:w-auto sm:text-center"
                               disabled={isConverting}
                               onClick={() => convertToNoteMutation.mutate(entry)}
                             >
                               {isConverting ? (
-                                <Loader2 className="h-4 w-4 animate-spin" />
+                                <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
                               ) : (
-                                <StickyNote className="h-4 w-4" />
+                                <StickyNote className="h-4 w-4 shrink-0" />
                               )}
-                              Chuyển lời giải đáp này thành Ghi chú trong{" "}
-                              {formatChapterTargetLabel(chapter)}
+                              Lưu vào Ghi chú {formatChapterTargetLabel(chapter)}
                             </Button>
                           </div>
                         )}
@@ -977,7 +984,7 @@ export default function ClarifyTrackerPage() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-destructive">
               <AlertTriangle className="h-5 w-5" />
-              Xóa mục cần làm rõ?
+              Xóa thắc mắc?
             </DialogTitle>
             <DialogDescription>
               Bạn sắp xóa{" "}
@@ -1013,5 +1020,20 @@ export default function ClarifyTrackerPage() {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+export default function ClarifyTrackerPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="space-y-4">
+          <div className="h-24 w-full animate-pulse rounded-2xl bg-muted" />
+          <div className="h-64 w-full animate-pulse rounded-2xl bg-muted" />
+        </div>
+      }
+    >
+      <ClarifyTrackerInner />
+    </Suspense>
   );
 }

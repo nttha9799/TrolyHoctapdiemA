@@ -145,7 +145,7 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
 
   return (
     <div className="group relative my-2.5 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950 text-zinc-100 shadow-sm">
-      <div className="flex items-center justify-between border-b border-zinc-800/90 bg-zinc-900/90 px-3 py-1.5 text-[11px] text-zinc-400">
+      <div className="flex items-center justify-between border-b border-zinc-800/90 bg-zinc-900/90 px-3 py-1.5 text-xs text-zinc-400">
         <span className="font-mono uppercase tracking-wide">
           {language.trim() || "code"}
         </span>
@@ -153,7 +153,7 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
           type="button"
           onClick={handleCopy}
           aria-label="Sao chép đoạn mã"
-          className="inline-flex min-h-[28px] min-w-[28px] items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+          className="inline-flex min-h-[28px] min-w-[28px] items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
         >
           {copied ? (
             <>

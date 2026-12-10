@@ -33,7 +33,7 @@ import { ExamBuilderModal } from "@/components/exam/ExamBuilderModal";
 import { MarkdownLatex } from "@/components/shared/MarkdownLatex";
 import { VisualMathModal } from "@/components/shared/VisualMathModal";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -161,7 +161,7 @@ function QuestionCard({
               {DIFFICULTY_LABELS[question.difficulty]}
             </Badge>
             {question.source_page && (
-              <Badge variant="outline" className="font-mono text-[11px]">
+              <Badge variant="outline" className="font-mono text-xs">
                 {question.source_page}
               </Badge>
             )}
@@ -796,11 +796,8 @@ function ExamsPageInner() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
           <h1 className="font-heading text-[26px] font-extrabold tracking-tight text-foreground sm:text-[32px]">
-            Phòng thi &amp; Đề cương
+            Phòng thi
           </h1>
-          <p className="text-[15px] text-muted-foreground">
-            Quản lý đề cương ôn luyện, ngân hàng câu hỏi trắc nghiệm &amp; ca lâm sàng, sổ tay câu sai và lịch sử thi thử.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -810,11 +807,10 @@ function ExamsPageInner() {
                 ? `/exams/generate?courseId=${encodeURIComponent(selectedCourseId)}`
                 : "/exams/generate"
             }
+            className={cn(buttonVariants({ variant: "outline" }), "min-h-[44px]")}
           >
-            <Button variant="outline" className="min-h-[44px]">
-              <Sparkles className="h-4 w-4 text-primary" />
-              Tạo đề / Đề cương bằng AI
-            </Button>
+            <Sparkles className="h-4 w-4 text-primary" />
+            Tạo đề AI
           </Link>
 
           <Button
@@ -894,7 +890,7 @@ function ExamsPageInner() {
         value={activeTab}
         onValueChange={(val) => setActiveTab(val as ExamsTabKey)}
       >
-        <TabsList className="grid h-auto grid-cols-2 gap-1 lg:grid-cols-4">
+        <TabsList className="grid h-auto grid-cols-2 gap-1 md:grid-cols-4">
           <TabsTrigger value="guides" className="gap-1.5 whitespace-normal py-2.5 text-center leading-snug">
             <BookMarked className="h-4 w-4 shrink-0" />
             <span>Đề cương ôn luyện</span>
@@ -915,10 +911,7 @@ function ExamsPageInner() {
 
         {/* TAB 1: STUDY GUIDES */}
         <TabsContent value="guides" className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm text-muted-foreground">
-              Tick hoàn thành từng chủ đề để theo dõi tiến độ nắm vững kiến thức.
-            </p>
+          <div className="flex justify-end">
             <Button type="button" onClick={openCreateGuideModal} className="min-h-[42px]">
               <Plus className="h-4 w-4" />
               Tạo Đề cương thủ công
@@ -939,11 +932,12 @@ function ExamsPageInner() {
                   Tạo đề cương tự động từ tài liệu bằng trợ lý AI hoặc tự soạn dàn ý ôn tập.
                 </p>
                 <div className="flex flex-wrap justify-center gap-2">
-                  <Link href="/exams/generate?outputType=study_guide">
-                    <Button variant="outline">
-                      <Sparkles className="h-4 w-4" />
-                      Tạo Đề cương bằng AI
-                    </Button>
+                  <Link
+                    href="/exams/generate?outputType=study_guide"
+                    className={buttonVariants({ variant: "outline" })}
+                  >
+                    <Sparkles className="h-4 w-4" />
+                    Tạo Đề cương bằng AI
                   </Link>
                   <Button onClick={openCreateGuideModal}>
                     <Plus className="h-4 w-4" />
@@ -1011,6 +1005,7 @@ function ExamsPageInner() {
                             variant="ghost"
                             onClick={() => openEditGuideModal(guide)}
                             aria-label={`Sửa đề cương ${guide.title}`}
+                            className="min-h-[40px] min-w-[40px]"
                           >
                             <Edit3 className="h-4 w-4" />
                           </Button>
@@ -1020,7 +1015,7 @@ function ExamsPageInner() {
                             variant="ghost"
                             onClick={() => handleDeleteGuide(guide)}
                             aria-label={`Xóa đề cương ${guide.title}`}
-                            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                            className="min-h-[40px] min-w-[40px] text-destructive hover:bg-destructive/10 hover:text-destructive"
                           >
                             <Trash2 className="h-4 w-4" />
                           </Button>
@@ -1080,7 +1075,7 @@ function ExamsPageInner() {
                               {topic.key_formulas && topic.key_formulas.length > 0 && (
                                 <div className="space-y-1.5">
                                   <p className="text-[13px] font-bold uppercase tracking-wide text-muted-foreground">
-                                    Chỉ số &amp; Công thức cần nhớ
+                                    Công thức cần nhớ
                                   </p>
                                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                                     {topic.key_formulas.map((formula, fIdx) => (
@@ -1233,11 +1228,12 @@ function ExamsPageInner() {
                   Bạn có thể nhờ AI tạo hàng loạt câu hỏi từ tài liệu, nhập từ file CSV hoặc tự thêm câu hỏi mới.
                 </p>
                 <div className="flex flex-wrap justify-center gap-2">
-                  <Link href="/exams/generate">
-                    <Button variant="outline">
-                      <Sparkles className="h-4 w-4" />
-                      Tạo bằng AI
-                    </Button>
+                  <Link
+                    href="/exams/generate"
+                    className={buttonVariants({ variant: "outline" })}
+                  >
+                    <Sparkles className="h-4 w-4" />
+                    Tạo bằng AI
                   </Link>
                   <Button variant="outline" onClick={openCsvModal}>
                     <FileSpreadsheet className="h-4 w-4" />
@@ -1368,7 +1364,7 @@ function ExamsPageInner() {
                         </div>
 
                         <div className="rounded-xl border border-border bg-muted/40 px-3 py-1.5 text-right">
-                          <p className="text-[11px] text-muted-foreground">Điểm</p>
+                          <p className="text-xs text-muted-foreground">Điểm</p>
                           <p className="font-mono text-lg font-bold text-primary tabular-nums">
                             {scoreText}/10
                           </p>
@@ -1388,7 +1384,7 @@ function ExamsPageInner() {
                         {session.mode === "exam" && (
                           <Badge
                             variant={session.tab_switch_count > 0 ? "warning" : "outline"}
-                            className="font-mono text-[11px]"
+                            className="font-mono text-xs"
                           >
                             Rời tab: {session.tab_switch_count}
                           </Badge>
@@ -1396,11 +1392,15 @@ function ExamsPageInner() {
                       </div>
 
                       <div className="flex justify-end">
-                        <Link href={`/exams/session/${session.id}`}>
-                          <Button variant="outline" size="sm" className="min-h-[38px]">
-                            <GraduationCap className="h-4 w-4" />
-                            {session.submitted_at ? "Xem chi tiết bài làm" : "Tiếp tục làm bài"}
-                          </Button>
+                        <Link
+                          href={`/exams/session/${session.id}`}
+                          className={cn(
+                            buttonVariants({ variant: "outline", size: "sm" }),
+                            "min-h-[38px]"
+                          )}
+                        >
+                          <GraduationCap className="h-4 w-4" />
+                          {session.submitted_at ? "Xem chi tiết bài làm" : "Tiếp tục làm bài"}
                         </Link>
                       </div>
                     </CardContent>
@@ -1990,7 +1990,7 @@ function ExamsPageInner() {
               disabled={!csvText.trim()}
               onClick={handleParseCsvToStaging}
             >
-              Kiểm tra &amp; Mở Duyệt bản nháp
+              Duyệt bản nháp
             </Button>
           </DialogFooter>
         </DialogContent>

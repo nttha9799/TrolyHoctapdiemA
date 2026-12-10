@@ -21,13 +21,39 @@ import {
 } from "@/lib/documents";
 import type { StudyDocument } from "@/types/database";
 
-type DeleteScope = "all" | "primary" | "companions";
+export type DeleteDocumentScope = "all" | "primary" | "companions";
+
+export async function deleteStudyDocuments(targets: StudyDocument[]): Promise<string[]> {
+  if (targets.length === 0) return [];
+  const repo = await resolveClientRepository();
+  const deletedIds: string[] = [];
+
+  for (const doc of targets) {
+    if (
+      repo.mode === "supabase" &&
+      doc.drive_file_id &&
+      !doc.drive_file_id.startsWith("/") &&
+      !doc.drive_file_id.startsWith("demo-")
+    ) {
+      await fetch(`/api/drive/file/${encodeURIComponent(doc.drive_file_id)}`, {
+        method: "DELETE",
+      }).catch(() => undefined);
+    }
+
+    await repo.deleteDocument(doc.id);
+    await deleteCachedPdf(doc.id);
+    deletedIds.push(doc.id);
+  }
+
+  return deletedIds;
+}
 
 export interface DeleteDocumentDialogProps {
   group: GroupedCourseDocument | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   isCloudMode?: boolean;
+  defaultScope?: DeleteDocumentScope;
   onDeleted: (deletedIds: string[]) => void;
 }
 
@@ -36,19 +62,20 @@ export function DeleteDocumentDialog({
   open,
   onOpenChange,
   isCloudMode = false,
+  defaultScope = "all",
   onDeleted,
 }: DeleteDocumentDialogProps) {
-  const [scope, setScope] = useState<DeleteScope>("all");
+  const [scope, setScope] = useState<DeleteDocumentScope>(defaultScope);
   const [deleting, setDeleting] = useState(false);
-
-  useEffect(() => {
-    if (open) {
-      setScope("all");
-    }
-  }, [open, group?.key]);
 
   const hasCompanions = Boolean(group && group.companions.length > 0);
   const primaryMeta = group ? getDocumentTypeMeta(group.primary.file_type) : null;
+
+  useEffect(() => {
+    if (open) {
+      setScope(hasCompanions ? defaultScope : "all");
+    }
+  }, [open, group?.key, defaultScope, hasCompanions]);
 
   const resolveTargetDocs = (): StudyDocument[] => {
     if (!group) return [];
@@ -68,25 +95,7 @@ export function DeleteDocumentDialog({
 
     setDeleting(true);
     try {
-      const repo = await resolveClientRepository();
-      const deletedIds: string[] = [];
-
-      for (const doc of targets) {
-        if (
-          repo.mode === "supabase" &&
-          doc.drive_file_id &&
-          !doc.drive_file_id.startsWith("/") &&
-          !doc.drive_file_id.startsWith("demo-")
-        ) {
-          await fetch(`/api/drive/file/${encodeURIComponent(doc.drive_file_id)}`, {
-            method: "DELETE",
-          }).catch(() => undefined);
-        }
-
-        await repo.deleteDocument(doc.id);
-        await deleteCachedPdf(doc.id);
-        deletedIds.push(doc.id);
-      }
+      const deletedIds = await deleteStudyDocuments(targets);
 
       toast.success(
         targets.length > 1
@@ -145,11 +154,11 @@ export function DeleteDocumentDialog({
                       Xóa cả cặp ({1 + group.companions.length} tệp)
                     </span>
                     <div className="flex flex-wrap gap-1">
-                      <Badge variant="outline" className="text-[10px]">
+                      <Badge variant="outline" className="text-[12px]">
                         {primaryMeta?.shortLabel}
                       </Badge>
                       {group.companions.map((c) => (
-                        <Badge key={c.id} variant="outline" className="text-[10px]">
+                        <Badge key={c.id} variant="outline" className="text-[12px]">
                           {getDocumentTypeMeta(c.file_type).shortLabel}
                         </Badge>
                       ))}
@@ -169,7 +178,7 @@ export function DeleteDocumentDialog({
                     <span className="font-semibold text-foreground">
                       Chỉ xóa bản xem trước ({primaryMeta?.shortLabel})
                     </span>
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       Giữ lại bản gốc ({group.companions.map((c) => getDocumentTypeMeta(c.file_type).shortLabel).join(", ")})
                     </p>
                   </div>
@@ -187,8 +196,8 @@ export function DeleteDocumentDialog({
                     <span className="font-semibold text-foreground">
                       Chỉ xóa bản gốc ({group.companions.map((c) => getDocumentTypeMeta(c.file_type).shortLabel).join(", ")})
                     </span>
-                    <p className="text-[11px] text-muted-foreground">
-                      Giữ lại bản {primaryMeta?.shortLabel} để tiếp tục đọc &amp; viết tay
+                    <p className="text-xs text-muted-foreground">
+                      Giữ lại bản {primaryMeta?.shortLabel}
                     </p>
                   </div>
                 </label>

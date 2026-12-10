@@ -827,7 +827,7 @@ export function TipTapMathEditor({
         </div>
       </div>
 
-      {/* Formatting Toolbar */}
+      {/* Compact Icon-Only Formatting Toolbar */}
       <div
         role="toolbar"
         aria-label="Thanh công cụ định dạng ghi chú"
@@ -835,11 +835,12 @@ export function TipTapMathEditor({
       >
         <Button
           type="button"
-          size="sm"
+          size="icon"
           variant={editor?.isActive("heading", { level: 2 }) ? "default" : "ghost"}
           aria-pressed={editor?.isActive("heading", { level: 2 }) ?? false}
           aria-label="Tiêu đề lớn (H2)"
-          className="min-h-[40px] px-2.5"
+          title="Tiêu đề lớn (H2)"
+          className="h-9 w-9 min-h-[36px] min-w-[36px]"
           onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
         >
           <Heading2 className="h-4 w-4" />
@@ -847,11 +848,12 @@ export function TipTapMathEditor({
 
         <Button
           type="button"
-          size="sm"
+          size="icon"
           variant={editor?.isActive("heading", { level: 3 }) ? "default" : "ghost"}
           aria-pressed={editor?.isActive("heading", { level: 3 }) ?? false}
           aria-label="Tiêu đề vừa (H3)"
-          className="min-h-[40px] px-2.5"
+          title="Tiêu đề vừa (H3)"
+          className="h-9 w-9 min-h-[36px] min-w-[36px]"
           onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()}
         >
           <Heading3 className="h-4 w-4" />
@@ -859,11 +861,12 @@ export function TipTapMathEditor({
 
         <Button
           type="button"
-          size="sm"
+          size="icon"
           variant={editor?.isActive("bold") ? "default" : "ghost"}
           aria-pressed={editor?.isActive("bold") ?? false}
           aria-label="In đậm"
-          className="min-h-[40px] px-2.5"
+          title="In đậm"
+          className="h-9 w-9 min-h-[36px] min-w-[36px]"
           onClick={() => editor?.chain().focus().toggleBold().run()}
         >
           <Bold className="h-4 w-4" />
@@ -871,11 +874,12 @@ export function TipTapMathEditor({
 
         <Button
           type="button"
-          size="sm"
+          size="icon"
           variant={editor?.isActive("italic") ? "default" : "ghost"}
           aria-pressed={editor?.isActive("italic") ?? false}
           aria-label="In nghiêng"
-          className="min-h-[40px] px-2.5"
+          title="In nghiêng"
+          className="h-9 w-9 min-h-[36px] min-w-[36px]"
           onClick={() => editor?.chain().focus().toggleItalic().run()}
         >
           <Italic className="h-4 w-4" />
@@ -885,11 +889,12 @@ export function TipTapMathEditor({
 
         <Button
           type="button"
-          size="sm"
+          size="icon"
           variant={editor?.isActive("bulletList") ? "default" : "ghost"}
           aria-pressed={editor?.isActive("bulletList") ?? false}
           aria-label="Danh sách gạch đầu dòng"
-          className="min-h-[40px] px-2.5"
+          title="Danh sách gạch đầu dòng"
+          className="h-9 w-9 min-h-[36px] min-w-[36px]"
           onClick={() => editor?.chain().focus().toggleBulletList().run()}
         >
           <List className="h-4 w-4" />
@@ -897,11 +902,12 @@ export function TipTapMathEditor({
 
         <Button
           type="button"
-          size="sm"
+          size="icon"
           variant={editor?.isActive("orderedList") ? "default" : "ghost"}
           aria-pressed={editor?.isActive("orderedList") ?? false}
           aria-label="Danh sách đánh số"
-          className="min-h-[40px] px-2.5"
+          title="Danh sách đánh số"
+          className="h-9 w-9 min-h-[36px] min-w-[36px]"
           onClick={() => editor?.chain().focus().toggleOrderedList().run()}
         >
           <ListOrdered className="h-4 w-4" />
@@ -909,11 +915,12 @@ export function TipTapMathEditor({
 
         <Button
           type="button"
-          size="sm"
+          size="icon"
           variant={editor?.isActive("taskList") ? "default" : "ghost"}
           aria-pressed={editor?.isActive("taskList") ?? false}
-          aria-label="Danh sách công việc (Checklist)"
-          className="min-h-[40px] px-2.5"
+          aria-label="Checklist"
+          title="Checklist"
+          className="h-9 w-9 min-h-[36px] min-w-[36px]"
           onClick={() => editor?.chain().focus().toggleTaskList().run()}
         >
           <CheckSquare className="h-4 w-4" />
@@ -923,10 +930,11 @@ export function TipTapMathEditor({
 
         <Button
           type="button"
-          size="sm"
+          size="icon"
           variant="ghost"
           aria-label="Chèn bảng 3x3"
-          className="min-h-[40px] px-2.5 text-[14px]"
+          title="Chèn bảng 3x3"
+          className="h-9 w-9 min-h-[36px] min-w-[36px]"
           onClick={() =>
             editor
               ?.chain()
@@ -936,15 +944,15 @@ export function TipTapMathEditor({
           }
         >
           <TableIcon className="h-4 w-4" />
-          <span className="hidden sm:inline">Bảng</span>
         </Button>
 
         <Button
           type="button"
-          size="sm"
+          size="icon"
           variant="ghost"
           aria-label="Chèn khung ghi nhớ"
-          className="min-h-[40px] px-2.5 text-[14px]"
+          title="Chèn khung ghi nhớ"
+          className="h-9 w-9 min-h-[36px] min-w-[36px]"
           onClick={() =>
             editor
               ?.chain()
@@ -958,53 +966,54 @@ export function TipTapMathEditor({
           }
         >
           <Lightbulb className="h-4 w-4" />
-          <span className="hidden sm:inline">Ghi nhớ</span>
         </Button>
 
         <Button
           type="button"
-          size="sm"
+          size="icon"
           variant="secondary"
-          aria-label="Chèn bảng kiểm quy trình thực hành"
-          className="min-h-[40px] px-3 text-[14px] font-semibold"
+          aria-label="Chèn bảng kiểm quy trình"
+          title="Chèn bảng kiểm quy trình"
+          className="h-9 w-9 min-h-[36px] min-w-[36px]"
           onClick={handleInsertOsceChecklist}
         >
           <ClipboardList className="h-4 w-4" />
-          <span>+ Bảng kiểm quy trình</span>
         </Button>
 
         <Button
           type="button"
-          size="sm"
+          size="icon"
           variant="secondary"
-          aria-label="Chèn công thức và ký hiệu y khoa"
-          className="min-h-[40px] bg-accent px-3 text-[14px] font-semibold text-accent-foreground hover:bg-accent/80"
+          aria-label="Chèn công thức toán và y khoa"
+          title="Chèn công thức (fx)"
+          className="h-9 w-9 min-h-[36px] min-w-[36px] bg-accent text-accent-foreground hover:bg-accent/80"
           onClick={() => setMathModalOpen(true)}
         >
           <Sigma className="h-4 w-4" />
-          <span>fx Công thức</span>
         </Button>
 
         <span role="separator" aria-orientation="vertical" className="mx-0.5 h-5 w-px bg-border" />
 
         <Button
           type="button"
-          size="sm"
+          size="icon"
           variant="ghost"
           aria-label="Hoàn tác"
+          title="Hoàn tác"
           disabled={!editor?.can().undo()}
-          className="min-h-[40px] px-2"
+          className="h-9 w-9 min-h-[36px] min-w-[36px]"
           onClick={() => editor?.chain().focus().undo().run()}
         >
           <Undo2 className="h-4 w-4" />
         </Button>
         <Button
           type="button"
-          size="sm"
+          size="icon"
           variant="ghost"
           aria-label="Làm lại"
+          title="Làm lại"
           disabled={!editor?.can().redo()}
-          className="min-h-[40px] px-2"
+          className="h-9 w-9 min-h-[36px] min-w-[36px]"
           onClick={() => editor?.chain().focus().redo().run()}
         >
           <Redo2 className="h-4 w-4" />

@@ -567,6 +567,8 @@ function formatDifficultyInstruction(
 /**
  * Generates a strict Vietnamese Nursing / Medical Master Prompt matching SRS 5.3 for Mode 1 & Mode 2.
  */
+export type QuestionFormatOption = "mixed" | "mcq_only" | "open_ended_only";
+
 export function buildSmartPrompt(options: {
   courseName: string;
   chapterTitle?: string;
@@ -574,6 +576,7 @@ export function buildSmartPrompt(options: {
   count?: number;
   difficulty?: Difficulty | "mixed";
   extraNotes?: string;
+  questionFormat?: QuestionFormatOption;
 }): string {
   const courseName = options.courseName.trim();
   const chapterLine = options.chapterTitle?.trim()
@@ -645,38 +648,55 @@ export function buildSmartPrompt(options: {
 
   const questionCount = options.count && options.count > 0 ? options.count : 10;
   const difficultyInstruction = formatDifficultyInstruction(options.difficulty);
+  const questionFormat: QuestionFormatOption = options.questionFormat ?? "mixed";
+
+  const formatInstruction =
+    questionFormat === "open_ended_only"
+      ? `- Loại đầu ra: Bộ ${questionCount} câu TỰ LUẬN ('open_ended' — bắt buộc tất cả ${questionCount} câu đều là 'open_ended', KHÔNG tạo câu trắc nghiệm).`
+      : questionFormat === "mcq_only"
+        ? `- Loại đầu ra: Bộ ${questionCount} câu TRẮC NGHIỆM ('single_choice', 'multi_choice', 'true_false' — chỉ trắc nghiệm, không tạo câu tự luận).`
+        : `- Loại đầu ra: Bộ ${questionCount} câu hỏi đa dạng ('single_choice', 'multi_choice', 'true_false' và ít nhất 20–30% câu TỰ LUẬN 'open_ended' kèm barêm chấm điểm).`;
+
   const quizSchemaExample = JSON.stringify(
     {
       version: "1.0",
       type: "quiz_batch",
       questions: [
-        {
-          question_type: "single_choice",
-          difficulty: "medium",
-          prompt_md:
-            "Bệnh nhân được chỉ định truyền tĩnh mạch $500\\text{ mL}$ NaCl $0.9\\%$ trong $4$ giờ bằng dây truyền thường ($20$ giọt/mL). Tốc độ truyền đúng là bao nhiêu?",
-          options: [
-            { id: "A", text_md: "21 giọt/phút" },
-            { id: "B", text_md: "42 giọt/phút" },
-            { id: "C", text_md: "60 giọt/phút" },
-            { id: "D", text_md: "84 giọt/phút" },
-          ],
-          correct_option_ids: ["B"],
-          explanation_md:
-            "Áp dụng công thức $\\frac{500 \\times 20}{4 \\times 60} \\approx 41.7 \\approx 42$ giọt/phút.",
-          source_page: "Trang 18",
-        },
-        {
-          question_type: "open_ended",
-          difficulty: "hard",
-          prompt_md:
-            "Tình huống lâm sàng: Bệnh nhân nam 62 tuổi đang truyền kháng sinh đường tĩnh mạch thì xuất hiện khó thở, nổi mề đay toàn thân, HA 80/50 mmHg. Hãy nêu 3 bước xử trí điều dưỡng ưu tiên ngay lập tức.",
-          options: [],
-          correct_option_ids: [],
-          explanation_md:
-            "Barêm đáp án (3 ý chính): (1) Ngừng ngay đường truyền thuốc nghi gây phản vệ, giữ đường truyền tĩnh mạch bằng NaCl 0.9%; (2) Tiêm bắp Adrenalin 1mg/mL (0.5 mL ở người lớn) và đặt bệnh nhân nằm đầu thấp chân cao; (3) Gọi bác sĩ/đội cấp cứu, cho thở oxy và theo dõi dấu hiệu sinh tồn liên tục.",
-          source_page: "Trang 25",
-        },
+        ...(questionFormat === "open_ended_only"
+          ? []
+          : [
+              {
+                question_type: "single_choice",
+                difficulty: "medium",
+                prompt_md:
+                  "Bệnh nhân được chỉ định truyền tĩnh mạch $500\\text{ mL}$ NaCl $0.9\\%$ trong $4$ giờ bằng dây truyền thường ($20$ giọt/mL). Tốc độ truyền đúng là bao nhiêu?",
+                options: [
+                  { id: "A", text_md: "21 giọt/phút" },
+                  { id: "B", text_md: "42 giọt/phút" },
+                  { id: "C", text_md: "60 giọt/phút" },
+                  { id: "D", text_md: "84 giọt/phút" },
+                ],
+                correct_option_ids: ["B"],
+                explanation_md:
+                  "Áp dụng công thức $\\frac{500 \\times 20}{4 \\times 60} \\approx 41.7 \\approx 42$ giọt/phút.",
+                source_page: "Trang 18",
+              },
+            ]),
+        ...(questionFormat === "mcq_only"
+          ? []
+          : [
+              {
+                question_type: "open_ended",
+                difficulty: "hard",
+                prompt_md:
+                  "Tình huống / Tự luận: Hãy trình bày 3 ý trọng tâm hoặc các bước xử trí ưu tiên dựa trên tài liệu đã cung cấp.",
+                options: [],
+                correct_option_ids: [],
+                explanation_md:
+                  "Barêm đáp án chi tiết: (1) Ý chính thứ nhất; (2) Ý chính thứ hai; (3) Ý chính thứ ba kèm giải thích cơ chế.",
+                source_page: "Trang 25",
+              },
+            ]),
       ],
     },
     null,
@@ -685,7 +705,7 @@ export function buildSmartPrompt(options: {
 
   return [
     commonHeader,
-    `- Loại đầu ra: Bộ ${questionCount} câu hỏi đa dạng ('single_choice', 'multi_choice', 'true_false', 'open_ended' — kết hợp trắc nghiệm và câu hỏi tình huống tự luận).`,
+    formatInstruction,
     `- ${difficultyInstruction}`,
     "- Với 'single_choice' và 'true_false', mảng `correct_option_ids` phải có ĐÚNG 1 phần tử; với 'multi_choice', có thể có từ 1 trở lên và mọi id trong `correct_option_ids` phải khớp với `options[].id`.",
     "- Với 'open_ended' (tự luận / ca lâm sàng), bắt buộc để `options: []`, `correct_option_ids: []` và ghi barêm đáp án chi tiết, rõ ý chấm điểm trong `explanation_md`.",

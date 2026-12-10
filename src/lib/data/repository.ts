@@ -26,6 +26,7 @@ import type {
   DeliveryMode,
   Difficulty,
   DocumentFileType,
+  DocumentFolder,
   ExamAnswerRecord,
   ExamMode,
   ExamSession,
@@ -49,9 +50,13 @@ import type {
   Semester,
   SessionType,
   StudyDocument,
+  StudyGoal,
   StudyGuide,
   StudyGuideSource,
   StudyGuideTopic,
+  StudySession,
+  StudyTimerMode,
+  StudyTimerPhase,
   ThemeMode,
   UserSettings,
   WeekParity,
@@ -191,9 +196,23 @@ export interface CreateScheduleExceptionInput {
 
 export type SyncState = "cloud" | "offline" | "demo";
 
+export interface CreateDocumentFolderInput {
+  course_id: string;
+  parent_folder_id?: string | null;
+  name: string;
+  order_index?: number;
+}
+
+export interface UpdateDocumentFolderInput {
+  name?: string;
+  parent_folder_id?: string | null;
+  order_index?: number;
+}
+
 export interface CreateDocumentInput {
   course_id: string;
   chapter_id?: string | null;
+  folder_id?: string | null;
   title: string;
   file_type: DocumentFileType;
   mime_type: string;
@@ -203,14 +222,19 @@ export interface CreateDocumentInput {
   last_read_page?: number;
   is_snapshot?: boolean;
   linked_document_id?: string | null;
+  external_url?: string | null;
+  link_tag?: string | null;
 }
 
 export interface UpdateDocumentInput {
   title?: string;
   chapter_id?: string | null;
+  folder_id?: string | null;
   page_count?: number | null;
   last_read_page?: number;
   linked_document_id?: string | null;
+  external_url?: string | null;
+  link_tag?: string | null;
 }
 
 export interface CreatePdfAnnotationInput {
@@ -364,6 +388,7 @@ export interface CourseHubData {
   schedules: ClassSchedule[];
   exceptions: ScheduleException[];
   documents: StudyDocument[];
+  folders: DocumentFolder[];
   notes: Note[];
   clarifyItems: ClarifyItem[];
   openClarifyCount: number;
@@ -499,7 +524,15 @@ export interface StudyOSRepository {
     itemId: string
   ): Promise<PrepChecklist>;
 
-  // Phase 3: Library Documents, PDF Annotations, Chapter Workspace, Offline Sync & Clarify
+  // Phase 3: Library Documents, Folders, PDF Annotations, Chapter Workspace, Offline Sync & Clarify
+  listDocumentFolders(courseId: string): Promise<DocumentFolder[]>;
+  createDocumentFolder(input: CreateDocumentFolderInput): Promise<DocumentFolder>;
+  updateDocumentFolder(
+    id: string,
+    patch: UpdateDocumentFolderInput
+  ): Promise<DocumentFolder>;
+  deleteDocumentFolder(id: string): Promise<void>;
+
   listDocuments(
     courseId?: string,
     includeSnapshots?: boolean
@@ -540,6 +573,8 @@ export interface StudyOSRepository {
       content_text: string;
     }
   ): Promise<{ note: Note; syncState: SyncState }>;
+  deleteNote(id: string): Promise<void>;
+  listCanvasBoards(courseId: string, chapterId: string | null): Promise<CanvasBoard[]>;
   createCanvasBoard(input: {
     course_id: string;
     chapter_id?: string | null;
@@ -549,6 +584,7 @@ export interface StudyOSRepository {
     canvasId: string,
     patch: { title?: string; scene_json: Record<string, unknown> }
   ): Promise<{ canvas: CanvasBoard; syncState: SyncState }>;
+  deleteCanvasBoard(id: string): Promise<void>;
   flushOfflineSyncQueue(): Promise<{ syncedCount: number }>;
   createClarifyItem(input: CreateClarifyInput): Promise<ClarifyItem>;
 
@@ -612,6 +648,33 @@ export interface StudyOSRepository {
   ): Promise<CourseMilestone>;
   deleteMilestone(id: string): Promise<void>;
   spreadOverdueReviews(spreadDays?: number): Promise<ReviewSchedule[]>;
+
+  // Study Timer / Pomodoro & Daily Course Goals
+  listStudySessions(fromDate: string, toDate: string): Promise<StudySession[]>;
+  createStudySession(input: CreateStudySessionInput): Promise<StudySession>;
+  listStudyGoals(dateStr: string): Promise<StudyGoal[]>;
+  upsertStudyGoal(input: UpsertStudyGoalInput): Promise<StudyGoal>;
+  deleteStudyGoal(id: string): Promise<void>;
+}
+
+export interface CreateStudySessionInput {
+  course_id: string;
+  mode: StudyTimerMode;
+  phase: StudyTimerPhase;
+  planned_seconds: number;
+  actual_seconds: number;
+  started_at: string;
+  ended_at: string;
+  study_date: string;
+  completed: boolean;
+}
+
+export interface UpsertStudyGoalInput {
+  id?: string;
+  course_id: string;
+  target_date: string;
+  repeat_daily: boolean;
+  target_minutes: number;
 }
 
 // ============================================================================
@@ -927,9 +990,32 @@ export function validateExceptionPayload(
 
 // Phase 3 Validation Schemas
 
+export const createDocumentFolderSchema = z.object({
+  course_id: z.string().trim().min(1, "Thiếu course_id"),
+  parent_folder_id: z.string().trim().nullable().optional(),
+  name: z
+    .string()
+    .trim()
+    .min(1, "Tên thư mục không được để trống")
+    .max(80, "Tên thư mục tối đa 80 ký tự"),
+  order_index: z.number().int().min(0).optional(),
+});
+
+export const updateDocumentFolderSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, "Tên thư mục không được để trống")
+    .max(80, "Tên thư mục tối đa 80 ký tự")
+    .optional(),
+  parent_folder_id: z.string().trim().nullable().optional(),
+  order_index: z.number().int().min(0).optional(),
+});
+
 export const createDocumentSchema = z.object({
   course_id: z.string().trim().min(1, "Thiếu course_id"),
   chapter_id: z.string().trim().nullable().optional(),
+  folder_id: z.string().trim().nullable().optional(),
   title: z.string().trim().min(1, "Tên tài liệu không được để trống"),
   file_type: z.enum([
     "pdf",
@@ -941,6 +1027,7 @@ export const createDocumentSchema = z.object({
     "audio",
     "text",
     "archive",
+    "link",
   ]),
   mime_type: z.string().trim().min(1, "Thiếu mime_type"),
   drive_file_id: z.string().trim().min(1, "Thiếu drive_file_id"),
@@ -949,14 +1036,34 @@ export const createDocumentSchema = z.object({
   last_read_page: z.number().int().min(1).optional(),
   is_snapshot: z.boolean().optional(),
   linked_document_id: z.string().trim().nullable().optional(),
+  external_url: z
+    .string()
+    .trim()
+    .refine(
+      (val) => {
+        try {
+          const u = new URL(val);
+          return u.protocol === "http:" || u.protocol === "https:";
+        } catch {
+          return false;
+        }
+      },
+      "Đường dẫn web phải bắt đầu bằng http:// hoặc https://"
+    )
+    .nullable()
+    .optional(),
+  link_tag: z.string().trim().max(60).nullable().optional(),
 });
 
 export const updateDocumentSchema = z.object({
   title: z.string().trim().min(1, "Tên tài liệu không được để trống").optional(),
   chapter_id: z.string().trim().nullable().optional(),
+  folder_id: z.string().trim().nullable().optional(),
   page_count: z.number().int().positive().nullable().optional(),
   last_read_page: z.number().int().min(1).optional(),
   linked_document_id: z.string().trim().nullable().optional(),
+  external_url: z.string().trim().nullable().optional(),
+  link_tag: z.string().trim().max(60).nullable().optional(),
 });
 
 const highlightRectSchema = z.object({
@@ -1610,6 +1717,7 @@ export function buildCourseHubDataFromData(params: {
   schedules: ClassSchedule[];
   exceptions: ScheduleException[];
   documents: StudyDocument[];
+  folders?: DocumentFolder[];
   notes: Note[];
   clarifyItems: ClarifyItem[];
   examSessions: ExamSession[];
@@ -1643,6 +1751,14 @@ export function buildCourseHubDataFromData(params: {
     .filter((doc) => doc.course_id === courseId && !doc.is_snapshot)
     .slice()
     .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+
+  const folders = (params.folders ?? [])
+    .filter((folder) => folder.course_id === courseId)
+    .slice()
+    .sort((a, b) => {
+      if (a.order_index !== b.order_index) return a.order_index - b.order_index;
+      return a.name.localeCompare(b.name, "vi");
+    });
 
   const notes = params.notes
     .filter((note) => note.course_id === courseId)
@@ -1679,6 +1795,7 @@ export function buildCourseHubDataFromData(params: {
     schedules,
     exceptions,
     documents,
+    folders,
     notes,
     clarifyItems,
     openClarifyCount,

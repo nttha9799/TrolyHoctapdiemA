@@ -572,7 +572,7 @@ export function JsonDraftReviewer({
                           Câu {qIdx + 1}
                         </Badge>
                         {q.source_page && (
-                          <Badge variant="outline" className="text-[11px]">
+                          <Badge variant="outline" className="text-xs">
                             {q.source_page}
                           </Badge>
                         )}

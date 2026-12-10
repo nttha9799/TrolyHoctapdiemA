@@ -157,7 +157,7 @@ export function MascotProfileDrawer({
                       <p className="truncate text-xs text-muted-foreground">
                         {stageItem.subtitle}
                       </p>
-                      <span className="mt-1 inline-block rounded-md bg-secondary px-1.5 py-0.5 text-[11px] font-semibold text-secondary-foreground">
+                      <span className="mt-1 inline-block rounded-md bg-secondary px-1.5 py-0.5 text-xs font-semibold text-secondary-foreground">
                         Mở từ Lv. {stageItem.minLevel}
                         {isCurrent ? " · Hiện tại" : ""}
                       </span>
@@ -178,7 +178,7 @@ export function MascotProfileDrawer({
                     <p className="text-xs text-muted-foreground">
                       Mở khóa khi đạt Lv. {nextEvolution.nextLevel}
                     </p>
-                    <span className="mt-1 inline-block rounded-md bg-[#FFD166]/25 px-1.5 py-0.5 text-[11px] font-semibold text-amber-950 dark:text-amber-100">
+                    <span className="mt-1 inline-block rounded-md bg-[#FFD166]/25 px-1.5 py-0.5 text-xs font-semibold text-amber-950 dark:text-amber-100">
                       Còn {nextEvolution.xpRemaining.toLocaleString("vi-VN")} XP
                     </span>
                   </div>
@@ -222,7 +222,7 @@ export function MascotProfileDrawer({
                       <p className="truncate font-semibold text-foreground">
                         {ACTION_LABELS_VI[tx.action_type] ?? tx.action_type}
                       </p>
-                      <p className="text-[11px] text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         {tx.base_xp} Base × {Number(tx.multiplier).toFixed(1)} Streak
                       </p>
                     </div>
@@ -234,9 +234,9 @@ export function MascotProfileDrawer({
               </div>
             )}
 
-            <div className="border-t border-border/70 pt-2.5 text-[11px] leading-relaxed text-muted-foreground">
+            <div className="border-t border-border/70 pt-2.5 text-xs leading-relaxed text-muted-foreground">
               <strong>Cách kiếm EXP học thật:</strong> Nộp bài Phòng thi (+40 Base, ≥ 8.0 thêm +15),
-              Ôn luyện (+20), Sổ tay câu sai (+15), Ôn lại Ebbinghaus (+20), Giải đáp Cần hỏi lại (+20),
+              Ôn luyện (+20), Sổ tay câu sai (+15), Ôn lại Ebbinghaus (+20), Giải đáp Thắc mắc (+20),
               Chuẩn bị bài trước giờ học (+10). Đạt 15 Base XP/ngày tự động điểm danh (+5 Base).
             </div>
           </div>

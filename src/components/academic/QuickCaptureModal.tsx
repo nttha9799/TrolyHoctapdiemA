@@ -8,7 +8,9 @@ import {
   ImagePlus,
   Loader2,
   PenTool,
+  Plus,
   Sparkles,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -26,6 +28,7 @@ import { Select } from "@/components/ui/select";
 import { suppressNextOverlayHistoryBack } from "@/hooks/useMobileBackDismiss";
 import { resolveClientRepository } from "@/lib/data/repository";
 import { putSnapshotBlob } from "@/lib/db/dexie";
+import { syncSnapshotsToDriveInBackground } from "@/lib/drive/background-snapshot-sync";
 import { findCurrentOrNextCourseForCapture } from "@/lib/timetable";
 import type { Chapter, Course, SafeUserSettings } from "@/types/database";
 
@@ -146,11 +149,16 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
   const [autoDetectedLabel, setAutoDetectedLabel] = useState<string | null>(null);
 
   const [title, setTitle] = useState("");
-  const [photo, setPhoto] = useState<CompressedPhoto | null>(null);
+  const [photos, setPhotos] = useState<Array<CompressedPhoto & { id: string }>>([]);
   const [compressing, setCompressing] = useState(false);
   const [savingTarget, setSavingTarget] = useState<"canvas" | "clarify" | null>(null);
+  const photosRef = useRef<Array<CompressedPhoto & { id: string }>>([]);
 
-  // Load timetable context and auto-pick current/next course + chapter
+  useEffect(() => {
+    photosRef.current = photos;
+  }, [photos]);
+
+  // Lazy-load timetable context & only fetch chapters for selected course (eliminates N+1 delay)
   useEffect(() => {
     if (!open) return;
     let active = true;
@@ -163,41 +171,38 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
           repo.getTimetableData(),
           repo.getUserSettings(),
         ]);
-        const chapterLists = await Promise.all(
-          timetable.courses.map((c) => repo.listChapters(c.id))
-        );
         if (!active) return;
-
-        const map: Record<string, Chapter[]> = {};
-        const allChapters: Chapter[] = [];
-        timetable.courses.forEach((course, idx) => {
-          const list = chapterLists[idx] ?? [];
-          map[course.id] = list;
-          allChapters.push(...list);
-        });
 
         setRepoMode(repo.mode);
         setUserSettings(settings);
         setCourses(timetable.courses);
-        setChaptersByCourse(map);
 
         const detected = findCurrentOrNextCourseForCapture(
           timetable.activeSemester,
           timetable.schedules,
           timetable.exceptions,
           timetable.courses,
-          allChapters
+          []
         );
 
-        if (detected) {
-          setSelectedCourseId(detected.courseId);
-          setSelectedChapterId(detected.chapterId ?? map[detected.courseId]?.[0]?.id ?? "");
-          setAutoDetectedLabel(detected.sessionLabel);
-        } else if (timetable.courses.length > 0) {
-          const fallbackCourse = timetable.courses[0];
-          setSelectedCourseId(fallbackCourse.id);
-          setSelectedChapterId(map[fallbackCourse.id]?.[0]?.id ?? "");
-          setAutoDetectedLabel(null);
+        const initialCourseId =
+          detected?.courseId ?? timetable.courses[0]?.id ?? "";
+        setSelectedCourseId(initialCourseId);
+        setAutoDetectedLabel(detected?.sessionLabel ?? null);
+
+        if (initialCourseId) {
+          const courseChapters = await repo.listChapters(initialCourseId);
+          if (!active) return;
+          setChaptersByCourse((prev) => ({
+            ...prev,
+            [initialCourseId]: courseChapters,
+          }));
+          const inProgress =
+            courseChapters.find((ch) => ch.status === "in_progress") ??
+            courseChapters[0];
+          setSelectedChapterId(inProgress?.id ?? "general");
+        } else {
+          setSelectedChapterId("general");
         }
       } catch {
         if (active) {
@@ -214,39 +219,71 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
     };
   }, [open]);
 
-  // Revoke object URL on change/unmount
+  // Revoke remaining object URLs on unmount only
   useEffect(() => {
     return () => {
-      if (photo?.previewUrl) {
-        URL.revokeObjectURL(photo.previewUrl);
+      for (const item of photosRef.current) {
+        URL.revokeObjectURL(item.previewUrl);
       }
     };
-  }, [photo]);
+  }, []);
 
   const availableChapters = useMemo(
     () => (selectedCourseId ? chaptersByCourse[selectedCourseId] ?? [] : []),
     [chaptersByCourse, selectedCourseId]
   );
 
-  const handleCourseChange = (nextCourseId: string) => {
+  const handleCourseChange = async (nextCourseId: string) => {
     setSelectedCourseId(nextCourseId);
-    const list = chaptersByCourse[nextCourseId] ?? [];
-    const inProgress = list.find((ch) => ch.status === "in_progress") ?? list[0];
-    setSelectedChapterId(inProgress?.id ?? "");
+    const cachedList = chaptersByCourse[nextCourseId];
+    if (cachedList) {
+      const inProgress = cachedList.find((ch) => ch.status === "in_progress") ?? cachedList[0];
+      setSelectedChapterId(inProgress?.id ?? "general");
+      return;
+    }
+    try {
+      const repo = await resolveClientRepository();
+      const loadedList = await repo.listChapters(nextCourseId);
+      setChaptersByCourse((prev) => ({ ...prev, [nextCourseId]: loadedList }));
+      const inProgress = loadedList.find((ch) => ch.status === "in_progress") ?? loadedList[0];
+      setSelectedChapterId(inProgress?.id ?? "general");
+    } catch {
+      setSelectedChapterId("general");
+    }
   };
 
+  const MAX_BATCH_PHOTOS = 15;
+
   const handleFilePicked = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const pickedFiles = Array.from(e.target.files ?? []);
     e.target.value = "";
-    if (!file) return;
+    if (pickedFiles.length === 0) return;
+
+    const remainingSlots = Math.max(0, MAX_BATCH_PHOTOS - photos.length);
+    if (remainingSlots === 0) {
+      toast.warning(`Tối đa ${MAX_BATCH_PHOTOS} ảnh mỗi lượt lưu.`);
+      return;
+    }
+
+    const filesToProcess = pickedFiles.slice(0, remainingSlots);
+    if (pickedFiles.length > remainingSlots) {
+      toast.info(`Đã giới hạn thêm ${remainingSlots} ảnh (tối đa ${MAX_BATCH_PHOTOS} ảnh/lần).`);
+    }
 
     setCompressing(true);
     try {
-      const compressed = await compressImageToWebp(file);
-      setPhoto((prev) => {
-        if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
-        return compressed;
-      });
+      const compressedList = await Promise.all(
+        filesToProcess.map(async (f, i) => {
+          const item = await compressImageToWebp(f);
+          return {
+            ...item,
+            id: `qp-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+          };
+        })
+      );
+
+      setPhotos((prev) => [...prev, ...compressedList]);
+
       if (!title.trim()) {
         const nowLabel = new Intl.DateTimeFormat("vi-VN", {
           timeZone: "Asia/Ho_Chi_Minh",
@@ -264,82 +301,58 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
     }
   };
 
-  const persistSnapshotAndUpload = async (
-    currentPhoto: CompressedPhoto,
-    caption: string
-  ): Promise<{ localBlobKey: string; driveFileId?: string }> => {
-    const localBlobKey = `capture-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    await putSnapshotBlob(localBlobKey, currentPhoto.blob, currentPhoto.mimeType);
+  const handleRemovePhoto = (photoId: string) => {
+    setPhotos((prev) => {
+      const target = prev.find((p) => p.id === photoId);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((p) => p.id !== photoId);
+    });
+  };
 
-    let driveFileId: string | undefined;
-    const isCloudDriveConnected = Boolean(userSettings?.has_google_drive_connected);
-    if (
-      repoMode === "supabase" &&
-      isCloudDriveConnected &&
-      typeof navigator !== "undefined" &&
-      navigator.onLine
-    ) {
-      try {
-        const ext = currentPhoto.mimeType === "image/jpeg" ? "jpg" : "webp";
-        const formData = new FormData();
-        formData.append(
-          "file",
-          new File([currentPhoto.blob], `${localBlobKey}.${ext}`, {
-            type: currentPhoto.mimeType,
-          })
-        );
-        formData.append("courseId", selectedCourseId);
-        if (selectedChapterId) formData.append("chapterId", selectedChapterId);
-        formData.append("title", caption);
-        formData.append("isSnapshot", "true");
-
-        const uploadRes = await fetch("/api/drive/upload", {
-          method: "POST",
-          body: formData,
-        });
-        if (uploadRes.ok) {
-          const json = (await uploadRes.json()) as {
-            driveFileId?: string;
-            drive_file_id?: string;
-            file?: { id?: string };
-          };
-          driveFileId = json.driveFileId ?? json.drive_file_id ?? json.file?.id;
-        }
-      } catch {
-        // Fallback silently to local Dexie storage
-      }
-    }
-
-    return { localBlobKey, driveFileId };
+  const resetQueueAndClose = () => {
+    setPhotos((prev) => {
+      for (const p of prev) URL.revokeObjectURL(p.previewUrl);
+      return [];
+    });
+    setTitle("");
+    suppressNextOverlayHistoryBack();
+    onOpenChange(false);
   };
 
   const handleSaveToCanvas = async () => {
-    if (!photo || !selectedCourseId) return;
-    let targetChapterId = selectedChapterId;
+    if (photos.length === 0 || !selectedCourseId) return;
+    const isGeneral = !selectedChapterId || selectedChapterId === "general";
+    const normalizedChapterId = isGeneral ? null : selectedChapterId;
+    const routeChapterId = isGeneral ? "general" : selectedChapterId;
     setSavingTarget("canvas");
 
     try {
       const repo = await resolveClientRepository();
+      const baseCaption = title.trim() || "Ảnh chụp bài giảng";
 
-      if (!targetChapterId) {
-        const createdChapter = await repo.createChapter({
-          course_id: selectedCourseId,
-          title: "Bài giảng & Hình chụp nhanh",
-          status: "in_progress",
-        });
-        targetChapterId = createdChapter.id;
-      }
+      // 1. Write all blobs locally to IndexedDB in parallel (< 100ms)
+      const keyedItems = await Promise.all(
+        photos.map(async (item, idx) => {
+          const localBlobKey = `capture-${Date.now()}-${idx}-${Math.random()
+            .toString(36)
+            .slice(2, 7)}`;
+          await putSnapshotBlob(localBlobKey, item.blob, item.mimeType);
+          return {
+            localBlobKey,
+            photo: item,
+            title: photos.length > 1 ? `${baseCaption} (${idx + 1}/${photos.length})` : baseCaption,
+          };
+        })
+      );
 
-      const caption = title.trim() || "Ảnh chụp bài giảng";
-      const { localBlobKey, driveFileId } = await persistSnapshotAndUpload(photo, caption);
-
-      const workspace = await repo.getChapterWorkspaceData(selectedCourseId, targetChapterId);
-      let board = workspace?.canvasBoards[0] ?? null;
+      // 2. Fetch ONLY canvas boards for target chapter (skip heavy full workspace query)
+      const existingBoards = await repo.listCanvasBoards(selectedCourseId, normalizedChapterId);
+      let board = existingBoards[0] ?? null;
       if (!board) {
         board = await repo.createCanvasBoard({
           course_id: selectedCourseId,
-          chapter_id: targetChapterId,
-          title: "Trang viết tay chính",
+          chapter_id: normalizedChapterId,
+          title: isGeneral ? "Bảng vẽ chung" : "Trang viết tay chính",
         });
       }
 
@@ -356,67 +369,112 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
           ? { ...(rawScene.fileMap as Record<string, unknown>) }
           : {};
 
-      // Stack below existing elements so we never cover earlier notes
-      let nextY = 40;
+      // Stack cleanly below existing non-deleted elements (2-col grid if >= 4 photos)
+      let startY = 40;
       for (const el of existingElements) {
         if (el.isDeleted) continue;
         const elY = typeof el.y === "number" ? el.y : 0;
         const elH = typeof el.height === "number" ? el.height : 0;
-        nextY = Math.max(nextY, Math.round(elY + elH + 36));
+        startY = Math.max(startY, Math.round(elY + elH + 36));
       }
 
-      const displayW = Math.min(540, Math.max(220, photo.width));
-      const displayH = Math.round((displayW / Math.max(1, photo.width)) * photo.height);
+      const useTwoColumnGrid = keyedItems.length >= 4;
+      const newImageElements: Array<Record<string, unknown>> = [];
+      let currentY = startY;
+      let rowMaxH = 0;
 
-      const imgElement = buildExcalidrawImageElement({
-        id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        fileId: localBlobKey,
-        x: 40,
-        y: nextY,
-        width: displayW,
-        height: displayH,
+      keyedItems.forEach((entry, idx) => {
+        const { localBlobKey, photo: p } = entry;
+        const maxW = useTwoColumnGrid ? 380 : 520;
+        const displayW = Math.min(maxW, Math.max(220, p.width));
+        const displayH = Math.round((displayW / Math.max(1, p.width)) * p.height);
+
+        let x = 40;
+        let y = currentY;
+        if (useTwoColumnGrid) {
+          const col = idx % 2;
+          x = col === 0 ? 40 : 40 + maxW + 28;
+          y = currentY;
+          rowMaxH = Math.max(rowMaxH, displayH);
+          if (col === 1 || idx === keyedItems.length - 1) {
+            currentY += rowMaxH + 28;
+            rowMaxH = 0;
+          }
+        } else {
+          currentY += displayH + 28;
+        }
+
+        newImageElements.push(
+          buildExcalidrawImageElement({
+            id: `img-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+            fileId: localBlobKey,
+            x,
+            y,
+            width: displayW,
+            height: displayH,
+          })
+        );
+
+        existingFiles[localBlobKey] = {
+          id: localBlobKey,
+          mimeType: p.mimeType,
+          localBlobKey,
+          created: Date.now(),
+        };
+        existingFileMap[localBlobKey] = {
+          mimeType: p.mimeType,
+          localBlobKey,
+        };
       });
-
-      existingFiles[localBlobKey] = {
-        id: localBlobKey,
-        mimeType: photo.mimeType,
-        localBlobKey,
-        ...(driveFileId ? { driveFileId } : {}),
-        created: Date.now(),
-      };
-      existingFileMap[localBlobKey] = {
-        mimeType: photo.mimeType,
-        localBlobKey,
-        ...(driveFileId ? { driveFileId } : {}),
-      };
 
       await repo.saveCanvasBoard(board.id, {
         scene_json: {
           ...rawScene,
-          elements: [...existingElements, imgElement],
+          elements: [...existingElements, ...newImageElements],
           files: existingFiles,
           fileMap: existingFileMap,
         },
       });
 
-      toast.success("Đã dán ảnh vào Trang viết tay!");
-      suppressNextOverlayHistoryBack();
-      onOpenChange(false);
+      // Kick off Drive upload asynchronously in background so UI never stalls
+      const isCloudDriveConnected = Boolean(userSettings?.has_google_drive_connected);
+      if (repoMode === "supabase" && isCloudDriveConnected) {
+        void syncSnapshotsToDriveInBackground({
+          boardId: board.id,
+          courseId: selectedCourseId,
+          chapterId: normalizedChapterId,
+          items: keyedItems.map((entry) => ({
+            localBlobKey: entry.localBlobKey,
+            blob: entry.photo.blob,
+            mimeType: entry.photo.mimeType,
+            title: entry.title,
+          })),
+        });
+      }
+
+      toast.success(
+        keyedItems.length === 1
+          ? "Đã lưu ảnh vào Trang viết tay!"
+          : `Đã lưu ${keyedItems.length} ảnh vào Trang viết tay!`
+      );
+
+      const targetHref = `/courses/${selectedCourseId}/workspace/${routeChapterId}?tab=canvas&canvasId=${encodeURIComponent(
+        board.id
+      )}`;
       if (typeof window !== "undefined") {
         window.dispatchEvent(
           new CustomEvent("tha:workspace-refresh", {
             detail: {
               courseId: selectedCourseId,
-              chapterId: targetChapterId,
+              chapterId: routeChapterId,
               tab: "canvas",
               canvasId: board.id,
             },
           })
         );
       }
-      router.push(
-        `/courses/${selectedCourseId}/workspace/${targetChapterId}?tab=canvas&canvasId=${encodeURIComponent(board.id)}`
-      );
+      resetQueueAndClose();
+      router.push(targetHref);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Không thể dán ảnh vào Trang viết tay.");
     } finally {
@@ -425,28 +483,31 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
   };
 
   const handleSaveToClarify = async () => {
-    if (!photo || !selectedCourseId) return;
+    const primary = photos[0];
+    if (!primary || !selectedCourseId) return;
+    const isGeneral = !selectedChapterId || selectedChapterId === "general";
+    const normalizedChapterId = isGeneral ? null : selectedChapterId;
     setSavingTarget("clarify");
     try {
       const repo = await resolveClientRepository();
-      const caption = title.trim() || "Ảnh chụp cần hỏi lại";
-      const { localBlobKey, driveFileId } = await persistSnapshotAndUpload(photo, caption);
+      const caption = title.trim() || "Ảnh chụp thắc mắc";
+      const localBlobKey = `capture-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      await putSnapshotBlob(localBlobKey, primary.blob, primary.mimeType);
 
       await repo.createClarifyItem({
         course_id: selectedCourseId,
-        chapter_id: selectedChapterId || null,
-        snapshot_drive_file_id: driveFileId ?? localBlobKey,
-        title: caption,
+        chapter_id: normalizedChapterId,
+        snapshot_drive_file_id: localBlobKey,
+        title: photos.length > 1 ? `${caption} (${photos.length} ảnh)` : caption,
         detail_markdown: "Ảnh chụp nhanh trên lớp / bệnh viện — cần xem kỹ lại.",
         priority: "normal",
       });
 
-      toast.success("Đã lưu vào mục Cần hỏi lại!");
-      suppressNextOverlayHistoryBack();
-      onOpenChange(false);
+      toast.success("Đã lưu vào mục Thắc mắc!");
+      resetQueueAndClose();
       router.push("/clarify");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Không thể lưu vào Cần hỏi lại.");
+      toast.error(err instanceof Error ? err.message : "Không thể lưu vào Thắc mắc.");
     } finally {
       setSavingTarget(null);
     }
@@ -490,44 +551,73 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
             ref={galleryInputRef}
             type="file"
             accept="image/*"
+            multiple
             onChange={handleFilePicked}
             className="hidden"
           />
 
-          {/* Capture / Preview Area */}
-          {photo ? (
-            <div className="space-y-2">
-              <div className="overflow-hidden rounded-2xl border border-border bg-muted/30 p-2">
-                <img
-                  src={photo.previewUrl}
-                  alt="Ảnh chụp nhanh bài giảng"
-                  className="mx-auto max-h-[240px] w-auto rounded-xl object-contain"
-                />
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Capture / Batch Preview Area */}
+          {photos.length > 0 ? (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
                 <Badge variant="secondary">
-                  {photo.width}×{photo.height}px
+                  Đã chọn {photos.length}/{MAX_BATCH_PHOTOS} ảnh
                 </Badge>
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => cameraInputRef.current?.click()}
+                {compressing && (
+                  <span className="inline-flex items-center gap-1 text-xs text-primary">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Đang xử lý ảnh...
+                  </span>
+                )}
+              </div>
+
+              <div className="flex gap-2.5 overflow-x-auto pb-1">
+                {photos.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    className="relative h-28 w-28 shrink-0 overflow-hidden rounded-xl border border-border bg-muted/30"
                   >
-                    <Camera className="h-4 w-4" />
-                    Chụp lại
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => galleryInputRef.current?.click()}
-                  >
-                    <ImagePlus className="h-4 w-4" />
-                    Chọn ảnh khác
-                  </Button>
-                </div>
+                    <img
+                      src={item.previewUrl}
+                      alt={`Ảnh ${idx + 1}`}
+                      className="h-full w-full object-cover"
+                    />
+                    <span className="absolute left-1.5 top-1.5 rounded-md bg-black/70 px-1.5 py-0.5 font-mono text-[12px] font-bold text-white">
+                      {idx + 1}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Xóa ảnh ${idx + 1}`}
+                      onClick={() => handleRemovePhoto(item.id)}
+                      className="absolute right-1.5 top-1.5 inline-flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-white hover:bg-destructive"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={photos.length >= MAX_BATCH_PHOTOS || compressing}
+                  onClick={() => cameraInputRef.current?.click()}
+                >
+                  <Plus className="h-4 w-4" />
+                  Chụp thêm
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={photos.length >= MAX_BATCH_PHOTOS || compressing}
+                  onClick={() => galleryInputRef.current?.click()}
+                >
+                  <ImagePlus className="h-4 w-4" />
+                  Chọn nhiều ảnh
+                </Button>
               </div>
             </div>
           ) : (
@@ -553,7 +643,7 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
                     onClick={() => galleryInputRef.current?.click()}
                     className="text-[14px] font-semibold text-primary underline-offset-4 hover:underline"
                   >
-                    Hoặc chọn ảnh có sẵn từ máy
+                    Hoặc chọn nhiều ảnh có sẵn từ máy
                   </button>
                 </>
               )}
@@ -591,18 +681,15 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
               <Select
                 id="quick-capture-chapter"
                 value={selectedChapterId}
-                disabled={loadingContext || availableChapters.length === 0}
+                disabled={loadingContext}
                 onValueChange={setSelectedChapterId}
               >
-                {availableChapters.length === 0 ? (
-                  <option value="">Tự tạo chương mới</option>
-                ) : (
-                  availableChapters.map((ch) => (
-                    <option key={ch.id} value={ch.id}>
-                      {ch.title}
-                    </option>
-                  ))
-                )}
+                <option value="general">Góc học chung cả môn</option>
+                {availableChapters.map((ch) => (
+                  <option key={ch.id} value={ch.id}>
+                    {ch.title}
+                  </option>
+                ))}
               </Select>
             </div>
           </div>
@@ -624,7 +711,7 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
           <Button
             type="button"
             variant="outline"
-            disabled={!photo || !selectedCourseId || savingTarget !== null}
+            disabled={photos.length === 0 || !selectedCourseId || savingTarget !== null}
             onClick={handleSaveToClarify}
             className="w-full sm:w-auto"
           >
@@ -633,11 +720,11 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
             ) : (
               <HelpCircle className="h-4 w-4" />
             )}
-            Lưu vào Cần hỏi lại
+            Lưu vào Thắc mắc
           </Button>
           <Button
             type="button"
-            disabled={!photo || !selectedCourseId || savingTarget !== null}
+            disabled={photos.length === 0 || !selectedCourseId || savingTarget !== null}
             onClick={handleSaveToCanvas}
             className="w-full sm:w-auto"
           >
@@ -646,7 +733,9 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
             ) : (
               <PenTool className="h-4 w-4" />
             )}
-            Dán vào Trang viết tay
+            {photos.length > 1
+              ? `Dán ${photos.length} ảnh & Mở bảng vẽ`
+              : "Dán vào Trang viết tay"}
           </Button>
         </DialogFooter>
       </DialogContent>

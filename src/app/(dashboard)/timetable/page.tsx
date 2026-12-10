@@ -215,12 +215,15 @@ function SessionPillCard({
   return (
     <div
       className={cn(
-        "rounded-2xl border p-3 transition-all hover:shadow-md",
+        "relative overflow-hidden rounded-2xl border p-3 pl-4 shadow-sm ring-1 ring-black/5 transition-all hover:shadow-md dark:ring-white/10",
         item.isCancelled
           ? "border-border/80 bg-muted/50 opacity-75"
           : cn(token.bg, token.border)
       )}
     >
+      {!item.isCancelled && (
+        <span aria-hidden="true" className={cn("absolute inset-y-0 left-0 w-1.5", token.dot)} />
+      )}
       <button
         type="button"
         onClick={() => onClick(toSelectedSession(item, date))}
@@ -235,7 +238,7 @@ function SessionPillCard({
             {isOnline && (
               <Badge
                 variant="secondary"
-                className="border-sky-300 bg-sky-100/90 px-2 py-0.5 text-[11px] text-sky-900 dark:border-sky-800 dark:bg-sky-950/70 dark:text-sky-200"
+                className="border-sky-300 bg-sky-100/90 px-2 py-0.5 text-xs text-sky-900 dark:border-sky-800 dark:bg-sky-950/70 dark:text-sky-200"
               >
                 <Globe className="h-3 w-3" />
                 Online
@@ -473,11 +476,6 @@ export default function TimetablePage() {
     setSessionModalOpen(true);
   };
 
-  const totalWeekSessions = useMemo(
-    () => expandedWeek.reduce((acc, day) => acc + day.items.length, 0),
-    [expandedWeek]
-  );
-
   const showLiveTimeLine =
     vnNow.totalMinutes >= AXIS_START_MIN && vnNow.totalMinutes <= AXIS_END_MIN;
   const liveTimeTopPx = (vnNow.totalMinutes - AXIS_START_MIN) * PX_PER_MIN;
@@ -501,9 +499,6 @@ export default function TimetablePage() {
             <h1 className="font-heading text-[26px] font-extrabold tracking-tight text-foreground sm:text-[32px]">
               Thời khóa biểu
             </h1>
-            <p className="text-[15px] text-muted-foreground">
-              Chạm vào từng buổi học để xem phòng học / link lớp Online, đổi lịch hoặc báo nghỉ riêng cho ngày đó.
-            </p>
           </div>
 
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
@@ -609,79 +604,66 @@ export default function TimetablePage() {
           </div>
         )}
 
-        {/* Week Navigation + View Mode Switcher */}
-        <div className="mt-5 flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
+        {/* Week Navigation + Single View Toggle */}
+        <div className="mt-5 flex items-center justify-between gap-3 border-t border-border pt-4">
+          <div
+            role="group"
+            aria-label="Điều hướng tuần học"
+            className="inline-flex h-9 items-center rounded-[10px] border border-border bg-background p-0.5 shadow-xs"
+          >
+            <button
               type="button"
-              variant="outline"
-              className="min-h-[44px]"
               aria-label="Tuần trước"
+              title="Tuần trước"
               onClick={() => shiftWeek(-7)}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-[7px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <ChevronLeft className="h-4 w-4" />
-              Tuần trước
-            </Button>
-            <Button
+            </button>
+            <span aria-hidden="true" className="h-4 w-px bg-border/80" />
+            <button
               type="button"
-              variant="secondary"
-              className="min-h-[44px]"
               onClick={jumpToCurrentWeek}
+              title="Về tuần hiện tại"
+              className="inline-flex h-8 items-center rounded-[7px] px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              Tuần hiện tại
-            </Button>
-            <Button
+              Tuần này
+            </button>
+            <span aria-hidden="true" className="h-4 w-px bg-border/80" />
+            <button
               type="button"
-              variant="outline"
-              className="min-h-[44px]"
               aria-label="Tuần sau"
+              title="Tuần sau"
               onClick={() => shiftWeek(7)}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-[7px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              Tuần sau
               <ChevronRight className="h-4 w-4" />
-            </Button>
+            </button>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
-            <span className="font-mono text-xs text-muted-foreground tabular-nums">
-              {totalWeekSessions} buổi trong tuần
-            </span>
-
-            <div
-              role="group"
-              aria-label="Chế độ xem thời khóa biểu"
-              className="inline-flex rounded-xl border border-border bg-muted/60 p-1"
-            >
-              <button
-                type="button"
-                onClick={() => setViewMode("week")}
-                aria-pressed={viewMode === "week"}
-                className={cn(
-                  "inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
-                  viewMode === "week"
-                    ? "bg-card text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                <LayoutGrid className="h-3.5 w-3.5" />
-                Tuần
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("day")}
-                aria-pressed={viewMode === "day"}
-                className={cn(
-                  "inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
-                  viewMode === "day"
-                    ? "bg-card text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                <List className="h-3.5 w-3.5" />
-                Ngày
-              </button>
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={() =>
+              setViewMode((prev) => (prev === "week" ? "day" : "week"))
+            }
+            aria-label={
+              viewMode === "week"
+                ? "Đang xem theo tuần (bấm để đổi sang ngày)"
+                : "Đang xem theo ngày (bấm để đổi sang tuần)"
+            }
+            title={
+              viewMode === "week"
+                ? "Xem theo tuần · Bấm để chuyển sang ngày"
+                : "Xem theo ngày · Bấm để chuyển sang tuần"
+            }
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-border bg-background text-foreground shadow-xs transition-colors hover:border-primary/45 hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {viewMode === "week" ? (
+              <LayoutGrid className="h-4 w-4 text-primary" />
+            ) : (
+              <List className="h-4 w-4 text-primary" />
+            )}
+          </button>
         </div>
       </section>
 
@@ -731,7 +713,7 @@ export default function TimetablePage() {
           <div className="min-w-[880px]">
             {/* Sticky Day Column Headers */}
             <div className="flex border-b border-border bg-card/95">
-              <div className="flex w-16 shrink-0 items-center justify-center border-r border-border py-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <div className="flex w-16 shrink-0 items-center justify-center border-r border-border py-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Giờ
               </div>
               <div className="grid flex-1 grid-cols-7 divide-x divide-border">
@@ -754,12 +736,12 @@ export default function TimetablePage() {
                         >
                           {DAY_OF_WEEK_LABELS[day.dayOfWeek]}
                         </p>
-                        <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                        <p className="font-mono text-xs text-muted-foreground tabular-nums">
                           {formatDateVnDayMonth(day.date)}
                         </p>
                       </div>
                       {isToday && (
-                        <Badge variant="default" className="px-1.5 py-0.5 text-[10px]">
+                        <Badge variant="default" className="px-1.5 py-0.5 text-[12px]">
                           Hôm nay
                         </Badge>
                       )}
@@ -781,7 +763,7 @@ export default function TimetablePage() {
                       key={hour}
                       style={{ top: `${topPx}px` }}
                       className={cn(
-                        "absolute right-2 -translate-y-1/2 font-mono text-[11px] font-medium text-muted-foreground tabular-nums",
+                        "absolute right-2 -translate-y-1/2 font-mono text-xs font-medium text-muted-foreground tabular-nums",
                         idx === 0 && "translate-y-1",
                         isLast && "-translate-y-full pb-1"
                       )}
@@ -835,7 +817,7 @@ export default function TimetablePage() {
                             <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-rose-600" />
                           </span>
                           <div className="h-[2px] flex-1 bg-rose-600" />
-                          <span className="mr-1 rounded-full bg-rose-600 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white shadow-sm tabular-nums">
+                          <span className="mr-1 rounded-full bg-rose-600 px-1.5 py-0.5 font-mono text-[12px] font-bold text-white shadow-sm tabular-nums">
                             {vnNow.timeLabel}
                           </span>
                         </div>
@@ -862,25 +844,31 @@ export default function TimetablePage() {
                               width: `calc(${widthPct}% - 6px)`,
                             }}
                             className={cn(
-                              "absolute z-10 flex flex-col justify-between overflow-hidden rounded-xl border p-1.5 shadow-sm transition-shadow hover:z-20 hover:shadow-md",
+                              "absolute z-10 flex flex-col justify-between overflow-hidden rounded-xl border p-1.5 pl-2.5 shadow-sm ring-1 ring-black/10 transition-shadow hover:z-20 hover:shadow-md dark:ring-white/15",
                               item.isCancelled
                                 ? "border-border/80 bg-muted/75 opacity-75"
                                 : cn(token.bg, token.border)
                             )}
                           >
+                            {!item.isCancelled && (
+                              <span
+                                aria-hidden="true"
+                                className={cn("absolute inset-y-0 left-0 w-1", token.dot)}
+                              />
+                            )}
                             <button
                               type="button"
                               onClick={() => handleOpenSession(toSelectedSession(item, day.date))}
-                              className="flex min-h-0 flex-1 flex-col items-start text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
+                              className="flex min-h-0 flex-1 flex-col items-start overflow-hidden rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               <div className="flex w-full items-center justify-between gap-1">
-                                <span className="truncate font-mono text-[10px] font-semibold tabular-nums text-foreground/85">
+                                <span className="truncate font-mono text-[12px] font-semibold tabular-nums text-foreground/85">
                                   {formatTimeShort(item.effectiveStartTime)}–
                                   {formatTimeShort(item.effectiveEndTime)}
                                 </span>
                                 <div className="flex shrink-0 items-center gap-1">
                                   {isOnline && (
-                                    <span className="inline-flex items-center gap-0.5 rounded bg-sky-600/15 px-1 py-0.5 text-[10px] font-bold text-sky-800 dark:bg-sky-900/60 dark:text-sky-200">
+                                    <span className="inline-flex items-center gap-0.5 rounded bg-sky-600/15 px-1 py-0.5 text-[12px] font-bold text-sky-800 dark:bg-sky-900/60 dark:text-sky-200">
                                       <Globe className="h-2.5 w-2.5" />
                                       Online
                                     </span>
@@ -888,7 +876,7 @@ export default function TimetablePage() {
                                   {exceptionType && (
                                     <span
                                       className={cn(
-                                        "rounded px-1 py-0.5 text-[9px] font-bold",
+                                        "rounded px-1 py-0.5 text-[12px] font-bold",
                                         item.isCancelled
                                           ? "bg-destructive/15 text-destructive"
                                           : "bg-amber-200/80 text-amber-950 dark:bg-amber-900/70 dark:text-amber-100"
@@ -902,15 +890,15 @@ export default function TimetablePage() {
 
                               <p
                                 className={cn(
-                                  "mt-0.5 line-clamp-2 font-heading text-[12px] font-bold leading-tight text-foreground",
+                                  "mt-0.5 line-clamp-2 w-full font-heading text-[12px] font-bold leading-tight text-foreground",
                                   item.isCancelled && "line-through"
                                 )}
                               >
                                 {item.course.emoji} {item.course.name}
                               </p>
 
-                              {!isCompact && (
-                                <p className="mt-auto truncate text-[11px] text-muted-foreground">
+                              {!isCompact && !(isOnline && onlineUrl && heightPx < 120) && (
+                                <p className="mt-auto w-full truncate text-xs text-muted-foreground">
                                   {isOnline
                                     ? item.effectiveMeetingPlatform || "Trực tuyến"
                                     : item.effectiveRoom || "Chưa ghi phòng"}
@@ -925,10 +913,10 @@ export default function TimetablePage() {
                                 rel="noopener noreferrer"
                                 onClick={(e) => e.stopPropagation()}
                                 aria-label={`Vào lớp Online môn ${item.course.name}`}
-                                className="mt-1 inline-flex items-center justify-center gap-1 rounded-lg bg-sky-600 px-1.5 py-0.5 text-[10px] font-semibold text-white transition-colors hover:bg-sky-700"
+                                className="mt-1 inline-flex w-full shrink-0 items-center justify-center gap-1 truncate rounded-lg bg-sky-600 px-1.5 py-0.5 text-[12px] font-semibold text-white transition-colors hover:bg-sky-700"
                               >
                                 <ExternalLink className="h-2.5 w-2.5 shrink-0" />
-                                Vào lớp Online
+                                <span className="truncate">Vào lớp Online</span>
                               </a>
                             )}
                           </div>
@@ -945,11 +933,13 @@ export default function TimetablePage() {
         /* Day View (Default on Mobile / iPad Mini 7 < 1024px) */
         <section aria-label="Thời khóa biểu theo ngày" className="space-y-4">
           {/* 7-day selector strip */}
-          <div className="grid grid-cols-7 gap-1.5 rounded-2xl border border-border bg-card p-2 shadow-sm">
+          <div className="grid grid-cols-7 gap-1 rounded-2xl border border-border bg-card p-1.5 shadow-sm sm:gap-1.5 sm:p-2">
             {expandedWeek.map((day) => {
               const isSelected = activeDayEntry?.date === day.date;
               const isToday = day.date === todayVn;
               const hasSessions = day.items.length > 0;
+              const shortDate = formatDateVnDayMonth(day.date);
+              const dayOnly = shortDate.split("/")[0] ?? shortDate;
               return (
                 <button
                   key={day.date}
@@ -965,11 +955,12 @@ export default function TimetablePage() {
                         : "text-foreground hover:bg-muted"
                   )}
                 >
-                  <span className="text-[11px] font-semibold">
+                  <span className="text-xs font-semibold">
                     {DAY_OF_WEEK_SHORT[day.dayOfWeek]}
                   </span>
                   <span className="font-mono text-xs tabular-nums">
-                    {formatDateVnDayMonth(day.date)}
+                    <span className="sm:hidden">{dayOnly}</span>
+                    <span className="hidden sm:inline">{shortDate}</span>
                   </span>
                   <span
                     className={cn(

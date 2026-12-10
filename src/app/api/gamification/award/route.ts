@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
+  computeTimerGoalBaseXp,
   GAMIFICATION_RULES,
   getVietnamStudyDate,
   type AwardXpResponse,
@@ -27,9 +28,12 @@ const AwardRequestSchema = z.object({
     "clarify_resolved",
     "wrong_book_retry",
     "lesson_prep_done",
+    "online_checkin_3m",
+    "timer_goal_reached",
   ]),
   entityId: z.string().trim().min(1).max(200),
   dueDate: z.string().trim().max(32).nullable().optional(),
+  targetMinutes: z.number().int().min(1).max(1440).optional(),
 });
 
 interface RpcAwardPayload {
@@ -308,7 +312,7 @@ export async function POST(request: Request) {
           .maybeSingle();
 
         if (error || !item || item.status !== "resolved") {
-          gateFailureMessage = "Mục cần làm rõ chưa ở trạng thái Đã thông.";
+          gateFailureMessage = "Thắc mắc chưa ở trạng thái Đã thông.";
           break;
         }
 
@@ -364,6 +368,34 @@ export async function POST(request: Request) {
           requestedBaseXp: 10,
           dailyLimit: 3,
           metadata: { target_date: checklist.target_date, items_count: items.length },
+        };
+        break;
+      }
+
+      case "online_checkin_3m": {
+        primaryParams = {
+          actionType: "online_checkin_3m",
+          sourceKey: `online_checkin:${studyDate}`,
+          requestedBaseXp: 15,
+          dailyLimit: 1,
+          metadata: { active_seconds: 180 },
+        };
+        break;
+      }
+
+      case "timer_goal_reached": {
+        const targetMin = body.targetMinutes ?? 0;
+        const baseXp = computeTimerGoalBaseXp(targetMin);
+        if (baseXp <= 0) {
+          gateFailureMessage = "Mục tiêu tối thiểu 30 phút mới được tính thưởng EXP.";
+          break;
+        }
+        primaryParams = {
+          actionType: "timer_goal_reached",
+          sourceKey: `timer_goal:${body.entityId}`,
+          requestedBaseXp: baseXp,
+          dailyLimit: 10,
+          metadata: { target_minutes: targetMin },
         };
         break;
       }

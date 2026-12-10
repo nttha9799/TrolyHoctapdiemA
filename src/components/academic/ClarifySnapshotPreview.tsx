@@ -105,7 +105,7 @@ export function ClarifySnapshotPreview({
           onError={() => setFailed(true)}
           className="max-h-40 w-auto max-w-full object-contain"
         />
-        <span className="pointer-events-none absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg bg-black/65 px-2 py-1 text-[11px] font-medium text-white opacity-90 transition-opacity group-hover:opacity-100">
+        <span className="pointer-events-none absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg bg-black/65 px-2 py-1 text-xs font-medium text-white opacity-90 transition-opacity group-hover:opacity-100">
           <ZoomIn className="h-3.5 w-3.5" />
           Phóng to
         </span>

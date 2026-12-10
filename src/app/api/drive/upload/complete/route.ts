@@ -13,6 +13,7 @@ const completeUploadSchema = z.object({
   fileSizeBytes: z.number().nonnegative("Kích thước tệp không hợp lệ"),
   courseId: z.string().trim().min(1, "Thiếu courseId"),
   chapterId: z.string().trim().nullable().optional(),
+  folderId: z.string().trim().nullable().optional(),
   pageCount: z.number().int().positive().nullable().optional(),
   isSnapshot: z.boolean().optional(),
   linkedDocumentId: z.string().trim().nullable().optional(),
@@ -74,6 +75,7 @@ export async function POST(request: NextRequest) {
     .from("documents")
     .insert({
       ...basePayload,
+      ...(parsed.data.folderId ? { folder_id: parsed.data.folderId } : {}),
       ...(parsed.data.linkedDocumentId
         ? { linked_document_id: parsed.data.linkedDocumentId }
         : {}),
@@ -83,8 +85,10 @@ export async function POST(request: NextRequest) {
 
   if (
     insertError &&
-    parsed.data.linkedDocumentId &&
-    insertError.message.toLowerCase().includes("linked_document_id")
+    ((parsed.data.linkedDocumentId &&
+      insertError.message.toLowerCase().includes("linked_document_id")) ||
+      (parsed.data.folderId &&
+        insertError.message.toLowerCase().includes("folder_id")))
   ) {
     const fallback = await supabase
       .from("documents")

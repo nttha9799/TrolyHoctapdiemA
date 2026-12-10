@@ -21,7 +21,7 @@ import {
 
 export const runtime = "nodejs";
 
-const MAX_PDF_DECODED_BYTES = Math.floor(3.5 * 1024 * 1024); // 3.5 MB
+const MAX_PDF_DECODED_BYTES = 10 * 1024 * 1024; // 10 MB (up to ~40 pages)
 
 const generateAiRequestSchema = z.object({
   outputType: z.enum(["quiz_batch", "study_guide"]),
@@ -29,6 +29,7 @@ const generateAiRequestSchema = z.object({
   chapterTitle: z.string().trim().optional(),
   count: z.number().int().min(1).max(50).optional(),
   difficulty: z.enum(["easy", "medium", "hard", "mixed"]).optional(),
+  questionFormat: z.enum(["mixed", "mcq_only", "open_ended_only"]).optional(),
   noteText: z.string().trim().optional(),
   pdfBase64: z.string().trim().optional(),
   model: z.string().trim().min(1).optional(),
@@ -158,7 +159,7 @@ export async function POST(request: Request) {
           code: "PAYLOAD_TOO_LARGE",
           suggestMode2: true,
           error:
-            "File PDF vượt quá giới hạn 3.5 MB. Hãy chọn ít trang hơn hoặc chuyển sang Tạo bằng Prompt.",
+            "File PDF vượt quá giới hạn 10 MB. Hãy chọn ít trang hơn hoặc chuyển sang Tạo bằng Prompt.",
         },
         { status: 413 }
       );
@@ -180,7 +181,10 @@ export async function POST(request: Request) {
     );
   }
 
-  const candidateModels = buildCandidateModels(input.model?.trim() || savedModel);
+  const requestedModel = input.model?.trim();
+  const candidateModels = buildCandidateModels(
+    requestedModel && requestedModel !== "auto" ? requestedModel : savedModel
+  );
 
   const prompt = buildSmartPrompt({
     courseName: input.courseName,
@@ -188,6 +192,7 @@ export async function POST(request: Request) {
     outputType: input.outputType,
     count: input.count,
     difficulty: input.difficulty,
+    questionFormat: input.questionFormat,
     extraNotes: input.noteText,
   });
 
@@ -247,6 +252,7 @@ export async function POST(request: Request) {
           data: parsed.data,
           repairedLatex: parsed.repairedLatex,
           model,
+          usedModel: model,
         });
       }
 

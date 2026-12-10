@@ -126,7 +126,7 @@ export function TabsTrigger({ className, value, children, ...props }: TabsTrigge
       className={cn(
         "inline-flex min-h-[38px] flex-1 items-center justify-center whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
         isActive
-          ? "bg-card text-foreground shadow-sm"
+          ? "bg-primary font-semibold text-primary-foreground shadow-sm"
           : "text-muted-foreground hover:text-foreground",
         className
       )}

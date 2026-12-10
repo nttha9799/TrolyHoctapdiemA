@@ -7,36 +7,36 @@
 :root {
   color-scheme: light dark;
 
-  /* Soft Blossom Rose Semantic Tokens (Light Mode) */
-  --bg-canvas: #fff8fa;
+  /* Rose Quartz Medium Pastel Pink Semantic Tokens (Light Mode) */
+  --bg-canvas: #fff0f5;
   --bg-card: #ffffff;
-  --border-subtle: #f3e1e7;
-  --text-primary: #2b1b22;
-  --text-secondary: #6e525e;
-  --accent-primary: #be3463;
+  --border-subtle: #f2c6d8;
+  --text-primary: #2e1a23;
+  --text-secondary: #6e4b5a;
+  --accent-primary: #d95c8a;
 
   /* Tailwind / Shadcn HSL Channels */
-  --background: 343 100% 99%;
-  --foreground: 334 23% 14%;
+  --background: 340 100% 97%;
+  --foreground: 333 28% 14%;
   --card: 0 0% 100%;
-  --card-foreground: 334 23% 14%;
+  --card-foreground: 333 28% 14%;
   --popover: 0 0% 100%;
-  --popover-foreground: 334 23% 14%;
-  --primary: 340 57% 47%;
+  --popover-foreground: 333 28% 14%;
+  --primary: 338 62% 61%;
   --primary-foreground: 0 0% 100%;
-  --secondary: 342 68% 96%;
-  --secondary-foreground: 334 23% 14%;
-  --muted: 342 68% 96%;
-  --muted-foreground: 334 15% 38%;
-  --accent: 340 84% 95%;
-  --accent-foreground: 336 74% 35%;
+  --secondary: 336 82% 93%;
+  --secondary-foreground: 333 28% 14%;
+  --muted: 336 70% 94%;
+  --muted-foreground: 334 19% 36%;
+  --accent: 336 82% 90%;
+  --accent-foreground: 336 64% 34%;
   --destructive: 0 72% 51%;
   --destructive-foreground: 0 0% 100%;
-  --border: 340 43% 92%;
-  --input: 340 38% 88%;
-  --ring: 340 57% 47%;
+  --border: 336 62% 86%;
+  --input: 336 55% 84%;
+  --ring: 338 62% 61%;
   --radius: 1rem;
-  accent-color: #be3463;
+  accent-color: #d95c8a;
 }
 
 .light {
@@ -46,35 +46,35 @@
 .dark {
   color-scheme: dark;
 
-  /* Clean Neutral-Warm Slate/Charcoal Dark Mode (Readable under Night Shift) */
-  --bg-canvas: #141519;
-  --bg-card: #1E2027;
-  --border-subtle: #323542;
-  --text-primary: #F3F4F6;
-  --text-secondary: #B8BDC9;
-  --accent-primary: #F4729B;
+  /* Warm Rose-Plum Charcoal Dark Mode (Readable under Night Shift) */
+  --bg-canvas: #1a1418;
+  --bg-card: #241c22;
+  --border-subtle: #3f2e3a;
+  --text-primary: #faf2f5;
+  --text-secondary: #c4aeba;
+  --accent-primary: #f48fb1;
 
   /* Tailwind / Shadcn HSL Channels */
-  --background: 228 11% 9%;
-  --foreground: 220 14% 96%;
-  --card: 226 13% 14%;
-  --card-foreground: 220 14% 96%;
-  --popover: 226 13% 14%;
-  --popover-foreground: 220 14% 96%;
-  --primary: 342 84% 72%;
-  --primary-foreground: 228 15% 10%;
-  --secondary: 226 14% 20%;
-  --secondary-foreground: 220 14% 96%;
-  --muted: 226 14% 19%;
-  --muted-foreground: 222 14% 74%;
-  --accent: 338 30% 23%;
+  --background: 320 13% 9%;
+  --foreground: 338 40% 96%;
+  --card: 315 12% 13%;
+  --card-foreground: 338 40% 96%;
+  --popover: 315 12% 13%;
+  --popover-foreground: 338 40% 96%;
+  --primary: 340 82% 76%;
+  --primary-foreground: 332 36% 10%;
+  --secondary: 317 16% 17%;
+  --secondary-foreground: 338 40% 96%;
+  --muted: 317 16% 16%;
+  --muted-foreground: 327 16% 73%;
+  --accent: 324 24% 22%;
   --accent-foreground: 340 90% 90%;
   --destructive: 0 68% 58%;
   --destructive-foreground: 0 0% 100%;
-  --border: 228 14% 24%;
-  --input: 228 14% 29%;
-  --ring: 342 84% 72%;
-  accent-color: #f4729b;
+  --border: 318 16% 22%;
+  --input: 318 16% 26%;
+  --ring: 340 82% 76%;
+  accent-color: #f48fb1;
 }
 
 @layer base {
@@ -96,7 +96,7 @@
     font-size: 16px;
     line-height: 1.6;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-    overflow-x: hidden;
+    overflow-x: clip;
     overscroll-behavior-x: none;
   }
 

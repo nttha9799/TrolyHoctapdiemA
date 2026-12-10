@@ -6,6 +6,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { usePathname } from "next/navigation";
@@ -73,12 +74,52 @@ export function MascotProvider({ children }: { children: React.ReactNode }) {
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [evolutionEvent, setEvolutionEvent] = useState<EvolutionEventState | null>(null);
+  const awardActionRef = useRef<
+    ((payload: AwardActionPayload, demoContext?: DemoActionContext) => Promise<AwardXpResponse | null>) | null
+  >(null);
 
   const detectDemoMode = useCallback(() => {
     const demo = isDemoCookieSetClient() || !isSupabaseConfigured();
     setIsDemoMode(demo);
     return demo;
   }, []);
+
+  // Auto check-in (+15 Base XP) after 3 minutes (180s) of visible active usage today
+  useEffect(() => {
+    if (typeof window === "undefined" || loading || pathname === "/login") return;
+    if (snapshot.checkedInToday) return;
+
+    const studyDate = getVietnamStudyDate();
+    const secKey = `tha_online_sec_${studyDate}`;
+    const firedKey = `tha_online_checkin_fired_${studyDate}`;
+    if (window.localStorage.getItem(firedKey) === "1") return;
+
+    const tick = () => {
+      if (document.visibilityState !== "visible") return;
+      if (window.localStorage.getItem(firedKey) === "1") return;
+      const prevSec = Number.parseInt(window.localStorage.getItem(secKey) || "0", 10) || 0;
+      const nextSec = prevSec + 5;
+      try {
+        window.localStorage.setItem(secKey, String(nextSec));
+      } catch {
+        // ignore storage quota errors
+      }
+      if (nextSec >= 180) {
+        try {
+          window.localStorage.setItem(firedKey, "1");
+        } catch {
+          // ignore
+        }
+        void awardActionRef.current?.({
+          actionType: "online_checkin_3m",
+          entityId: studyDate,
+        });
+      }
+    };
+
+    const intervalId = window.setInterval(tick, 5000);
+    return () => window.clearInterval(intervalId);
+  }, [loading, pathname, snapshot.checkedInToday]);
 
   const refreshSnapshot = useCallback(async () => {
     const demo = detectDemoMode();
@@ -194,6 +235,10 @@ export function MascotProvider({ children }: { children: React.ReactNode }) {
     },
     [detectDemoMode, handleAwardOutcome]
   );
+
+  useEffect(() => {
+    awardActionRef.current = awardAction;
+  }, [awardAction]);
 
   const demoTestGrantXp = useCallback(
     (amount: number) => {

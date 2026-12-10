@@ -3,6 +3,7 @@ import { JetBrains_Mono, Nunito, Nunito_Sans } from "next/font/google";
 import { Providers } from "@/components/providers";
 import { cn } from "@/lib/utils";
 import "./globals.css";
+import "@excalidraw/excalidraw/index.css";
 
 const nunito = Nunito({
   subsets: ["vietnamese", "latin"],
@@ -30,7 +31,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#BE3463" },
+    { media: "(prefers-color-scheme: light)", color: "#D95E8B" },
     { media: "(prefers-color-scheme: dark)", color: "#141519" },
   ],
 };
@@ -41,17 +42,17 @@ export const metadata: Metadata = {
     template: "%s | THA",
   },
   description:
-    "THA (Terminal · Helping · Apparatus) — Thiết bị hỗ trợ điểm A: Thời khóa biểu, Tài liệu PDF, Ghi chú & Bảng viết tay, Cần hỏi lại và Phòng thi thử.",
+    "THA (Terminal · Helping · Apparatus) — Thiết bị hỗ trợ điểm A.",
   applicationName: "THA",
   icons: {
     icon: [
-      { url: "/icons/favicon.ico", sizes: "any" },
-      { url: "/icons/favicon-16x16.png", sizes: "16x16", type: "image/png" },
-      { url: "/icons/favicon-32x32.png", sizes: "32x32", type: "image/png" },
-      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/favicon.ico?v=2", sizes: "any" },
+      { url: "/icons/favicon-16x16.png?v=2", sizes: "16x16", type: "image/png" },
+      { url: "/icons/favicon-32x32.png?v=2", sizes: "32x32", type: "image/png" },
+      { url: "/icons/icon-192.png?v=2", sizes: "192x192", type: "image/png" },
     ],
     apple: [
-      { url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+      { url: "/icons/apple-touch-icon.png?v=2", sizes: "180x180", type: "image/png" },
     ],
   },
   appleWebApp: {
@@ -80,11 +81,11 @@ export default function RootLayout({
     >
       <head>
         <meta name="color-scheme" content="light dark" />
-        <meta name="theme-color" content="#BE3463" />
-        <link rel="icon" href="/icons/favicon.ico" sizes="any" />
-        <link rel="icon" href="/icons/favicon-32x32.png" sizes="32x32" type="image/png" />
+        <meta name="theme-color" content="#D95E8B" />
+        <link rel="icon" href="/icons/favicon.ico?v=2" sizes="any" />
+        <link rel="icon" href="/icons/favicon-32x32.png?v=2" sizes="32x32" type="image/png" />
         <link rel="manifest" href="/manifest.json" />
-        <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" sizes="180x180" />
+        <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=2" sizes="180x180" />
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="min-h-screen bg-background text-foreground antialiased selection:bg-primary/20 selection:text-foreground">

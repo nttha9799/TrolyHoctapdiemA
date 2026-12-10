@@ -61,30 +61,30 @@ function splitDialogWidthClasses(className?: string): {
   innerClassName: string;
 } {
   if (!className) {
-    return { desktopMaxWidth: "lg:max-w-[560px]", innerClassName: "" };
+    return { desktopMaxWidth: "md:max-w-[520px] lg:max-w-[560px]", innerClassName: "" };
   }
 
-  let desktopMaxWidth = "lg:max-w-[560px]";
+  let desktopMaxWidth = "md:max-w-[520px] lg:max-w-[560px]";
   const innerTokens: string[] = [];
 
   for (const token of className.split(/\s+/).filter(Boolean)) {
     if (/^(?:sm:|md:)?max-w-/.test(token)) {
       if (token === "max-w-xl" || token === "sm:max-w-xl" || token === "md:max-w-xl") {
-        desktopMaxWidth = "lg:max-w-xl";
+        desktopMaxWidth = "md:max-w-xl";
       } else if (token === "max-w-2xl" || token === "sm:max-w-2xl" || token === "md:max-w-2xl") {
-        desktopMaxWidth = "lg:max-w-2xl";
+        desktopMaxWidth = "md:max-w-[560px] lg:max-w-2xl";
       } else if (token === "max-w-3xl" || token === "sm:max-w-3xl" || token === "md:max-w-3xl") {
-        desktopMaxWidth = "lg:max-w-3xl";
+        desktopMaxWidth = "md:max-w-[640px] lg:max-w-3xl";
       } else if (token === "max-w-4xl" || token === "sm:max-w-4xl" || token === "md:max-w-4xl") {
-        desktopMaxWidth = "lg:max-w-4xl";
+        desktopMaxWidth = "md:max-w-[700px] lg:max-w-4xl";
       } else if (token === "max-w-md" || token === "sm:max-w-md" || token === "md:max-w-md") {
-        desktopMaxWidth = "lg:max-w-[480px]";
+        desktopMaxWidth = "md:max-w-[460px] lg:max-w-[480px]";
       }
-      // Always strip bare/sm/md max-w-* so < 1024px remains 100% full width
+      // Keep Mobile (< 768px) full width; render as sleek right drawer from md (768px) up
       continue;
     }
     if (/^lg:max-w-/.test(token)) {
-      desktopMaxWidth = token;
+      desktopMaxWidth = token.replace(/^lg:/, "md:");
       continue;
     }
     innerTokens.push(token);
@@ -143,7 +143,7 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
         onPointerDown={handlePointerDown}
         onClick={handleBackdropClick}
         className={cn(
-          "fixed inset-0 m-0 h-dvh max-h-dvh w-full max-w-none overflow-hidden overscroll-none touch-pan-y rounded-none border-0 bg-card p-0 text-card-foreground shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-[2px] lg:left-auto lg:right-0 lg:rounded-l-2xl lg:border-l lg:border-border",
+          "fixed inset-0 m-0 h-dvh max-h-dvh w-full max-w-none overflow-hidden overscroll-none touch-pan-y rounded-none border-0 bg-card p-0 text-card-foreground shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-[2px] md:left-auto md:right-0 md:rounded-l-2xl md:border-l md:border-border",
           desktopMaxWidth,
           !open && "hidden"
         )}

@@ -43,7 +43,7 @@ const CATEGORY_META: Record<
 > = {
   note: { label: "Ghi chú", Icon: FileText },
   highlight: { label: "Đoạn đánh dấu PDF", Icon: Highlighter },
-  clarify: { label: "Cần hỏi lại", Icon: HelpCircle },
+  clarify: { label: "Thắc mắc", Icon: HelpCircle },
   study_guide: { label: "Đề cương", Icon: BookOpenText },
   question: { label: "Câu hỏi ôn tập", Icon: GraduationCap },
 };
@@ -126,7 +126,7 @@ export function GlobalSearchModal({ open, onOpenChange }: GlobalSearchModalProps
             Tìm kiếm toàn bộ bài học
           </DialogTitle>
           <DialogDescription>
-            Tìm nhanh trong ghi chú, đoạn đánh dấu PDF, mục cần hỏi lại, đề cương và câu hỏi ôn tập.
+            Tìm nhanh trong ghi chú, đoạn đánh dấu PDF, mục thắc mắc, đề cương và câu hỏi ôn tập.
           </DialogDescription>
         </DialogHeader>
 
@@ -167,7 +167,7 @@ export function GlobalSearchModal({ open, onOpenChange }: GlobalSearchModalProps
                   Nhập ít nhất 2 ký tự để bắt đầu tìm
                 </p>
                 <p className="mt-1 text-[14px] text-muted-foreground">
-                  Mẹo: trên máy tính hoặc bàn phím iPad có thể nhấn{" "}
+                  Mẹo: dùng phím tắt{" "}
                   <kbd className="rounded-md border border-border bg-card px-1.5 py-0.5 font-mono text-[13px]">
                     Ctrl/⌘ + K
                   </kbd>{" "}

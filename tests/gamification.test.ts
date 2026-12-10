@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   computeLevelAndStage,
+  computeTimerGoalBaseXp,
   createDefaultMascotProfile,
   getNextEvolutionTarget,
   getStreakMultiplier,
@@ -246,5 +247,78 @@ describe("Mascot & Gamification Engine", () => {
     expect(Object.keys(nextTarget!)).toEqual(["nextLevel", "xpRemaining", "estimatedDays"]);
 
     expect(getNextEvolutionTarget(6, 18450, 30)).toBeNull();
+  });
+
+  it("awards 15 XP once per day for 3-minute online check-in and scales timer goal XP (min 30m, 15 XP per 30m)", () => {
+    const now = new Date("2026-12-10T13:00:00+07:00");
+    const initial = createState();
+
+    // Online 3-minute check-in -> +15 XP + auto +5 checkin bonus (= 20 XP total), streak = 1
+    const checkinRes = evaluateAndApplyDemoAction(
+      initial,
+      { actionType: "online_checkin_3m", entityId: "2026-12-10" },
+      {},
+      now
+    );
+    expect(checkinRes.response.status).toBe("awarded");
+    expect(checkinRes.response.checked_in_now).toBe(true);
+    expect(checkinRes.response.base_xp).toBe(20);
+    expect(checkinRes.nextState.profile.current_streak).toBe(1);
+
+    // Duplicate online check-in same day is ignored
+    const dupCheckin = evaluateAndApplyDemoAction(
+      checkinRes.nextState,
+      { actionType: "online_checkin_3m", entityId: "2026-12-10" },
+      {},
+      now
+    );
+    expect(dupCheckin.response.status).toBe("duplicate_ignored");
+
+    // Timer Goal XP formula
+    expect(computeTimerGoalBaseXp(20)).toBe(0);
+    expect(computeTimerGoalBaseXp(30)).toBe(15);
+    expect(computeTimerGoalBaseXp(45)).toBe(15);
+    expect(computeTimerGoalBaseXp(60)).toBe(30);
+    expect(computeTimerGoalBaseXp(90)).toBe(45);
+
+    // Goal < 30 minutes fails quality gate
+    const shortGoal = evaluateAndApplyDemoAction(
+      checkinRes.nextState,
+      {
+        actionType: "timer_goal_reached",
+        entityId: "course-1:2026-12-10",
+        targetMinutes: 25,
+      },
+      {},
+      now
+    );
+    expect(shortGoal.response.status).toBe("quality_gate_failed");
+
+    // Goal = 60 minutes awards 30 Base XP
+    const goal60 = evaluateAndApplyDemoAction(
+      checkinRes.nextState,
+      {
+        actionType: "timer_goal_reached",
+        entityId: "course-1:2026-12-10",
+        targetMinutes: 60,
+      },
+      {},
+      now
+    );
+    expect(goal60.response.status).toBe("awarded");
+    expect(goal60.response.base_xp).toBe(30);
+
+    // Same course + day cannot earn timer_goal_reached twice
+    const dupGoal = evaluateAndApplyDemoAction(
+      goal60.nextState,
+      {
+        actionType: "timer_goal_reached",
+        entityId: "course-1:2026-12-10",
+        targetMinutes: 60,
+      },
+      {},
+      now
+    );
+    expect(dupGoal.response.status).toBe("duplicate_ignored");
   });
 });

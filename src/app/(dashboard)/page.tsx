@@ -23,6 +23,7 @@ import {
   MapPin,
   Plus,
   RefreshCw,
+  Timer,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -59,7 +60,13 @@ import {
   type DashboardScheduleItem,
   type DashboardSummary,
 } from "@/lib/data/repository";
+import {
+  buildLastWorkspaceHref,
+  readLastWorkspace,
+  type LastWorkspaceEntry,
+} from "@/lib/last-workspace";
 import { playSfx } from "@/lib/sfx";
+import { getVnDateString } from "@/lib/timetable";
 import {
   cn,
   getCourseColorToken,
@@ -397,10 +404,14 @@ export default function TodayDashboardPage() {
   const [milestoneModalOpen, setMilestoneModalOpen] = useState(false);
   const [editingMilestone, setEditingMilestone] = useState<CourseMilestone | null>(null);
   const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
+  const [secondaryTab, setSecondaryTab] = useState<"prep" | "milestones" | "clarify">("prep");
+
+  const [lastWorkspace, setLastWorkspace] = useState<LastWorkspaceEntry | null>(null);
 
   useEffect(() => {
     const now = new Date();
     setGreeting(getGreetingByHour(getVietnamHour(now)));
+    setLastWorkspace(readLastWorkspace());
   }, []);
 
   const { data: sessionUser } = useQuery({
@@ -410,6 +421,30 @@ export default function TodayDashboardPage() {
       return repo.getCurrentSessionUser();
     },
   });
+
+  const todayDateStr = useMemo(() => getVnDateString(0), []);
+  const { data: todayStudySessions = [], refetch: refetchTodayTimer } = useQuery({
+    queryKey: ["home-today-study-sessions", todayDateStr],
+    queryFn: async () => {
+      const repo = await resolveClientRepository();
+      return repo.listStudySessions(todayDateStr, todayDateStr);
+    },
+  });
+
+  useEffect(() => {
+    const onStatsUpdated = () => {
+      void refetchTodayTimer();
+    };
+    window.addEventListener("tha:study-stats-updated", onStatsUpdated);
+    return () => window.removeEventListener("tha:study-stats-updated", onStatsUpdated);
+  }, [refetchTodayTimer]);
+
+  const todayStudyMinutes = useMemo(() => {
+    const totalSec = todayStudySessions
+      .filter((s) => s.phase === "focus")
+      .reduce((sum, s) => sum + s.actual_seconds, 0);
+    return Math.round(totalSec / 60);
+  }, [todayStudySessions]);
 
   const {
     data: ensuredChecklists,
@@ -589,82 +624,130 @@ export default function TodayDashboardPage() {
   }, [summary?.tomorrowPrepChecklists, ensuredChecklists]);
 
   const upcomingMilestones = summary?.upcomingMilestones ?? [];
-  const nearestMilestone = upcomingMilestones[0] ?? null;
 
-  const chapterProgressPct =
-    summary && summary.stats.totalChapters > 0
-      ? Math.round((summary.stats.completedChapters / summary.stats.totalChapters) * 100)
-      : 0;
+  const isNewUserEmpty = !summaryLoading && Boolean(summary) && summary?.courses.length === 0;
+  const visibleLastWorkspace = useMemo(() => {
+    if (!lastWorkspace) return null;
+    if (summary && summary.courses.length > 0) {
+      const exists = summary.courses.some((c) => c.id === lastWorkspace.courseId);
+      if (!exists) return null;
+    }
+    return lastWorkspace;
+  }, [lastWorkspace, summary]);
 
   return (
-    <div className="space-y-6">
-      {/* Top Greeting Bento Banner */}
-      <section className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border/70 pb-3.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center rounded-lg bg-primary/10 px-2.5 py-1 font-heading text-sm font-extrabold tracking-tight text-primary">
-              THA
-            </span>
-            <span className="text-sm font-semibold text-foreground">
-              Thietbi Hotro diemA
-            </span>
-          </div>
-          <div
-            aria-label="Ý nghĩa tên viết tắt THA"
-            className="flex flex-wrap items-center gap-1.5 text-xs"
-          >
-            <span className="inline-flex items-center gap-1 rounded-lg border border-border bg-background/70 px-2.5 py-1 font-medium text-muted-foreground">
-              <strong className="font-extrabold text-primary">T</strong> – Terminal
-            </span>
-            <span className="inline-flex items-center gap-1 rounded-lg border border-border bg-background/70 px-2.5 py-1 font-medium text-muted-foreground">
-              <strong className="font-extrabold text-primary">H</strong> – Helping
-            </span>
-            <span className="inline-flex items-center gap-1 rounded-lg border border-border bg-background/70 px-2.5 py-1 font-medium text-muted-foreground">
-              <strong className="font-extrabold text-primary">A</strong> – Apparatus
-            </span>
-          </div>
-        </div>
-
+    <div className="space-y-5">
+      {/* Layer 1: Minimal Calm Greeting Header */}
+      <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 shadow-sm">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1.5">
-            <h1 className="font-heading text-[26px] font-extrabold leading-tight tracking-tight text-foreground sm:text-[32px]">
+          <div className="space-y-1">
+            <p className="text-xs font-semibold uppercase tracking-wider text-primary">
+              THA ·{" "}
+              {summary?.todayDate ? formatDateVnNumeric(summary.todayDate) : "Hôm nay"}
+            </p>
+            <h1 className="font-heading text-2xl font-extrabold leading-tight tracking-tight text-foreground sm:text-[28px]">
               {greeting}
               {sessionUser?.displayName ? `, ${sessionUser.displayName}` : ""}!
             </h1>
-            <p className="max-w-2xl text-[15px] text-muted-foreground sm:text-[16px]">
-              {summary?.activeSemester
-                ? `Hôm nay (${formatDateVnNumeric(summary.todayDate)}), cùng xem lịch học, lịch đi viện và các bài cần ôn nhé.`
-                : "Góc học tập nhẹ nhàng đã sẵn sàng cho việc ghi chú, lịch đi lâm sàng và ôn thi."}
+            <p className="text-sm text-muted-foreground">
+              {summary && summary.todayClasses.length > 0
+                ? `Hôm nay có ${summary.todayClasses.length} buổi học và ${sortedDueReviews.length} bài cần ôn.`
+                : sortedDueReviews.length > 0
+                  ? `Bạn có ${sortedDueReviews.length} bài đến hạn ôn lại hôm nay.`
+                  : "Hôm nay lịch trống — rất hợp để học sâu 1 phiên tập trung."}
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Link href="/timer">
+              <Button className="min-h-[44px]">
+                <Timer className="h-4 w-4" />
+                Bắt đầu học
+              </Button>
+            </Link>
             <Button
               type="button"
               variant="secondary"
               onClick={() => setQuickCaptureOpen(true)}
-              className="bg-accent text-accent-foreground hover:bg-accent/80"
+              className="min-h-[44px] bg-accent text-accent-foreground hover:bg-accent/80"
             >
               <Camera className="h-4 w-4" />
-              Chụp nhanh bài giảng
+              Chụp nhanh
             </Button>
-            <Link href="/timetable">
-              <Button variant="outline">
-                <CalendarDays className="h-4 w-4" />
-                Lịch học
-              </Button>
-            </Link>
-            <Link href="/courses">
-              <Button>
-                <BookOpen className="h-4 w-4" />
-                Mở Học liệu
-              </Button>
-            </Link>
           </div>
         </div>
+
+        {visibleLastWorkspace && (
+          <Link
+            href={buildLastWorkspaceHref(visibleLastWorkspace)}
+            className="group flex items-center justify-between gap-3 rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2.5 transition-colors hover:border-primary/50 hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-card text-base shadow-xs">
+                {visibleLastWorkspace.courseEmoji || "📚"}
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-bold uppercase tracking-wide text-primary">
+                  Tiếp tục học
+                </p>
+                <p className="truncate text-sm font-semibold text-foreground">
+                  {visibleLastWorkspace.docTitle || visibleLastWorkspace.chapterTitle}
+                  {visibleLastWorkspace.page ? ` · Tr. ${visibleLastWorkspace.page}` : ""}
+                  <span className="font-normal text-muted-foreground">
+                    {" "}
+                    · {visibleLastWorkspace.courseName}
+                  </span>
+                </p>
+              </div>
+            </div>
+            <ArrowUpRight className="h-4 w-4 shrink-0 text-primary transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+          </Link>
+        )}
       </section>
 
-      <MascotBentoCard hasDueReviews={sortedDueReviews.length > 0} />
+      {/* Layer 2: Mascot + Compact 3-Stat Row */}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+        <div className="lg:col-span-8">
+          <MascotBentoCard variant="full" hasDueReviews={sortedDueReviews.length > 0} />
+        </div>
+
+        <section
+          aria-label="Tóm tắt nhanh"
+          className="grid grid-cols-3 gap-2.5 lg:col-span-4"
+        >
+          <Link
+            href="/courses"
+            className="flex flex-col justify-between rounded-2xl border border-border bg-card p-3 shadow-sm transition-colors hover:border-primary/40 sm:p-3.5"
+          >
+            <span className="text-xs font-medium text-muted-foreground">Môn học</span>
+            <span className="mt-1 font-mono text-xl font-bold tabular-nums text-foreground">
+              {summaryLoading ? <Skeleton className="h-6 w-8" /> : summary?.stats.totalCourses ?? 0}
+            </span>
+          </Link>
+
+          <a
+            href="#ebbinghaus-section"
+            className="flex flex-col justify-between rounded-2xl border border-border bg-card p-3 shadow-sm transition-colors hover:border-primary/40 sm:p-3.5"
+          >
+            <span className="text-xs font-medium text-muted-foreground">Cần ôn</span>
+            <span className="mt-1 font-mono text-xl font-bold tabular-nums text-primary">
+              {summaryLoading ? <Skeleton className="h-6 w-8" /> : sortedDueReviews.length}
+            </span>
+          </a>
+
+          <Link
+            href="/timer"
+            className="flex flex-col justify-between rounded-2xl border border-border bg-card p-3 shadow-sm transition-colors hover:border-primary/40 sm:p-3.5"
+          >
+            <span className="text-xs font-medium text-muted-foreground">Hôm nay</span>
+            <span className="mt-1 font-mono text-xl font-bold tabular-nums text-primary">
+              {todayStudyMinutes >= 60
+                ? `${Math.floor(todayStudyMinutes / 60)}h${todayStudyMinutes % 60 > 0 ? `${todayStudyMinutes % 60}p` : ""}`
+                : `${todayStudyMinutes}p`}
+            </span>
+          </Link>
+        </section>
+      </div>
 
       {summaryError && (
         <Card className="border-destructive/40 bg-destructive/5">
@@ -684,630 +767,595 @@ export default function TodayDashboardPage() {
         </Card>
       )}
 
-      {/* Compact Semester KPI Row (4 Stats Cards) */}
-      <section aria-label="Thống kê tiến độ học kỳ" className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-        <Card>
-          <CardContent className="flex h-full items-center justify-between gap-2.5 px-3.5 py-3">
-            <div className="min-w-0 space-y-0.5">
-              <p className="truncate text-xs font-medium text-muted-foreground">Môn học</p>
-              <Link
-                href="/courses"
-                className="inline-flex items-center gap-0.5 text-xs font-semibold text-primary hover:underline"
-              >
-                Danh sách
-                <ArrowUpRight className="h-3 w-3" />
-              </Link>
+      {/* Friendly Onboarding Checklist for brand-new users */}
+      {isNewUserEmpty ? (
+        <Card className="border-primary/30 bg-card shadow-sm">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-lg">Bắt đầu nhanh trong 3 bước đơn giản</CardTitle>
+            <CardDescription>
+              Bạn chưa có môn học nào — hãy thiết lập nhanh để THA đồng hành cùng bạn nhé.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <Link
+              href="/courses"
+              className="flex flex-col justify-between gap-2 rounded-2xl border border-border bg-secondary/40 p-4 transition-colors hover:border-primary/50"
+            >
+              <div className="space-y-1">
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
+                  1
+                </span>
+                <p className="font-heading text-sm font-bold text-foreground">
+                  Tạo môn học đầu tiên
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Thêm tên môn để gom tài liệu, ghi chú và theo dõi giờ học.
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary">
+                Vào Học liệu <ArrowUpRight className="h-3.5 w-3.5" />
+              </span>
+            </Link>
+
+            <div className="flex flex-col justify-between gap-2 rounded-2xl border border-border bg-secondary/40 p-4">
+              <div className="space-y-1">
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
+                  2
+                </span>
+                <p className="font-heading text-sm font-bold text-foreground">
+                  Thêm tài liệu hoặc link web
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Tải PDF/Slide/Video hoặc dán link YouTube, web tài liệu để học song song.
+                </p>
+              </div>
+              <span className="text-xs font-medium text-muted-foreground">
+                Trong từng trang Môn học
+              </span>
             </div>
-            <span className="shrink-0 whitespace-nowrap font-mono text-xl font-bold tabular-nums text-foreground">
-              {summaryLoading ? <Skeleton className="h-7 w-10" /> : summary?.stats.totalCourses ?? 0}
-            </span>
+
+            <Link
+              href="/timer"
+              className="flex flex-col justify-between gap-2 rounded-2xl border border-border bg-secondary/40 p-4 transition-colors hover:border-primary/50"
+            >
+              <div className="space-y-1">
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
+                  3
+                </span>
+                <p className="font-heading text-sm font-bold text-foreground">
+                  Học thử 1 phiên Pomodoro 25p
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Đặt mục tiêu ngày, có chuông nhắc giải lao và thống kê giờ học.
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary">
+                Mở Hẹn giờ <ArrowUpRight className="h-3.5 w-3.5" />
+              </span>
+            </Link>
           </CardContent>
         </Card>
-
-        <Card>
-          <CardContent className="flex h-full flex-col justify-center gap-1.5 px-3.5 py-3">
-            <div className="flex items-center justify-between gap-2">
-              <p className="truncate text-xs font-medium text-muted-foreground">Chương xong</p>
-              <span className="shrink-0 whitespace-nowrap font-mono text-xl font-bold tabular-nums text-foreground">
+      ) : (
+        <>
+          {/* Layer 3A: Primary Today Focus (2 clean columns from 1024px) */}
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            {/* Lịch học hôm nay */}
+            <Card className="lg:col-span-6">
+              <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
+                <div>
+                  <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
+                    <CalendarDays className="h-5 w-5 text-primary" />
+                    Lịch học hôm nay
+                  </CardTitle>
+                </div>
+                <Link href="/timetable">
+                  <Button variant="ghost" size="sm" className="min-h-[40px]">
+                    Cả tuần
+                    <ArrowUpRight className="h-4 w-4" />
+                  </Button>
+                </Link>
+              </CardHeader>
+              <CardContent className="space-y-3">
                 {summaryLoading ? (
-                  <Skeleton className="h-7 w-14" />
-                ) : (
-                  `${summary?.stats.completedChapters ?? 0}/${summary?.stats.totalChapters ?? 0}`
-                )}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <Progress value={chapterProgressPct} className="h-1.5 flex-1" />
-              <span className="shrink-0 whitespace-nowrap font-mono text-[11px] text-muted-foreground tabular-nums">
-                {chapterProgressPct}%
-              </span>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="flex h-full items-center justify-between gap-2.5 px-3.5 py-3">
-            <div className="min-w-0 space-y-0.5">
-              <p className="truncate text-xs font-medium text-muted-foreground">Thi / Đi viện</p>
-              <p className="truncate text-xs text-muted-foreground">
-                {nearestMilestone
-                  ? `${nearestMilestone.milestone.title} (${formatMilestoneCountdown(nearestMilestone.daysUntil)})`
-                  : "Chưa có cột mốc"}
-              </p>
-            </div>
-            <span className="shrink-0 whitespace-nowrap font-mono text-xl font-bold tabular-nums text-primary">
-              {summaryLoading ? <Skeleton className="h-7 w-10" /> : upcomingMilestones.length}
-            </span>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="flex h-full items-center justify-between gap-2.5 px-3.5 py-3">
-            <div className="min-w-0 space-y-0.5">
-              <p className="truncate text-xs font-medium text-muted-foreground">Câu sai cần ôn</p>
-              <p className="truncate text-xs text-muted-foreground">Đúng 2 lần để xóa</p>
-            </div>
-            <span className="shrink-0 whitespace-nowrap font-mono text-xl font-bold tabular-nums text-amber-600 dark:text-amber-400">
-              {summaryLoading ? <Skeleton className="h-7 w-10" /> : summary?.stats.mistakeCount ?? 0}
-            </span>
-          </CardContent>
-        </Card>
-      </section>
-
-      {/* Main 2-Column Bento Grid */}
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-        {/* Left Column (7/12): Today Classes + Upcoming Milestones + Tomorrow Prep Checklists */}
-        <div className="space-y-6 xl:col-span-7">
-          {/* Lịch học hôm nay */}
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
-              <div>
-                <CardTitle className="flex items-center gap-2">
-                  <CalendarDays className="h-5 w-5 text-primary" />
-                  Lịch học hôm nay
-                </CardTitle>
-                <CardDescription>
-                  {summary
-                    ? `${summary.todayClasses.length} buổi học trong ngày ${formatDateVnNumeric(summary.todayDate)}`
-                    : "Đang tải lịch học..."}
-                </CardDescription>
-              </div>
-              <Link href="/timetable">
-                <Button variant="ghost" size="sm" className="min-h-[44px]">
-                  Xem cả tuần
-                  <ArrowUpRight className="h-4 w-4" />
-                </Button>
-              </Link>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {summaryLoading ? (
-                <div className="space-y-3">
-                  <Skeleton className="h-24 w-full rounded-2xl" />
-                  <Skeleton className="h-24 w-full rounded-2xl" />
-                </div>
-              ) : !summary || summary.todayClasses.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-border bg-muted/30 p-6 text-center space-y-2">
-                  <p className="font-heading text-[16px] font-bold text-foreground">
-                    Hôm nay bạn không có ca học cố định nào
-                  </p>
-                  <p className="text-[14px] text-muted-foreground">
-                    Bạn có thể dành thời gian ôn tập bài đến hạn hoặc chuẩn bị đồ cho buổi đi viện ngày mai.
-                  </p>
-                  <div className="pt-1">
-                    <Link href="/timetable">
-                      <Button variant="outline" size="sm" className="min-h-[44px]">
-                        Mở Lịch học
-                      </Button>
-                    </Link>
+                  <div className="space-y-3">
+                    <Skeleton className="h-20 w-full rounded-2xl" />
                   </div>
+                ) : !summary || summary.todayClasses.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-border bg-secondary/25 p-5 text-center space-y-2">
+                    <p className="font-heading text-sm font-bold text-foreground">
+                      Hôm nay chưa có lịch cố định nào
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Dành thời gian ôn bài đến hạn hoặc bật hẹn giờ Pomodoro nhé.
+                    </p>
+                  </div>
+                ) : (
+                  summary.todayClasses.map((item) => (
+                    <ScheduleTimelineCard
+                      key={`${item.schedule.id}-${item.effectiveStartTime}`}
+                      item={item}
+                    />
+                  ))
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Ôn lại hôm nay */}
+            <Card id="ebbinghaus-section" className="lg:col-span-6">
+              <CardHeader className="pb-3">
+                <div className="flex items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
+                    <GraduationCap className="h-5 w-5 text-primary" />
+                    Ôn lại hôm nay
+                  </CardTitle>
+                  <Badge
+                    variant={sortedDueReviews.length > 0 ? "warning" : "success"}
+                    className="font-mono tabular-nums"
+                  >
+                    {sortedDueReviews.length} bài
+                  </Badge>
                 </div>
-              ) : (
-                summary.todayClasses.map((item) => (
-                  <ScheduleTimelineCard
-                    key={`${item.schedule.id}-${item.effectiveStartTime}`}
-                    item={item}
-                  />
-                ))
-              )}
-            </CardContent>
-          </Card>
 
-          {/* Kỳ thi & Lịch đi viện sắp tới */}
-          <Card>
-            <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-2 pb-3">
-              <div>
-                <CardTitle className="flex items-center gap-2">
-                  <CalendarClock className="h-5 w-5 text-primary" />
-                  Kỳ thi &amp; Lịch đi viện sắp tới
-                </CardTitle>
-                <CardDescription>
-                  Khi gần đến ngày thi, hệ thống sẽ tự ưu tiên nhắc bạn ôn bài sớm hơn.
-                </CardDescription>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                disabled={(summary?.courses.length ?? 0) === 0}
-                onClick={() => {
-                  setEditingMilestone(null);
-                  setMilestoneModalOpen(true);
-                }}
-              >
-                <Plus className="h-4 w-4" />
-                Thêm mốc
-              </Button>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {summaryLoading ? (
-                <Skeleton className="h-24 w-full rounded-2xl" />
-              ) : upcomingMilestones.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-border bg-muted/30 p-5 text-center space-y-2">
-                  <p className="font-heading text-[15px] font-bold text-foreground">
-                    Chưa có kỳ thi hoặc lịch đi viện nào được ghi lại
-                  </p>
-                  <p className="text-[14px] text-muted-foreground">
-                    Nhấn &ldquo;+ Thêm mốc&rdquo; để lưu ngày thi lý thuyết, thi thực hành hoặc lịch trực khoa.
-                  </p>
-                </div>
-              ) : (
-                <ul className="space-y-2.5">
-                  {upcomingMilestones.map(({ milestone, course, daysUntil }) => {
-                    const token = getCourseColorToken(course.color_token);
-                    const dueLabel = new Intl.DateTimeFormat("vi-VN", {
-                      timeZone: "Asia/Ho_Chi_Minh",
-                      day: "2-digit",
-                      month: "2-digit",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    }).format(new Date(milestone.due_at));
-                    const isUrgent = daysUntil >= 0 && daysUntil <= 5;
+                {(summary?.overdueReviewCount ?? 0) >= 5 && (
+                  <div className="mt-3 flex flex-col gap-2 rounded-2xl border border-primary/30 bg-accent/60 p-3 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="text-xs font-medium text-accent-foreground">
+                      Có <strong>{summary?.overdueReviewCount}</strong> bài quá hạn ôn. Muốn chia nhẹ ra 3 ngày tới?
+                    </p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={spreadOverdueMutation.isPending}
+                      onClick={() => spreadOverdueMutation.mutate()}
+                      className="shrink-0"
+                    >
+                      {spreadOverdueMutation.isPending && (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      )}
+                      Giãn lịch ôn
+                    </Button>
+                  </div>
+                )}
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {summaryLoading ? (
+                  <div className="space-y-2">
+                    <Skeleton className="h-24 w-full rounded-xl" />
+                  </div>
+                ) : sortedDueReviews.length === 0 ? (
+                  <div className="flex items-center gap-3 rounded-2xl border border-emerald-200/80 bg-emerald-50/70 p-4 text-emerald-900 dark:border-emerald-900/70 dark:bg-emerald-950/30 dark:text-emerald-200">
+                    <CheckCircle2 className="h-5 w-5 shrink-0" />
+                    <p className="text-sm leading-relaxed">
+                      Bạn đã hoàn thành hết các bài cần ôn hôm nay. Giỏi quá!
+                    </p>
+                  </div>
+                ) : (
+                  <ul className="space-y-3">
+                    {sortedDueReviews.map((entry) => {
+                      const { review, chapter, course, isOverdue, isExamCompressed, daysUntilExam } =
+                        entry;
+                      const token = getCourseColorToken(course.color_token);
+                      const isBusy =
+                        submitReviewRatingMutation.isPending &&
+                        submittingReviewId === review.id;
 
-                    return (
-                      <li
-                        key={milestone.id}
-                        className={cn(
-                          "flex flex-col gap-3 rounded-2xl border p-3.5 transition-colors sm:flex-row sm:items-center sm:justify-between",
-                          isUrgent
-                            ? "border-primary/40 bg-accent/40"
-                            : "border-border bg-background/60"
-                        )}
-                      >
-                        <div className="flex min-w-0 items-start gap-3">
-                          <input
-                            type="checkbox"
-                            checked={milestone.is_done}
-                            aria-label={`Đánh dấu hoàn thành ${milestone.title}`}
-                            onChange={(e) =>
-                              toggleMilestoneDoneMutation.mutate({
-                                id: milestone.id,
-                                isDone: e.target.checked,
-                              })
-                            }
-                            className="mt-1 h-5 w-5 shrink-0 rounded border-input accent-primary"
-                          />
+                      const ratingOptions: Array<{
+                        rating: ReviewRating;
+                        label: string;
+                        className: string;
+                      }> = [
+                        {
+                          rating: "forgot",
+                          label: "Quên",
+                          className:
+                            "border-red-300 bg-red-100/90 text-red-900 hover:bg-red-200/80 dark:border-red-700 dark:bg-red-950/80 dark:text-red-100 dark:hover:bg-red-900/80",
+                        },
+                        {
+                          rating: "hard",
+                          label: "Khó",
+                          className:
+                            "border-amber-300 bg-amber-100/90 text-amber-950 hover:bg-amber-200/80 dark:border-amber-700 dark:bg-amber-950/80 dark:text-amber-100 dark:hover:bg-amber-900/80",
+                        },
+                        {
+                          rating: "good",
+                          label: "Tốt",
+                          className:
+                            "border-sky-300 bg-sky-100/90 text-sky-900 hover:bg-sky-200/80 dark:border-sky-700 dark:bg-sky-950/80 dark:text-sky-100 dark:hover:bg-sky-900/80",
+                        },
+                        {
+                          rating: "easy",
+                          label: "Thuộc làu",
+                          className:
+                            "border-emerald-300 bg-emerald-100/90 text-emerald-950 hover:bg-emerald-200/80 dark:border-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-100 dark:hover:bg-emerald-900/80",
+                        },
+                      ];
 
-                          <div className="min-w-0 space-y-1">
+                      return (
+                        <li
+                          key={review.id}
+                          className={cn(
+                            "flex flex-col gap-3 rounded-2xl border bg-card p-3.5 shadow-sm",
+                            isExamCompressed
+                              ? "border-primary/60"
+                              : isOverdue
+                                ? "border-red-300 dark:border-red-800"
+                                : "border-border"
+                          )}
+                        >
+                          <div className="space-y-1">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span
                                 className={cn(
-                                  "rounded-full border px-2.5 py-0.5 text-[13px] font-semibold",
-                                  MILESTONE_TYPE_BADGE_CLASS[milestone.milestone_type]
-                                )}
-                              >
-                                {MILESTONE_TYPE_LABELS[milestone.milestone_type]}
-                              </span>
-                              <span
-                                className={cn(
-                                  "rounded-full border px-2.5 py-0.5 text-[13px] font-semibold",
+                                  "rounded-full border px-2.5 py-0.5 text-xs font-semibold",
                                   token.badge
                                 )}
                               >
                                 {course.emoji} {course.name}
                               </span>
-                              <Badge variant={isUrgent ? "destructive" : "secondary"}>
-                                {formatMilestoneCountdown(daysUntil)}
+                              <Badge variant={isOverdue ? "destructive" : "warning"}>
+                                {isOverdue ? "Quá hạn" : "Hôm nay"}
                               </Badge>
+                              {isExamCompressed && typeof daysUntilExam === "number" && (
+                                <Badge variant="destructive">
+                                  Sắp thi ({daysUntilExam}d)
+                                </Badge>
+                              )}
                             </div>
 
-                            <button
+                            <p className="font-heading text-base font-bold text-foreground">
+                              {chapter.title}
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Link
+                              href={`/courses/${course.id}/workspace/${chapter.id}`}
+                              className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-border bg-secondary/70 px-3 py-1.5 text-xs font-semibold text-foreground transition-colors hover:bg-secondary"
+                            >
+                              <FileText className="h-3.5 w-3.5 text-primary" />
+                              Vào học
+                            </Link>
+                            <Button
                               type="button"
+                              variant="secondary"
+                              size="sm"
+                              className="min-h-[40px] flex-1 text-xs font-semibold"
+                              onClick={() => setMiniQuizTarget(entry)}
+                            >
+                              <Brain className="h-3.5 w-3.5 text-primary" />
+                              Ôn nhanh 5 câu
+                            </Button>
+                          </div>
+
+                          <div
+                            role="group"
+                            aria-label={`Đánh giá mức độ nhớ cho ${chapter.title}`}
+                            className="grid grid-cols-2 gap-1.5 sm:grid-cols-4"
+                          >
+                            {ratingOptions.map((opt) => (
+                              <button
+                                key={opt.rating}
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  submitReviewRatingMutation.mutate({
+                                    reviewId: review.id,
+                                    rating: opt.rating,
+                                  })
+                                }
+                                className={cn(
+                                  "inline-flex min-h-[40px] items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+                                  opt.className
+                                )}
+                              >
+                                {isBusy && <Loader2 className="h-3 w-3 animate-spin" />}
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Layer 3B: Secondary Tabbed Card (Ngày mai | Kỳ thi | Cần hỏi lại) */}
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div
+                  role="tablist"
+                  aria-label="Mục theo dõi thêm"
+                  className="inline-flex flex-wrap items-center gap-1.5 rounded-2xl bg-secondary/70 p-1"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={secondaryTab === "prep"}
+                    onClick={() => setSecondaryTab("prep")}
+                    className={cn(
+                      "inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors sm:text-sm",
+                      secondaryTab === "prep"
+                        ? "bg-primary text-primary-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <ClipboardCheck
+                      className={cn(
+                        "h-4 w-4",
+                        secondaryTab === "prep"
+                          ? "text-primary-foreground"
+                          : "text-primary"
+                      )}
+                    />
+                    Ngày mai ({prepChecklists.length})
+                  </button>
+
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={secondaryTab === "milestones"}
+                    onClick={() => setSecondaryTab("milestones")}
+                    className={cn(
+                      "inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors sm:text-sm",
+                      secondaryTab === "milestones"
+                        ? "bg-primary text-primary-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <CalendarClock
+                      className={cn(
+                        "h-4 w-4",
+                        secondaryTab === "milestones"
+                          ? "text-primary-foreground"
+                          : "text-primary"
+                      )}
+                    />
+                    Kỳ thi ({upcomingMilestones.length})
+                  </button>
+
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={secondaryTab === "clarify"}
+                    onClick={() => setSecondaryTab("clarify")}
+                    className={cn(
+                      "inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors sm:text-sm",
+                      secondaryTab === "clarify"
+                        ? "bg-primary text-primary-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <HelpCircle
+                      className={cn(
+                        "h-4 w-4",
+                        secondaryTab === "clarify"
+                          ? "text-primary-foreground"
+                          : "text-primary"
+                      )}
+                    />
+                    Thắc mắc ({summary?.openClarifyCount ?? 0})
+                  </button>
+                </div>
+
+                {secondaryTab === "milestones" && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={(summary?.courses.length ?? 0) === 0}
+                    onClick={() => {
+                      setEditingMilestone(null);
+                      setMilestoneModalOpen(true);
+                    }}
+                  >
+                    <Plus className="h-4 w-4" />
+                    Thêm mốc
+                  </Button>
+                )}
+
+                {secondaryTab === "clarify" && (
+                  <Link href="/clarify">
+                    <Button variant="ghost" size="sm">
+                      Mở trang Thắc mắc
+                      <ArrowUpRight className="h-4 w-4" />
+                    </Button>
+                  </Link>
+                )}
+              </div>
+            </CardHeader>
+
+            <CardContent className="space-y-3">
+              {secondaryTab === "prep" && (
+                <>
+                  {summaryLoading && prepLoading ? (
+                    <Skeleton className="h-28 w-full rounded-2xl" />
+                  ) : prepChecklists.length === 0 ? (
+                    <p className="rounded-2xl border border-dashed border-border bg-secondary/25 p-5 text-center text-sm text-muted-foreground">
+                      Ngày mai chưa có lịch học nào cần chuẩn bị.
+                    </p>
+                  ) : (
+                    prepChecklists.map(({ checklist, course }) => (
+                      <PrepChecklistCard
+                        key={checklist.id}
+                        checklist={checklist}
+                        course={course}
+                        tomorrowSessions={(summary?.tomorrowClasses ?? []).filter(
+                          (c) => c.course.id === course.id && !c.isCancelled
+                        )}
+                        onToggleItem={(checklistId, itemId, done) =>
+                          toggleItemMutation.mutate({ checklistId, itemId, done })
+                        }
+                        onAddItem={async (checklistId, text) => {
+                          await addItemMutation.mutateAsync({ checklistId, text });
+                        }}
+                        onDeleteItem={(checklistId, itemId) =>
+                          deleteItemMutation.mutate({ checklistId, itemId })
+                        }
+                        busy={toggleItemMutation.isPending || deleteItemMutation.isPending}
+                      />
+                    ))
+                  )}
+                </>
+              )}
+
+              {secondaryTab === "milestones" && (
+                <>
+                  {summaryLoading ? (
+                    <Skeleton className="h-24 w-full rounded-2xl" />
+                  ) : upcomingMilestones.length === 0 ? (
+                    <p className="rounded-2xl border border-dashed border-border bg-secondary/25 p-5 text-center text-sm text-muted-foreground">
+                      Chưa có kỳ thi hoặc lịch đi viện nào. Nhấn &ldquo;+ Thêm mốc&rdquo; để lưu.
+                    </p>
+                  ) : (
+                    <ul className="space-y-2.5">
+                      {upcomingMilestones.map(({ milestone, course, daysUntil }) => {
+                        const token = getCourseColorToken(course.color_token);
+                        const dueLabel = new Intl.DateTimeFormat("vi-VN", {
+                          timeZone: "Asia/Ho_Chi_Minh",
+                          day: "2-digit",
+                          month: "2-digit",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        }).format(new Date(milestone.due_at));
+                        const isUrgent = daysUntil >= 0 && daysUntil <= 5;
+
+                        return (
+                          <li
+                            key={milestone.id}
+                            className={cn(
+                              "flex flex-col gap-3 rounded-2xl border p-3.5 transition-colors sm:flex-row sm:items-center sm:justify-between",
+                              isUrgent
+                                ? "border-primary/40 bg-accent/40"
+                                : "border-border bg-background/60"
+                            )}
+                          >
+                            <div className="flex min-w-0 items-start gap-3">
+                              <input
+                                type="checkbox"
+                                checked={milestone.is_done}
+                                aria-label={`Đánh dấu hoàn thành ${milestone.title}`}
+                                onChange={(e) =>
+                                  toggleMilestoneDoneMutation.mutate({
+                                    id: milestone.id,
+                                    isDone: e.target.checked,
+                                  })
+                                }
+                                className="mt-1 h-5 w-5 shrink-0 rounded border-input accent-primary"
+                              />
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={cn(
+                                      "rounded-full border px-2 py-0.5 text-xs font-semibold",
+                                      MILESTONE_TYPE_BADGE_CLASS[milestone.milestone_type]
+                                    )}
+                                  >
+                                    {MILESTONE_TYPE_LABELS[milestone.milestone_type]}
+                                  </span>
+                                  <span
+                                    className={cn(
+                                      "rounded-full border px-2 py-0.5 text-xs font-semibold",
+                                      token.badge
+                                    )}
+                                  >
+                                    {course.emoji} {course.name}
+                                  </span>
+                                  <Badge variant={isUrgent ? "destructive" : "secondary"}>
+                                    {formatMilestoneCountdown(daysUntil)}
+                                  </Badge>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingMilestone(milestone);
+                                    setMilestoneModalOpen(true);
+                                  }}
+                                  className="text-left font-heading text-sm font-bold text-foreground hover:text-primary hover:underline sm:text-base"
+                                >
+                                  {milestone.title}
+                                </button>
+                                <p className="font-mono text-xs text-muted-foreground tabular-nums">
+                                  {dueLabel}
+                                  {milestone.location ? ` · ${milestone.location}` : ""}
+                                </p>
+                              </div>
+                            </div>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
                               onClick={() => {
                                 setEditingMilestone(milestone);
                                 setMilestoneModalOpen(true);
                               }}
-                              className="text-left font-heading text-[16px] font-bold text-foreground hover:text-primary hover:underline"
+                              className="shrink-0"
                             >
-                              {milestone.title}
-                            </button>
+                              Sửa
+                            </Button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </>
+              )}
 
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[14px] text-muted-foreground">
-                              <span className="font-mono tabular-nums">{dueLabel}</span>
-                              {milestone.location && (
-                                <span className="inline-flex items-center gap-1">
-                                  <MapPin className="h-3.5 w-3.5" />
-                                  {milestone.location}
+              {secondaryTab === "clarify" && (
+                <>
+                  {summaryLoading ? (
+                    <Skeleton className="h-20 w-full rounded-xl" />
+                  ) : !summary || summary.recentClarifyItems.length === 0 ? (
+                    <p className="rounded-2xl border border-dashed border-border bg-secondary/25 p-5 text-center text-sm text-muted-foreground">
+                      Hiện chưa có câu hỏi nào đang chờ giải đáp.
+                    </p>
+                  ) : (
+                    <ul className="space-y-2">
+                      {summary.recentClarifyItems.map(({ item, course }) => {
+                        const token = getCourseColorToken(course?.color_token);
+                        return (
+                          <li
+                            key={item.id}
+                            className="rounded-xl border border-border bg-background/60 p-3 space-y-1.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {course && (
+                                  <span
+                                    className={cn(
+                                      "rounded-full border px-2 py-0.5 text-xs font-semibold",
+                                      token.badge
+                                    )}
+                                  >
+                                    {course.emoji} {course.name}
+                                  </span>
+                                )}
+                                {item.priority === "urgent" && (
+                                  <Badge variant="destructive">Gấp</Badge>
+                                )}
+                              </div>
+                              {item.page_number && (
+                                <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                                  Trang {item.page_number}
                                 </span>
                               )}
                             </div>
-
-                            {milestone.note && (
-                              <p className="text-[14px] text-muted-foreground">
-                                {milestone.note}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            setEditingMilestone(milestone);
-                            setMilestoneModalOpen(true);
-                          }}
-                          className="shrink-0"
-                        >
-                          Sửa
-                        </Button>
-                      </li>
-                    );
-                  })}
-                </ul>
+                            <div className="text-sm font-medium text-foreground">
+                              <MarkdownKatexText text={item.title} inline />
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </>
               )}
             </CardContent>
           </Card>
-
-          {/* Chuẩn bị bài cho ngày mai */}
-          <Card>
-            <CardHeader className="pb-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <CardTitle className="flex items-center gap-2">
-                    <ClipboardCheck className="h-5 w-5 text-primary" />
-                    Chuẩn bị bài cho ngày mai
-                  </CardTitle>
-                  <CardDescription>
-                    Tự động tổng hợp bài học tiếp theo, tài liệu và câu hỏi cần hỏi thầy cô
-                    {summary?.tomorrowDate
-                      ? ` (${formatDateVnNumeric(summary.tomorrowDate)})`
-                      : ""}
-                    .
-                  </CardDescription>
-                </div>
-                <Badge variant="secondary" className="font-mono tabular-nums">
-                  {prepChecklists.length} môn
-                </Badge>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {summaryLoading && prepLoading ? (
-                <div className="space-y-3">
-                  <Skeleton className="h-36 w-full rounded-2xl" />
-                </div>
-              ) : prepChecklists.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-border bg-muted/30 p-6 text-center space-y-1.5">
-                  <p className="font-heading text-[16px] font-bold text-foreground">
-                    Ngày mai chưa có lịch học nào cần chuẩn bị
-                  </p>
-                  <p className="text-[14px] text-muted-foreground">
-                    Khi ngày mai có buổi học trong Lịch học, hệ thống sẽ tự tạo danh sách chuẩn bị tại đây.
-                  </p>
-                </div>
-              ) : (
-                prepChecklists.map(({ checklist, course }) => (
-                  <PrepChecklistCard
-                    key={checklist.id}
-                    checklist={checklist}
-                    course={course}
-                    tomorrowSessions={(summary?.tomorrowClasses ?? []).filter(
-                      (c) => c.course.id === course.id && !c.isCancelled
-                    )}
-                    onToggleItem={(checklistId, itemId, done) =>
-                      toggleItemMutation.mutate({ checklistId, itemId, done })
-                    }
-                    onAddItem={async (checklistId, text) => {
-                      await addItemMutation.mutateAsync({ checklistId, text });
-                    }}
-                    onDeleteItem={(checklistId, itemId) =>
-                      deleteItemMutation.mutate({ checklistId, itemId })
-                    }
-                    busy={toggleItemMutation.isPending || deleteItemMutation.isPending}
-                  />
-                ))
-              )}
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Right Column (5/12): Due Reviews + Clarify Items */}
-        <div className="space-y-6 xl:col-span-5">
-          {/* Ôn lại hôm nay */}
-          <Card id="ebbinghaus-section">
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <CardTitle className="flex items-center gap-2">
-                    <GraduationCap className="h-5 w-5 text-primary" />
-                    Ôn lại hôm nay
-                  </CardTitle>
-                  <CardDescription>
-                    Các chương đến lượt nhắc ôn lại để nhớ lâu trước kỳ thi
-                  </CardDescription>
-                </div>
-                <Badge
-                  variant={sortedDueReviews.length > 0 ? "warning" : "success"}
-                  className="font-mono tabular-nums"
-                >
-                  {sortedDueReviews.length} bài
-                </Badge>
-              </div>
-
-              {(summary?.overdueReviewCount ?? 0) >= 5 && (
-                <div className="mt-3 flex flex-col gap-2 rounded-2xl border border-primary/30 bg-accent/60 p-3.5 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="text-[14px] font-medium text-accent-foreground">
-                    Có <strong>{summary?.overdueReviewCount}</strong> bài đang quá hạn ôn. Muốn chia nhẹ ra cho đỡ ngợp?
-                  </p>
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={spreadOverdueMutation.isPending}
-                    onClick={() => spreadOverdueMutation.mutate()}
-                    className="shrink-0"
-                  >
-                    {spreadOverdueMutation.isPending && (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    )}
-                    Giãn lịch ôn sang 3 ngày tới
-                  </Button>
-                </div>
-              )}
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {summaryLoading ? (
-                <div className="space-y-2">
-                  <Skeleton className="h-24 w-full rounded-xl" />
-                  <Skeleton className="h-24 w-full rounded-xl" />
-                </div>
-              ) : sortedDueReviews.length === 0 ? (
-                <div className="flex items-center gap-3 rounded-2xl border border-emerald-200/80 bg-emerald-50/70 p-4 text-emerald-900 dark:border-emerald-900/70 dark:bg-emerald-950/30 dark:text-emerald-200">
-                  <CheckCircle2 className="h-5 w-5 shrink-0" />
-                  <p className="text-[14px] leading-relaxed">
-                    Bạn đã hoàn thành hết các bài cần ôn hôm nay. Giỏi quá!
-                  </p>
-                </div>
-              ) : (
-                <ul className="space-y-3">
-                  {sortedDueReviews.map((entry) => {
-                    const { review, chapter, course, isOverdue, isExamCompressed, daysUntilExam } =
-                      entry;
-                    const token = getCourseColorToken(course.color_token);
-                    const isBusy =
-                      submitReviewRatingMutation.isPending &&
-                      submittingReviewId === review.id;
-
-                    const ratingOptions: Array<{
-                      rating: ReviewRating;
-                      label: string;
-                      className: string;
-                    }> = [
-                      {
-                        rating: "forgot",
-                        label: "Quên",
-                        className:
-                          "border-red-200 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-900/70 dark:bg-red-950/50 dark:text-red-300 dark:hover:bg-red-950/80",
-                      },
-                      {
-                        rating: "hard",
-                        label: "Khó",
-                        className:
-                          "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-900/70 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-950/80",
-                      },
-                      {
-                        rating: "good",
-                        label: "Tốt",
-                        className:
-                          "border-pink-200 bg-pink-50 text-pink-800 hover:bg-pink-100 dark:border-pink-900/70 dark:bg-pink-950/50 dark:text-pink-200 dark:hover:bg-pink-950/80",
-                      },
-                      {
-                        rating: "easy",
-                        label: "Thuộc làu",
-                        className:
-                          "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900/70 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950/80",
-                      },
-                    ];
-
-                    return (
-                      <li
-                        key={review.id}
-                        className={cn(
-                          "flex flex-col gap-3 rounded-2xl border bg-background/60 p-3.5",
-                          isExamCompressed
-                            ? "border-primary/50 bg-accent/25"
-                            : isOverdue
-                              ? "border-red-200/90 dark:border-red-900/70"
-                              : "border-border"
-                        )}
-                      >
-                        <div className="space-y-1.5">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className={cn(
-                                "rounded-full border px-2.5 py-0.5 text-[13px] font-semibold",
-                                token.badge
-                              )}
-                            >
-                              {course.emoji} {course.name}
-                            </span>
-                            <Badge variant={isOverdue ? "destructive" : "warning"}>
-                              {isOverdue ? "Quá hạn" : "Đến hạn hôm nay"}
-                            </Badge>
-                            <Badge variant="outline" className="font-mono text-[13px] tabular-nums">
-                              Lần ôn thứ {review.stage_index + 1}
-                            </Badge>
-                            {isExamCompressed && typeof daysUntilExam === "number" && (
-                              <Badge variant="destructive">
-                                Ưu tiên trước kỳ thi (còn {daysUntilExam} ngày)
-                              </Badge>
-                            )}
-                          </div>
-
-                          <p className="font-heading text-[16px] font-bold text-foreground">
-                            {chapter.title}
-                          </p>
-                          <p className="font-mono text-[13px] text-muted-foreground tabular-nums">
-                            Ngày hẹn ôn: {formatDateVnNumeric(review.next_review_date)}
-                          </p>
-                        </div>
-
-                        {/* Quick Actions: Ghi chú & PDF + Ôn nhanh 5 câu */}
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Link
-                            href={`/courses/${course.id}/workspace/${chapter.id}`}
-                            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-[14px] font-semibold text-foreground transition-colors hover:bg-muted"
-                          >
-                            <FileText className="h-4 w-4 text-primary" />
-                            Ghi chú &amp; PDF
-                          </Link>
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            className="min-h-[44px] flex-1 text-[14px] font-semibold"
-                            onClick={() => setMiniQuizTarget(entry)}
-                          >
-                            <Brain className="h-4 w-4 text-primary" />
-                            Ôn nhanh 5 câu
-                          </Button>
-                        </div>
-
-                        {/* 4 Memory Rating Buttons */}
-                        <div
-                          role="group"
-                          aria-label={`Đánh giá mức độ nhớ cho ${chapter.title}`}
-                          className="grid grid-cols-2 gap-1.5 sm:grid-cols-4"
-                        >
-                          {ratingOptions.map((opt) => (
-                            <button
-                              key={opt.rating}
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() =>
-                                submitReviewRatingMutation.mutate({
-                                  reviewId: review.id,
-                                  rating: opt.rating,
-                                })
-                              }
-                              className={cn(
-                                "inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border px-2.5 py-2 text-[14px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
-                                opt.className
-                              )}
-                            >
-                              {isBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Cần hỏi lại */}
-          <Card>
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <CardTitle className="flex items-center gap-2">
-                    <HelpCircle className="h-5 w-5 text-primary" />
-                    Cần hỏi lại
-                  </CardTitle>
-                  <CardDescription>Các chỗ chưa hiểu để hỏi giảng viên hoặc xem lại</CardDescription>
-                </div>
-                <Badge
-                  variant={
-                    summary && summary.openClarifyCount > 0 ? "destructive" : "secondary"
-                  }
-                  className="font-mono tabular-nums"
-                >
-                  {summary?.openClarifyCount ?? 0} đang mở
-                </Badge>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {summaryLoading ? (
-                <div className="space-y-2">
-                  <Skeleton className="h-16 w-full rounded-xl" />
-                  <Skeleton className="h-16 w-full rounded-xl" />
-                </div>
-              ) : !summary || summary.recentClarifyItems.length === 0 ? (
-                <p className="rounded-2xl border border-dashed border-border p-4 text-center text-[14px] text-muted-foreground">
-                  Hiện chưa có câu hỏi nào đang chờ giải đáp.
-                </p>
-              ) : (
-                <ul className="space-y-2">
-                  {summary.recentClarifyItems.map(({ item, course }) => {
-                    const token = getCourseColorToken(course?.color_token);
-                    return (
-                      <li
-                        key={item.id}
-                        className="rounded-xl border border-border bg-background/60 p-3 space-y-1.5"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-1.5">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {course && (
-                              <span
-                                className={cn(
-                                  "rounded-full border px-2.5 py-0.5 text-[13px] font-semibold",
-                                  token.badge
-                                )}
-                              >
-                                {course.emoji} {course.name}
-                              </span>
-                            )}
-                            {item.priority === "urgent" && (
-                              <Badge variant="destructive">Gấp</Badge>
-                            )}
-                          </div>
-                          {item.page_number && (
-                            <span className="font-mono text-[13px] text-muted-foreground tabular-nums">
-                              Trang {item.page_number}
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[15px] font-medium text-foreground">
-                          <MarkdownKatexText text={item.title} inline />
-                        </div>
-                        {course && (
-                          <Link
-                            href={`/courses/${course.id}`}
-                            className="inline-flex items-center gap-1 text-[14px] font-semibold text-primary hover:underline"
-                          >
-                            Vào môn học
-                            <ArrowUpRight className="h-3.5 w-3.5" />
-                          </Link>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-
-              <div className="pt-1">
-                <Link href="/clarify" className="block">
-                  <Button variant="outline" className="w-full min-h-[44px]">
-                    Mở trang Cần hỏi lại
-                    <ArrowUpRight className="h-4 w-4" />
-                  </Button>
-                </Link>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      </div>
+        </>
+      )}
 
       {/* Mini-Quiz 5 câu Dialog */}
       <EbbinghausMiniQuizDialog

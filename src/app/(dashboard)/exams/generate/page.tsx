@@ -26,7 +26,7 @@ import {
 import { toast } from "sonner";
 import { JsonDraftReviewer } from "@/components/ai/JsonDraftReviewer";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -44,14 +44,15 @@ import {
   buildSmartPrompt,
   sanitizeAndParseAiJson,
   type AiImportIssue,
+  type QuestionFormatOption,
   type QuizImportPayload,
   type StudyGuideImportPayload,
 } from "@/lib/schemas/ai-import";
 import { cn, formatBytes } from "@/lib/utils";
 import type { Chapter, Course, Difficulty, Note, StudyDocument } from "@/types/database";
 
-const MAX_PDF_SLICE_PAGES = 15;
-const MAX_PDF_SLICE_BYTES = Math.floor(3.5 * 1024 * 1024); // 3.5 MB
+const MAX_PDF_SLICE_PAGES = 40;
+const MAX_PDF_SLICE_BYTES = 10 * 1024 * 1024; // 10 MB
 const LOCAL_GEMINI_KEY_LS = "studyos_gemini_api_key";
 const LOCAL_GEMINI_MODE_LS = "studyos_gemini_storage_mode";
 
@@ -128,6 +129,7 @@ function GenerateAiPageInner() {
   const [courseId, setCourseId] = useState<string>("");
   const [chapterId, setChapterId] = useState<string>("");
   const [outputType, setOutputType] = useState<"quiz_batch" | "study_guide">("quiz_batch");
+  const [questionFormat, setQuestionFormat] = useState<QuestionFormatOption>("mixed");
   const [count, setCount] = useState<number>(10);
   const [difficulty, setDifficulty] = useState<Difficulty | "mixed">("mixed");
   const [extraNotes, setExtraNotes] = useState<string>("");
@@ -147,7 +149,9 @@ function GenerateAiPageInner() {
   const [fromPage, setFromPage] = useState<number>(1);
   const [toPage, setToPage] = useState<number>(5);
   const [selectedNoteId, setSelectedNoteId] = useState<string>("");
-  const [savedAiModel, setSavedAiModel] = useState<string>("gemini-3.5-flash-lite");
+  const [savedAiModel, setSavedAiModel] = useState<string>("auto");
+  const [customModelInput, setCustomModelInput] = useState<string>("");
+  const [lastUsedModel, setLastUsedModel] = useState<string | null>(null);
   const [hasKeyConfigured, setHasKeyConfigured] = useState<boolean | null>(null);
   const [generatingMode1, setGeneratingMode1] = useState(false);
   const [mode1ProgressText, setMode1ProgressText] = useState<string>("");
@@ -171,12 +175,19 @@ function GenerateAiPageInner() {
       const courseList = courseItems.map((item) => item.course);
       setCourses(courseList);
 
-      if (settings?.ai_model) {
-        setSavedAiModel(
-          settings.ai_model.trim() === "gemini-2.0-flash"
-            ? "gemini-3.5-flash-lite"
-            : settings.ai_model
-        );
+      if (settings?.ai_model && settings.ai_model.trim()) {
+        const trimmed = settings.ai_model.trim();
+        if (
+          trimmed === "gemini-2.5-flash" ||
+          trimmed === "gemini-2.5-pro" ||
+          trimmed === "gemini-2.0-flash" ||
+          trimmed === "auto"
+        ) {
+          setSavedAiModel(trimmed);
+        } else {
+          setSavedAiModel("custom");
+          setCustomModelInput(trimmed);
+        }
       }
 
       // Check key presence (localStorage or cloud)
@@ -185,7 +196,7 @@ function GenerateAiPageInner() {
           ? window.localStorage.getItem(LOCAL_GEMINI_KEY_LS)?.trim() || ""
           : "";
       let cloudKey = Boolean(settings?.has_gemini_key);
-      if (!cloudKey) {
+      if (!cloudKey && repo.mode !== "demo") {
         try {
           const res = await fetch("/api/settings/gemini-key", { cache: "no-store" });
           if (res.ok) {
@@ -321,9 +332,9 @@ function GenerateAiPageInner() {
   // Sync page range defaults when switching PDF
   useEffect(() => {
     if (!selectedDoc) return;
-    const total = selectedDoc.page_count ?? 15;
+    const total = selectedDoc.page_count ?? MAX_PDF_SLICE_PAGES;
     setFromPage(1);
-    setToPage(Math.min(total, 10));
+    setToPage(Math.min(total, 15));
   }, [selectedDoc]);
 
   const masterPrompt = useMemo(() => {
@@ -334,9 +345,10 @@ function GenerateAiPageInner() {
       outputType,
       count,
       difficulty,
+      questionFormat,
       extraNotes: extraNotes.trim() || undefined,
     });
-  }, [selectedCourse, selectedChapter, outputType, count, difficulty, extraNotes]);
+  }, [selectedCourse, selectedChapter, outputType, count, difficulty, questionFormat, extraNotes]);
 
   const handleCopyPrompt = async () => {
     if (!masterPrompt) return;
@@ -494,7 +506,14 @@ function GenerateAiPageInner() {
           : `Ghi chú "${selectedNote.title}":\n${body}`;
       }
 
-      setMode1ProgressText(`Đang tạo nội dung bằng ${savedAiModel}...`);
+      const effectiveModel =
+        savedAiModel === "custom" ? customModelInput.trim() || "auto" : savedAiModel;
+
+      setMode1ProgressText(
+        effectiveModel === "auto"
+          ? "Đang tự chọn model phù hợp và tạo nội dung..."
+          : `Đang tạo nội dung bằng ${effectiveModel}...`
+      );
 
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
@@ -516,9 +535,10 @@ function GenerateAiPageInner() {
           chapterTitle: selectedChapter?.title,
           count,
           difficulty,
+          questionFormat,
           noteText,
           pdfBase64,
-          model: savedAiModel,
+          model: effectiveModel,
         }),
       });
 
@@ -529,6 +549,8 @@ function GenerateAiPageInner() {
         suggestMode2?: boolean;
         error?: string;
         repairedLatex?: boolean;
+        usedModel?: string;
+        model?: string;
       };
 
       if (!res.ok || !json.ok || !json.data) {
@@ -553,7 +575,10 @@ function GenerateAiPageInner() {
       if (json.repairedLatex) {
         toast.info("Đã tự động làm đẹp công thức trong câu trả lời.");
       }
-      toast.success("Gemini đã tạo xong bản nháp! Hãy rà soát trước khi lưu.");
+      toast.success(
+        `Gemini${json.usedModel ? ` (${json.usedModel})` : ""} đã tạo xong bản nháp!`
+      );
+      setLastUsedModel(json.usedModel ?? json.model ?? null);
       setDraftSource("ai_api");
       setDraftPayload(json.data);
     } catch (err) {
@@ -598,24 +623,22 @@ function GenerateAiPageInner() {
         <div className="space-y-1">
           <Link
             href="/exams"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+            className="hidden items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground lg:inline-flex"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Quay lại Phòng thi
           </Link>
           <h1 className="font-heading text-[26px] font-bold tracking-tight text-foreground sm:text-[32px]">
-            Tạo câu hỏi &amp; Đề cương bằng AI
+            Tạo đề AI
           </h1>
-          <p className="text-[15px] text-muted-foreground">
-            Tạo bộ câu hỏi ôn tập và đề cương bám sát giáo trình theo 2 cách miễn phí.
-          </p>
         </div>
 
-        <Link href="/settings">
-          <Button variant="outline" size="sm" className="min-h-[44px]">
-            <Settings className="h-4 w-4" />
-            Cài đặt Gemini API Key
-          </Button>
+        <Link
+          href="/settings"
+          className={cn(buttonVariants({ variant: "outline", size: "sm" }), "min-h-[44px]")}
+        >
+          <Settings className="h-4 w-4" />
+          Cài đặt Gemini API Key
         </Link>
       </div>
 
@@ -628,8 +651,8 @@ function GenerateAiPageInner() {
             <p className="max-w-md text-xs text-muted-foreground">
               Hãy tạo ít nhất 1 môn học ở mục Học liệu để gắn câu hỏi và đề cương ôn tập.
             </p>
-            <Link href="/courses">
-              <Button>Đi tới Học liệu</Button>
+            <Link href="/courses" className={buttonVariants()}>
+              Đi tới Học liệu
             </Link>
           </CardContent>
         </Card>
@@ -652,11 +675,8 @@ function GenerateAiPageInner() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-lg">
                 <Sparkles className="h-5 w-5 text-primary" />
-                1. Chọn môn học &amp; loại tài liệu muốn tạo
+                1. Chọn môn học
               </CardTitle>
-              <CardDescription className="text-[15px]">
-                Chọn môn học, chương và số lượng câu hỏi hoặc đề cương cần tạo.
-              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -704,11 +724,31 @@ function GenerateAiPageInner() {
                       setOutputType(val as "quiz_batch" | "study_guide")
                     }
                     options={[
-                      { value: "quiz_batch", label: "Bộ câu hỏi trắc nghiệm" },
+                      { value: "quiz_batch", label: "Bộ câu hỏi (Trắc nghiệm / Tự luận)" },
                       { value: "study_guide", label: "Đề cương ôn luyện" },
                     ]}
                   />
                 </div>
+
+                {outputType === "quiz_batch" && (
+                  <div className="space-y-1.5">
+                    <label htmlFor="gen-question-format" className="text-xs font-medium text-foreground">
+                      Dạng câu hỏi
+                    </label>
+                    <Select
+                      id="gen-question-format"
+                      value={questionFormat}
+                      onValueChange={(val) =>
+                        setQuestionFormat(val as QuestionFormatOption)
+                      }
+                      options={[
+                        { value: "mixed", label: "Trắc nghiệm + Tự luận" },
+                        { value: "mcq_only", label: "Chỉ Trắc nghiệm" },
+                        { value: "open_ended_only", label: "Chỉ Tự luận (barêm)" },
+                      ]}
+                    />
+                  </div>
+                )}
 
                 <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1.5">
@@ -795,11 +835,8 @@ function GenerateAiPageInner() {
                       <Badge variant="success">Miễn phí · Không cần API Key</Badge>
                     </div>
                     <CardTitle className="text-lg">
-                      Bước 1 &amp; 2: Gửi tài liệu lên Gemini
+                      Bước 1: Gửi tài liệu lên Gemini
                     </CardTitle>
-                    <CardDescription className="text-[15px]">
-                      Bấm nút hồng bên dưới để chép sẵn yêu cầu, sau đó gửi kèm tệp giáo trình PDF lên trang Gemini.
-                    </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className="space-y-3">
@@ -811,12 +848,12 @@ function GenerateAiPageInner() {
                         {promptCopied ? (
                           <>
                             <Check className="h-4 w-4" />
-                            Đã sao chép yêu cầu &amp; Mở Gemini
+                            Đã sao chép
                           </>
                         ) : (
                           <>
                             <Copy className="h-4 w-4" />
-                            Sao chép yêu cầu &amp; Mở Gemini
+                            Mở Gemini
                             <ExternalLink className="ml-1 h-4 w-4" />
                           </>
                         )}
@@ -869,11 +906,8 @@ function GenerateAiPageInner() {
                 <Card className="lg:col-span-6">
                   <CardHeader>
                     <CardTitle className="text-lg">
-                      Bước 3: Dán câu trả lời của Gemini vào đây
+                      Bước 2: Dán câu trả lời từ Gemini
                     </CardTitle>
-                    <CardDescription className="text-[15px]">
-                      Ứng dụng sẽ tự động xử lý và mở màn hình xem trước để bạn kiểm tra lại trước khi lưu.
-                    </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className="space-y-1.5">
@@ -955,10 +989,11 @@ function GenerateAiPageInner() {
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <Link href="/settings">
-                      <Button size="sm" variant="outline">
-                        Nhập Key ở Cài đặt
-                      </Button>
+                    <Link
+                      href="/settings"
+                      className={buttonVariants({ size: "sm", variant: "outline" })}
+                    >
+                      Nhập Key ở Cài đặt
                     </Link>
                     <Button size="sm" onClick={switchToMode2KeepingContext}>
                       Dùng web Gemini miễn phí
@@ -995,15 +1030,16 @@ function GenerateAiPageInner() {
                         className="min-h-[44px]"
                       >
                         <ArrowRight className="h-4 w-4" />
-                        Chuyển sang web Gemini (giữ nguyên môn &amp; chương)
+                        Chuyển sang web Gemini
                       </Button>
                     )}
                     {mode1Alert.suggestSettings && (
-                      <Link href="/settings">
-                        <Button type="button" size="sm" variant="outline" className="min-h-[44px]">
-                          <Settings className="h-4 w-4" />
-                          Kiểm tra Gemini API Key
-                        </Button>
+                      <Link
+                        href="/settings"
+                        className={cn(buttonVariants({ size: "sm", variant: "outline" }), "min-h-[44px]")}
+                      >
+                        <Settings className="h-4 w-4" />
+                        Kiểm tra Gemini API Key
                       </Link>
                     )}
                   </div>
@@ -1012,14 +1048,36 @@ function GenerateAiPageInner() {
 
               <Card>
                 <CardHeader>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
-                      <CardTitle className="text-lg">
-                        Chọn tài liệu đầu vào (Model: {savedAiModel})
-                      </CardTitle>
-                      <CardDescription className="text-[15px]">
-                        Tự trích đúng các trang đã chọn (tối đa 15 trang / lần) hoặc lấy từ ghi chú của chương.
+                      <CardTitle className="text-lg">Chọn tài liệu đầu vào</CardTitle>
+                      <CardDescription className="text-sm">
+                        Tối đa {MAX_PDF_SLICE_PAGES} trang / 10 MB hoặc dùng ghi chú chương.
+                        {lastUsedModel ? ` · Vừa chạy: ${lastUsedModel}` : ""}
                       </CardDescription>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Select
+                        aria-label="Chọn Model Gemini"
+                        value={savedAiModel}
+                        onValueChange={setSavedAiModel}
+                        className="min-h-[40px] w-48 text-xs"
+                        options={[
+                          { value: "auto", label: "Tự động theo API Key" },
+                          { value: "gemini-2.5-flash", label: "gemini-2.5-flash" },
+                          { value: "gemini-2.5-pro", label: "gemini-2.5-pro" },
+                          { value: "gemini-2.0-flash", label: "gemini-2.0-flash" },
+                          { value: "custom", label: "Tự nhập model..." },
+                        ]}
+                      />
+                      {savedAiModel === "custom" && (
+                        <Input
+                          value={customModelInput}
+                          onChange={(e) => setCustomModelInput(e.target.value)}
+                          placeholder="VD: gemini-2.5-flash"
+                          className="h-10 w-44 text-xs"
+                        />
+                      )}
                     </div>
                   </div>
                 </CardHeader>
@@ -1048,7 +1106,7 @@ function GenerateAiPageInner() {
                           Khoảng trang PDF giáo trình
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          Tối đa {MAX_PDF_SLICE_PAGES} trang / 3.5 MB từ thư viện môn học.
+                          Tối đa {MAX_PDF_SLICE_PAGES} trang / 10 MB từ thư viện môn học.
                         </p>
                       </div>
                     </button>

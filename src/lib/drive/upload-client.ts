@@ -8,6 +8,7 @@ export interface UploadStudyDocumentParams {
   file: File;
   courseId: string;
   chapterId?: string | null;
+  folderId?: string | null;
   linkedDocumentId?: string | null;
   onProgress?: (pct: number) => void;
 }
@@ -48,6 +49,7 @@ export async function uploadSingleStudyDocument({
   file,
   courseId,
   chapterId = null,
+  folderId = null,
   linkedDocumentId = null,
   onProgress,
 }: UploadStudyDocumentParams): Promise<{
@@ -69,6 +71,7 @@ export async function uploadSingleStudyDocument({
     const createdDoc = await repo.createDocument({
       course_id: courseId,
       chapter_id: chapterId,
+      folder_id: folderId,
       title: cleanTitle,
       file_type: validation.fileType,
       mime_type: effectiveMime,
@@ -122,6 +125,7 @@ export async function uploadSingleStudyDocument({
         fileSizeBytes: file.size,
         courseId,
         chapterId,
+        folderId,
         isSnapshot: false,
         linkedDocumentId,
       }),
@@ -139,6 +143,7 @@ export async function uploadSingleStudyDocument({
       formData.append("title", cleanTitle);
       formData.append("courseId", courseId);
       if (chapterId) formData.append("chapterId", chapterId);
+      if (folderId) formData.append("folderId", folderId);
       if (linkedDocumentId) formData.append("linkedDocumentId", linkedDocumentId);
       formData.append("isSnapshot", "false");
 
@@ -173,6 +178,7 @@ export async function uploadStudyDocumentBatch({
   files,
   courseId,
   chapterId = null,
+  folderId = null,
   explicitLinkTargetId = null,
   existingDocuments = [],
   onProgress,
@@ -180,6 +186,7 @@ export async function uploadStudyDocumentBatch({
   files: File[];
   courseId: string;
   chapterId?: string | null;
+  folderId?: string | null;
   explicitLinkTargetId?: string | null;
   existingDocuments?: StudyDocument[];
   onProgress?: (pct: number) => void;
@@ -234,6 +241,7 @@ export async function uploadStudyDocumentBatch({
       file,
       courseId,
       chapterId,
+      folderId,
       linkedDocumentId,
       onProgress: (singlePct) => {
         const overall = Math.round(((i + singlePct / 100) / sorted.length) * 100);

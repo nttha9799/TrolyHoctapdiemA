@@ -91,9 +91,9 @@ export function ChapterFormModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>{isEdit ? "Chỉnh sửa chương" : "Thêm chương / chủ đề mới"}</DialogTitle>
-          <DialogDescription className="text-[15px]">
-            Mỗi chương có góc học bài riêng gồm giáo trình PDF, sổ ghi chú và trang viết tay bằng bút.
+          <DialogTitle>{isEdit ? "Chỉnh sửa chương" : "Thêm chương mới"}</DialogTitle>
+          <DialogDescription className="sr-only">
+            Tạo hoặc sửa chương học
           </DialogDescription>
         </DialogHeader>
 

@@ -206,7 +206,7 @@ function ProfilePageInner() {
         {!isSetup ? (
           <Link
             href="/settings"
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="hidden min-h-[44px] items-center gap-1.5 rounded-xl px-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground lg:inline-flex"
           >
             <ArrowLeft className="h-4 w-4" />
             Quay lại Cài đặt
@@ -488,7 +488,7 @@ function ProfilePageInner() {
                   ) : isSetup ? (
                     <>
                       <CheckCircle2 className="h-4 w-4" />
-                      Lưu &amp; Hoàn tất tạo tài khoản
+                      Hoàn tất
                     </>
                   ) : (
                     <>

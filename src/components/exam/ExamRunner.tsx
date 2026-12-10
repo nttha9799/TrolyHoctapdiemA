@@ -646,11 +646,11 @@ export function ExamRunner({ sessionId }: ExamRunnerProps) {
       const repo = await resolveClientRepository();
       const plainTitle =
         question.prompt_md.replace(/[#*`$]/g, "").trim().slice(0, 90) ||
-        "Câu hỏi cần làm rõ trong lúc ôn luyện";
+        "Câu hỏi thắc mắc trong lúc ôn luyện";
       await repo.createClarifyItem({
         course_id: sessionData.course.id,
         chapter_id: question.chapter_id,
-        title: `Làm rõ: ${plainTitle}`,
+        title: `Thắc mắc: ${plainTitle}`,
         detail_markdown: `${question.prompt_md}\n\n${
           question.explanation_md
             ? `**Giải thích:**\n${question.explanation_md}`
@@ -659,10 +659,10 @@ export function ExamRunner({ sessionId }: ExamRunnerProps) {
         priority: "normal",
       });
       setPinnedMap((prev) => ({ ...prev, [question.id]: true }));
-      toast.success("Đã ghim vào Cần hỏi lại!");
+      toast.success("Đã ghim vào Thắc mắc!");
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Không thể ghim vào Cần hỏi lại."
+        err instanceof Error ? err.message : "Không thể ghim vào Thắc mắc."
       );
     }
   };
@@ -1017,8 +1017,8 @@ export function ExamRunner({ sessionId }: ExamRunnerProps) {
                           >
                             <HelpCircle className="h-4 w-4" />
                             {pinnedMap[currentQuestion.id]
-                              ? "Đã ghim vào Cần hỏi lại"
-                              : "Ghim vào Cần hỏi lại"}
+                              ? "Đã ghim vào Thắc mắc"
+                              : "Ghim vào Thắc mắc"}
                           </Button>
                         </div>
                       </div>
@@ -1150,7 +1150,7 @@ export function ExamRunner({ sessionId }: ExamRunnerProps) {
                           </p>
 
                           {currentQuestion.source_page && (
-                            <Badge variant="outline" className="font-mono text-[11px]">
+                            <Badge variant="outline" className="font-mono text-xs">
                               {currentQuestion.source_page}
                             </Badge>
                           )}
@@ -1181,8 +1181,8 @@ export function ExamRunner({ sessionId }: ExamRunnerProps) {
                           >
                             <HelpCircle className="h-3.5 w-3.5" />
                             {pinnedMap[currentQuestion.id]
-                              ? "Đã ghim vào Cần hỏi lại"
-                              : "Ghim vào Cần hỏi lại"}
+                              ? "Đã ghim vào Thắc mắc"
+                              : "Ghim vào Thắc mắc"}
                           </Button>
                         </div>
                       </div>
@@ -1223,7 +1223,7 @@ export function ExamRunner({ sessionId }: ExamRunnerProps) {
                       className="min-h-[44px]"
                     >
                       <Send className="h-4 w-4" />
-                      Hoàn thành &amp; Nộp bài
+                      Nộp bài
                     </Button>
                   )}
                 </div>
@@ -1299,7 +1299,7 @@ export function ExamRunner({ sessionId }: ExamRunnerProps) {
                 </div>
 
                 {/* Color Legend */}
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border/70 pt-3 text-[11px] text-muted-foreground">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border/70 pt-3 text-xs text-muted-foreground">
                   <span className="inline-flex items-center gap-1.5">
                     <span className="h-3.5 w-3.5 rounded border border-border bg-card" />
                     Chưa làm
@@ -1315,7 +1315,7 @@ export function ExamRunner({ sessionId }: ExamRunnerProps) {
                 </div>
 
                 {/* Keyboard Shortcuts Hint (Desktop) */}
-                <div className="hidden rounded-xl border border-border bg-muted/30 p-3 text-[11px] text-muted-foreground lg:block">
+                <div className="hidden rounded-xl border border-border bg-muted/30 p-3 text-xs text-muted-foreground lg:block">
                   <p className="mb-1 flex items-center gap-1.5 font-semibold text-foreground">
                     <Keyboard className="h-3.5 w-3.5 text-primary" />
                     Phím tắt Laptop

@@ -23,7 +23,6 @@ import type { ColorToken, Course, CourseCategory, Semester } from "@/types/datab
 import {
   COURSE_CATEGORIES_ORDER,
   COURSE_EMOJI_PRESETS,
-  TARGET_GRADE_PRESETS,
 } from "./academic-labels";
 
 export interface CourseFormValues {
@@ -69,16 +68,29 @@ export function CourseFormModal({
   const [colorToken, setColorToken] = useState<ColorToken>("lavender");
   const [emoji, setEmoji] = useState("📚");
   const [instructorName, setInstructorName] = useState("");
-  const [targetGrade, setTargetGrade] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<{ name?: string; credits?: string; submit?: string }>({});
   const [touched, setTouched] = useState<{ name?: boolean; credits?: boolean }>({});
 
+  const wasOpenRef = useRef(false);
+  const lastCourseIdRef = useRef<string | null>(null);
   const isEdit = Boolean(initialCourse);
 
   useEffect(() => {
-    if (!open) return;
+    const courseId = initialCourse?.id ?? null;
+    const justOpened = open && !wasOpenRef.current;
+    const targetChangedWhileOpen = open && courseId !== lastCourseIdRef.current;
+
+    wasOpenRef.current = open;
+    if (!open) {
+      lastCourseIdRef.current = null;
+      return;
+    }
+
+    if (!justOpened && !targetChangedWhileOpen) return;
+    lastCourseIdRef.current = courseId;
+
     if (initialCourse) {
       setSelectedSemesterId(initialCourse.semester_id);
       setName(initialCourse.name);
@@ -88,7 +100,6 @@ export function CourseFormModal({
       setColorToken(initialCourse.color_token);
       setEmoji(initialCourse.emoji || "📚");
       setInstructorName(initialCourse.instructor_name ?? "");
-      setTargetGrade(initialCourse.target_grade ?? "");
     } else {
       setSelectedSemesterId(semesterId);
       setName("");
@@ -98,7 +109,6 @@ export function CourseFormModal({
       setColorToken("lavender");
       setEmoji("📚");
       setInstructorName("");
-      setTargetGrade("");
     }
     setErrors({});
     setTouched({});
@@ -147,7 +157,7 @@ export function CourseFormModal({
         color_token: colorToken,
         emoji: emoji.trim() || "📚",
         instructor_name: instructorName.trim() ? instructorName.trim() : null,
-        target_grade: targetGrade.trim() ? targetGrade.trim().toUpperCase() : null,
+        target_grade: null,
       });
       onOpenChange(false);
     } catch (err) {
@@ -167,7 +177,7 @@ export function CourseFormModal({
         <DialogHeader>
           <DialogTitle>{isEdit ? "Chỉnh sửa môn học" : "Thêm môn học mới"}</DialogTitle>
           <DialogDescription>
-            Thiết lập thông tin học phần, màu pastel nhận diện và mục tiêu điểm cho học kỳ.
+            Thiết lập thông tin học phần và màu nhận diện cho học kỳ.
           </DialogDescription>
         </DialogHeader>
 
@@ -188,7 +198,7 @@ export function CourseFormModal({
                 {code.trim() && (
                   <span
                     className={cn(
-                      "rounded-full border px-2 py-0.5 font-mono text-[11px] font-semibold uppercase",
+                      "rounded-full border px-2 py-0.5 font-mono text-xs font-semibold uppercase",
                       previewToken.badge
                     )}
                   >
@@ -279,8 +289,8 @@ export function CourseFormModal({
             </div>
           </div>
 
-          {/* Credits + Instructor + Target Grade */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {/* Credits + Instructor */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <label
                 htmlFor={`${formId}-credits`}
@@ -335,29 +345,6 @@ export function CourseFormModal({
                 placeholder="VD: TS. Nguyễn Văn A"
               />
             </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor={`${formId}-target`}
-                className="block text-sm font-medium text-foreground"
-              >
-                Mục tiêu điểm
-              </label>
-              <Input
-                id={`${formId}-target`}
-                name="target_grade"
-                list={`${formId}-grade-list`}
-                value={targetGrade}
-                onChange={(e) => setTargetGrade(e.target.value)}
-                placeholder="VD: A+"
-                className="font-mono uppercase"
-              />
-              <datalist id={`${formId}-grade-list`}>
-                {TARGET_GRADE_PRESETS.map((g) => (
-                  <option key={g} value={g} />
-                ))}
-              </datalist>
-            </div>
           </div>
 
           {/* Category (5 options -> visible radio pills) */}
@@ -394,34 +381,34 @@ export function CourseFormModal({
           {/* 8 Pastel Color Tokens */}
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium text-foreground">Màu sắc thẻ môn học</legend>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div
+              role="radiogroup"
+              aria-label="Màu sắc thẻ môn học"
+              className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+            >
               {COLOR_TOKEN_KEYS.map((tokenKey) => {
                 const token = COURSE_COLOR_TOKENS[tokenKey];
                 const selected = colorToken === tokenKey;
                 return (
-                  <label
+                  <button
                     key={tokenKey}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => setColorToken(tokenKey)}
                     className={cn(
-                      "flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition-all focus-within:ring-2 focus-within:ring-ring",
+                      "flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       token.bg,
                       token.text,
                       selected
                         ? "border-primary ring-2 ring-primary/40"
-                        : cn(token.border, "opacity-85 hover:opacity-100")
+                        : cn(token.border, "opacity-90 hover:opacity-100")
                     )}
                   >
-                    <input
-                      type="radio"
-                      name="color_token"
-                      value={tokenKey}
-                      checked={selected}
-                      onChange={() => setColorToken(tokenKey)}
-                      className="sr-only"
-                    />
                     <span className={cn("h-3.5 w-3.5 shrink-0 rounded-full", token.dot)} />
                     <span className="flex-1 truncate">{token.label}</span>
                     {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
-                  </label>
+                  </button>
                 );
               })}
             </div>

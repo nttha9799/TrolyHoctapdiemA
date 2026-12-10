@@ -756,13 +756,10 @@ function SettingsPageInner() {
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div className="space-y-1">
+      <div>
         <h1 className="font-heading text-[26px] font-bold tracking-tight text-foreground sm:text-[32px]">
           Cài đặt
         </h1>
-        <p className="text-[15px] text-muted-foreground">
-          Quản lý tài khoản, giao diện sáng/tối, kết nối Google Drive, Gemini API Key và nhắc học.
-        </p>
       </div>
 
       {/* 4 Clean Main Cards */}
@@ -774,15 +771,15 @@ function SettingsPageInner() {
               <div>
                 <CardTitle className="flex items-center gap-2 text-[19px]">
                   <UserCheck className="h-5 w-5 text-primary" />
-                  Tài khoản &amp; Giao diện
+                  Tài khoản
                 </CardTitle>
-                <CardDescription className="text-[14px]">
-                  {userEmail
-                    ? `Đang đăng nhập: ${userEmail}`
-                    : isDemoMode
-                      ? "Đang dùng chế độ dùng thử trên máy"
-                      : "Quản lý tài khoản & màu nền dịu mắt"}
-                </CardDescription>
+                {(userEmail || isDemoMode) && (
+                  <CardDescription className="text-[14px]">
+                    {userEmail
+                      ? `Đang đăng nhập: ${userEmail}`
+                      : "Đang dùng chế độ dùng thử trên máy"}
+                  </CardDescription>
+                )}
               </div>
               <Badge variant={isDemoMode && !userEmail ? "warning" : "success"}>
                 {userEmail ? "Đã đồng bộ" : "Dùng thử"}
@@ -856,7 +853,7 @@ function SettingsPageInner() {
               <Link href="/login">
                 <Button variant="outline" className="min-h-[44px]">
                   <Sparkles className="h-4 w-4" />
-                  {userEmail ? "Quản lý tài khoản" : "Đăng nhập Google / Tài khoản"}
+                  {userEmail ? "Quản lý tài khoản" : "Đăng nhập"}
                 </Button>
               </Link>
 
@@ -877,9 +874,6 @@ function SettingsPageInner() {
                   <Cloud className="h-5 w-5 text-primary" />
                   Kết nối Google Drive
                 </CardTitle>
-                <CardDescription className="text-[14px]">
-                  Lưu toàn bộ giáo trình PDF và ảnh chụp bài giảng vào Google Drive cá nhân (15 GB miễn phí).
-                </CardDescription>
               </div>
               {driveLoading ? (
                 <Badge variant="outline">Đang kiểm tra...</Badge>
@@ -947,9 +941,6 @@ function SettingsPageInner() {
                   <Bot className="h-5 w-5 text-primary" />
                   Trợ lý AI tạo câu hỏi
                 </CardTitle>
-                <CardDescription className="text-[14px]">
-                  Dán Gemini API Key để tạo đề tự động 1 chạm, hoặc bỏ trống nếu muốn tạo miễn phí qua web Gemini.
-                </CardDescription>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {aiLoading ? (
@@ -1081,7 +1072,7 @@ function SettingsPageInner() {
                 <Lock className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                 <span>
                   {keyStorageMode === "cloud"
-                    ? "Key được mã hóa tự động trên tài khoản để bạn dùng chung cả Laptop lẫn iPad."
+                    ? "Key được mã hóa tự động trên tài khoản, đồng bộ đa thiết bị."
                     : "Key chỉ lưu tạm trên thiết bị này. Nếu chưa có Key, bạn vẫn tạo đề miễn phí qua web Gemini."}
                 </span>
               </p>
@@ -1102,9 +1093,6 @@ function SettingsPageInner() {
                   )}
                   Nhắc học trên màn hình
                 </CardTitle>
-                <CardDescription className="text-[14px]">
-                  Nhận thông báo nhắc chuẩn bị bài cho ngày mai, lịch đi viện và bài cần ôn lại vào 18:00 mỗi ngày.
-                </CardDescription>
               </div>
               <Badge
                 variant={
@@ -1162,12 +1150,12 @@ function SettingsPageInner() {
               <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
               <div className="space-y-1">
                 <p className="font-semibold">
-                  Mẹo dùng trên iPad Mini 7{" "}
+                  Mẹo nhận thông báo{" "}
                   {isStandalonePwa ? "(Đã thêm ra màn hình chính)" : "(Nên làm)"}
                 </p>
                 <p className="text-muted-foreground">
-                  Mở trang bằng <strong>Safari</strong> → chạm nút <strong>Chia sẻ</strong> → chọn{" "}
-                  <strong>Thêm vào Màn hình chính</strong> để dùng toàn màn hình như ứng dụng thật và nhận được nhắc học.
+                  Trên trình duyệt di động (như <strong>Safari</strong>), chạm <strong>Chia sẻ</strong> →{" "}
+                  <strong>Thêm vào Màn hình chính</strong> để dùng toàn màn hình và nhận nhắc học ổn định.
                 </p>
               </div>
             </div>
@@ -1186,11 +1174,8 @@ function SettingsPageInner() {
                 ) : (
                   <VolumeX className="h-5 w-5 text-muted-foreground" />
                 )}
-                Âm thanh &amp; Hiệu ứng
+                Âm thanh
               </CardTitle>
-              <CardDescription className="text-[14px]">
-                Điều chỉnh âm thanh tương tác nhẹ và hiệu ứng chuyển động mượt mà trong THA.
-              </CardDescription>
             </div>
             <Badge variant={soundEnabled ? "success" : "secondary"}>
               {soundEnabled ? "Đang bật tiếng" : "Đã tắt tiếng"}
@@ -1356,7 +1341,7 @@ function SettingsPageInner() {
                   Tài liệu lưu sẵn khi mất mạng
                 </p>
                 <p className="text-[13px] text-muted-foreground">
-                  Tự dọn tệp cũ nhất nếu vượt quá 300 MB để bảo vệ bộ nhớ iPad.
+                  Tự dọn tệp cũ nhất nếu vượt quá 300 MB.
                 </p>
               </div>
               <Button

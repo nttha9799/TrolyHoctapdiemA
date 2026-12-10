@@ -5,6 +5,7 @@ import type {
   ClassSchedule,
   Course,
   CourseMilestone,
+  DocumentFolder,
   ExamSession,
   Note,
   PdfAnnotation,
@@ -14,7 +15,9 @@ import type {
   ScheduleException,
   Semester,
   StudyDocument,
+  StudyGoal,
   StudyGuide,
+  StudySession,
   UserSettings,
 } from "@/types/database";
 
@@ -30,6 +33,7 @@ export interface DemoDataset {
   scheduleExceptions: ScheduleException[];
   prepChecklists: PrepChecklist[];
   documents: StudyDocument[];
+  documentFolders?: DocumentFolder[];
   pdfAnnotations: PdfAnnotation[];
   notes: Note[];
   canvasBoards: CanvasBoard[];
@@ -39,6 +43,8 @@ export interface DemoDataset {
   questions: Question[];
   examSessions: ExamSession[];
   courseMilestones: CourseMilestone[];
+  studySessions?: StudySession[];
+  studyGoals?: StudyGoal[];
 }
 
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
@@ -1070,5 +1076,85 @@ export function createDemoSeedDataset(now = new Date()): DemoDataset {
       },
     ],
     examSessions: [],
+    studySessions: [
+      {
+        id: "91000000-0000-4000-8000-000000000001",
+        user_id: DEMO_USER_ID,
+        course_id: courseAnatId,
+        mode: "pomodoro",
+        phase: "focus",
+        planned_seconds: 1500,
+        actual_seconds: 1500,
+        started_at: getVnIsoAtHour(-3, 20, 0, now),
+        ended_at: getVnIsoAtHour(-3, 20, 25, now),
+        study_date: getVnDateString(-3, now),
+        completed: true,
+        created_at: twoDaysAgoIso,
+      },
+      {
+        id: "91000000-0000-4000-8000-000000000002",
+        user_id: DEMO_USER_ID,
+        course_id: coursePhysioId,
+        mode: "countdown",
+        phase: "focus",
+        planned_seconds: 2700,
+        actual_seconds: 2700,
+        started_at: getVnIsoAtHour(-2, 19, 30, now),
+        ended_at: getVnIsoAtHour(-2, 20, 15, now),
+        study_date: getVnDateString(-2, now),
+        completed: true,
+        created_at: twoDaysAgoIso,
+      },
+      {
+        id: "91000000-0000-4000-8000-000000000003",
+        user_id: DEMO_USER_ID,
+        course_id: courseAnatId,
+        mode: "pomodoro",
+        phase: "focus",
+        planned_seconds: 3000,
+        actual_seconds: 3000,
+        started_at: getVnIsoAtHour(-1, 20, 0, now),
+        ended_at: getVnIsoAtHour(-1, 20, 50, now),
+        study_date: getVnDateString(-1, now),
+        completed: true,
+        created_at: yesterdayIso,
+      },
+      {
+        id: "91000000-0000-4000-8000-000000000004",
+        user_id: DEMO_USER_ID,
+        course_id: courseNursingId,
+        mode: "pomodoro",
+        phase: "focus",
+        planned_seconds: 1500,
+        actual_seconds: 1500,
+        started_at: getVnIsoAtHour(0, 8, 30, now),
+        ended_at: getVnIsoAtHour(0, 8, 55, now),
+        study_date: todayDate,
+        completed: true,
+        created_at: nowIso,
+      },
+    ],
+    studyGoals: [
+      {
+        id: "92000000-0000-4000-8000-000000000001",
+        user_id: DEMO_USER_ID,
+        course_id: courseAnatId,
+        target_date: todayDate,
+        repeat_daily: true,
+        target_minutes: 60,
+        created_at: twoDaysAgoIso,
+        updated_at: twoDaysAgoIso,
+      },
+      {
+        id: "92000000-0000-4000-8000-000000000002",
+        user_id: DEMO_USER_ID,
+        course_id: courseNursingId,
+        target_date: todayDate,
+        repeat_daily: false,
+        target_minutes: 45,
+        created_at: nowIso,
+        updated_at: nowIso,
+      },
+    ],
   };
 }

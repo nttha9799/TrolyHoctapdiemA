@@ -278,7 +278,7 @@ export function ExamBuilderModal({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <GraduationCap className="h-5 w-5 text-primary" />
-            Thiết lập Phòng thi &amp; Ôn luyện
+            Thiết lập đề thi
           </DialogTitle>
           <DialogDescription>
             Chọn môn học, phạm vi chương, chế độ Thi thật (Chế độ tập trung thi) hoặc Ôn luyện tức thì.
@@ -382,7 +382,7 @@ export function ExamBuilderModal({
                     </Badge>
                   </div>
                   <span className="mt-1 text-[13px] text-muted-foreground">
-                    Bấm &ldquo;Kiểm tra đáp án&rdquo; sau từng câu, xem giải thích &amp; ghim vào Cần hỏi lại.
+                    Bấm &ldquo;Kiểm tra đáp án&rdquo; sau từng câu, xem giải thích &amp; ghim vào Thắc mắc.
                   </span>
                 </button>
               </div>
@@ -504,7 +504,7 @@ export function ExamBuilderModal({
                               />
                               <span className="truncate font-medium">{ch.title}</span>
                             </span>
-                            <span className="shrink-0 font-mono text-[11px] tabular-nums opacity-80">
+                            <span className="shrink-0 font-mono text-xs tabular-nums opacity-80">
                               {chCount}
                             </span>
                           </label>
@@ -627,7 +627,7 @@ export function ExamBuilderModal({
                     <Shuffle className="h-3.5 w-3.5 text-primary" />
                     Đảo thứ tự câu hỏi
                   </p>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     Trộn ngẫu nhiên thứ tự câu trong đề
                   </p>
                 </div>
@@ -644,7 +644,7 @@ export function ExamBuilderModal({
                     <Sparkles className="h-3.5 w-3.5 text-primary" />
                     Đảo thứ tự đáp án
                   </p>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     Xáo trộn các lựa chọn A/B/C/D
                   </p>
                 </div>

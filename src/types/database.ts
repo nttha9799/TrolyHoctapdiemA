@@ -45,7 +45,8 @@ export type DocumentFileType =
   | "video"
   | "audio"
   | "text"
-  | "archive";
+  | "archive"
+  | "link";
 
 export type AnnotationType = "highlight" | "pin";
 
@@ -332,12 +333,24 @@ export interface PrepChecklist {
   created_at: string;
 }
 
-/** 9. documents */
+/** 9. documents & document_folders */
+export interface DocumentFolder {
+  id: string;
+  user_id: string;
+  course_id: string;
+  parent_folder_id: string | null;
+  name: string;
+  order_index: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface StudyDocument {
   id: string;
   user_id: string;
   course_id: string;
   chapter_id: string | null;
+  folder_id?: string | null;
   title: string;
   file_type: DocumentFileType;
   mime_type: string;
@@ -347,6 +360,8 @@ export interface StudyDocument {
   last_read_page: number;
   is_snapshot: boolean;
   linked_document_id?: string | null;
+  external_url?: string | null;
+  link_tag?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -506,4 +521,34 @@ export interface GlobalSearchResult {
   total: number;
   hits: GlobalSearchHit[];
   counts: Record<GlobalSearchCategory, number>;
+}
+
+/** 19. study_sessions & study_goals (Study Timer / Pomodoro + Analytics) */
+export type StudyTimerMode = "pomodoro" | "countdown" | "stopwatch";
+export type StudyTimerPhase = "focus" | "short_break" | "long_break";
+
+export interface StudySession {
+  id: string;
+  user_id: string;
+  course_id: string;
+  mode: StudyTimerMode;
+  phase: StudyTimerPhase;
+  planned_seconds: number;
+  actual_seconds: number;
+  started_at: string;
+  ended_at: string;
+  study_date: string;
+  completed: boolean;
+  created_at: string;
+}
+
+export interface StudyGoal {
+  id: string;
+  user_id: string;
+  course_id: string;
+  target_date: string;
+  repeat_daily: boolean;
+  target_minutes: number;
+  created_at: string;
+  updated_at: string;
 }

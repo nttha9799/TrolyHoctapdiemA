@@ -167,7 +167,7 @@ export function ClarifyFormModal({
 
     const trimmedTitle = title.trim();
     if (!trimmedTitle) {
-      setErrorMsg("Vui lòng nhập câu hỏi hoặc khái niệm cần làm rõ.");
+      setErrorMsg("Vui lòng nhập nội dung thắc mắc.");
       titleInputRef.current?.focus();
       return;
     }
@@ -198,7 +198,7 @@ export function ClarifyFormModal({
       onOpenChange(false);
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : "Không thể lưu mục cần làm rõ."
+        err instanceof Error ? err.message : "Không thể lưu thắc mắc."
       );
     } finally {
       setSubmitting(false);
@@ -212,7 +212,7 @@ export function ClarifyFormModal({
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>
-            {isEditing ? "Chỉnh sửa mục cần làm rõ" : "Thêm kiến thức cần làm rõ"}
+            {isEditing ? "Chỉnh sửa thắc mắc" : "Thêm thắc mắc"}
           </DialogTitle>
           <DialogDescription>
             Ghi lại câu hỏi khúc mắc kèm vị trí chương/trang PDF để tra cứu hoặc hỏi giảng viên.
@@ -371,7 +371,7 @@ export function ClarifyFormModal({
                       )}
                     >
                       <span className="text-xs font-semibold">{opt.label}</span>
-                      <span className="text-[10px] opacity-80">{opt.desc}</span>
+                      <span className="text-[12px] opacity-80">{opt.desc}</span>
                     </button>
                   );
                 })}

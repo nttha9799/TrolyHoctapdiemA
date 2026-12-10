@@ -5,10 +5,10 @@ import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
-  ArrowUpRight,
   CalendarCog,
   FileText,
   HelpCircle,
+  MoreHorizontal,
   Pencil,
   Plus,
   Search,
@@ -25,7 +25,6 @@ import {
   SemesterManagerModal,
   type SemesterInputValues,
 } from "@/components/academic/SemesterManagerModal";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -64,6 +63,25 @@ export default function CoursesPage() {
   const [editingCourse, setEditingCourse] = useState<Course | null>(null);
   const [semesterModalOpen, setSemesterModalOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Course | null>(null);
+  const [openMenuCourseId, setOpenMenuCourseId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!openMenuCourseId) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest("[data-course-card-menu]")) return;
+      setOpenMenuCourseId(null);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenMenuCourseId(null);
+    };
+    window.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [openMenuCourseId]);
 
   const {
     data: semesters = [],
@@ -203,11 +221,6 @@ export default function CoursesPage() {
     });
   }, [courseItems, categoryFilter, searchQuery]);
 
-  const totalCredits = useMemo(
-    () => courseItems.reduce((sum, item) => sum + (item.course.credits || 0), 0),
-    [courseItems]
-  );
-
   const openAddCourse = () => {
     if (!effectiveSemesterId) {
       toast.info("Hãy tạo ít nhất một học kỳ trước khi thêm môn học.");
@@ -224,18 +237,9 @@ export default function CoursesPage() {
       <section className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="secondary" className="font-mono tabular-nums">
-                {courseItems.length} môn · {totalCredits} tín chỉ
-              </Badge>
-            </div>
             <h1 className="font-heading text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
               Danh sách Môn học
             </h1>
-            <p className="text-sm text-muted-foreground">
-              Quản lý học phần theo học kỳ, theo dõi tiến độ chương, điểm nghẽn kiến thức và tài
-              liệu PDF.
-            </p>
           </div>
 
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
@@ -293,40 +297,40 @@ export default function CoursesPage() {
           <div
             role="group"
             aria-label="Lọc theo phân loại môn học"
-            className="flex flex-wrap items-center gap-1.5"
+            className="inline-flex flex-wrap items-center gap-0.5 rounded-[10px] border border-border bg-muted/45 p-1"
           >
-            <button
-              type="button"
-              onClick={() => setCategoryFilter("all")}
-              aria-pressed={categoryFilter === "all"}
-              className={cn(
-                "inline-flex min-h-[44px] items-center rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                categoryFilter === "all"
-                  ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                  : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
-              )}
-            >
-              Tất cả
-            </button>
-            {COURSE_CATEGORIES_ORDER.map((cat) => {
-              const active = categoryFilter === cat;
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setCategoryFilter(cat)}
-                  aria-pressed={active}
-                  className={cn(
-                    "inline-flex min-h-[44px] items-center rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    active
-                      ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                      : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
-                  )}
-                >
-                  {COURSE_CATEGORY_LABELS[cat]}
-                </button>
-              );
-            })}
+              <button
+                type="button"
+                onClick={() => setCategoryFilter("all")}
+                aria-pressed={categoryFilter === "all"}
+                className={cn(
+                  "inline-flex h-9 items-center rounded-[7px] px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-8",
+                  categoryFilter === "all"
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "text-muted-foreground hover:bg-background/80 hover:text-foreground"
+                )}
+              >
+                Tất cả
+              </button>
+              {COURSE_CATEGORIES_ORDER.map((cat) => {
+                const active = categoryFilter === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setCategoryFilter(cat)}
+                    aria-pressed={active}
+                    className={cn(
+                      "inline-flex h-9 items-center rounded-[7px] px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-8",
+                      active
+                        ? "bg-primary text-primary-foreground shadow-xs"
+                        : "text-muted-foreground hover:bg-background/80 hover:text-foreground"
+                    )}
+                  >
+                    {COURSE_CATEGORY_LABELS[cat]}
+                  </button>
+                );
+              })}
           </div>
         </div>
       </section>
@@ -395,120 +399,134 @@ export default function CoursesPage() {
             const progressPct =
               totalChapters > 0 ? Math.round((completedChapters / totalChapters) * 100) : 0;
 
+            const menuOpen = openMenuCourseId === course.id;
+
             return (
               <article
                 key={course.id}
-                className="group flex flex-col justify-between rounded-2xl border border-border bg-card shadow-sm transition-all hover:border-primary/40 hover:shadow-md"
+                className={cn(
+                  "group relative flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xs transition-all hover:border-primary/45 hover:shadow-md",
+                  menuOpen && "z-20 border-primary/50"
+                )}
               >
-                {/* Pastel Top Header Band */}
-                <div
-                  className={cn(
-                    "rounded-t-2xl border-b p-4 sm:p-5",
-                    token.bg,
-                    token.border
-                  )}
-                >
-                  <div className="flex items-start justify-between gap-2">
+                {/* Thin 4px Course Color Stripe */}
+                <div className={cn("h-1 w-full shrink-0", token.dot)} />
+
+                <div className="flex flex-1 flex-col justify-between gap-3.5 p-4 sm:p-5">
+                  {/* Header Row: Icon + Name + Compact ⋯ Menu */}
+                  <div className="flex items-start justify-between gap-2.5">
                     <Link
                       href={`/courses/${course.id}`}
                       className="flex min-w-0 flex-1 items-start gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-card/90 text-2xl shadow-sm">
+                      <span
+                        className={cn(
+                          "flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border text-xl shadow-xs",
+                          token.bg,
+                          token.border
+                        )}
+                      >
                         {course.emoji || "📚"}
                       </span>
-                      <div className="min-w-0 space-y-1">
-                        <span className={cn("block text-[13px] font-semibold", token.text)}>
-                          {COURSE_CATEGORY_LABELS[course.category]}
-                        </span>
-                        <h2
-                          className={cn(
-                            "font-heading text-[18px] font-bold leading-snug group-hover:underline",
-                            token.text
-                          )}
-                        >
+                      <div className="min-w-0 flex-1">
+                        <h2 className="truncate font-heading text-[17px] font-bold leading-snug text-foreground transition-colors group-hover:text-primary">
                           {course.name}
                         </h2>
+                        <p className="mt-0.5 truncate text-xs font-medium text-muted-foreground">
+                          {COURSE_CATEGORY_LABELS[course.category]} · {course.credits} TC
+                        </p>
                       </div>
                     </Link>
 
-                    <div className="flex shrink-0 items-center gap-1">
+                    <div className="relative shrink-0" data-course-card-menu>
                       <button
                         type="button"
-                        aria-label={`Sửa môn ${course.name}`}
-                        onClick={() => {
-                          setEditingCourse(course);
-                          setCourseModalOpen(true);
-                        }}
-                        className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-card/75 text-foreground/80 transition-colors hover:bg-card hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        aria-label={`Tùy chọn môn ${course.name}`}
+                        aria-expanded={menuOpen}
+                        onClick={() =>
+                          setOpenMenuCourseId((prev) =>
+                            prev === course.id ? null : course.id
+                          )
+                        }
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-[8px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-8 lg:w-8"
                       >
-                        <Pencil className="h-4 w-4" />
+                        <MoreHorizontal className="h-4 w-4" />
                       </button>
-                      <button
-                        type="button"
-                        aria-label={`Xóa môn ${course.name}`}
-                        onClick={() => setDeleteTarget(course)}
-                        className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-card/75 text-destructive/85 transition-colors hover:bg-card hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+
+                      {menuOpen && (
+                        <div
+                          role="menu"
+                          className="absolute right-0 top-9 z-30 w-40 rounded-xl border border-border bg-popover p-1 text-xs shadow-lg"
+                        >
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setOpenMenuCourseId(null);
+                              setEditingCourse(course);
+                              setCourseModalOpen(true);
+                            }}
+                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-foreground hover:bg-muted"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            Sửa môn học
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setOpenMenuCourseId(null);
+                              setDeleteTarget(course);
+                            }}
+                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-semibold text-destructive hover:bg-destructive/10"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Xóa môn học
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
-                </div>
 
-                {/* Card Body */}
-                <div className="flex flex-1 flex-col justify-between gap-4 p-4 sm:p-5">
-                  <div className="space-y-3">
-                    {/* Meta row */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                      <span>
+                  {/* Card Body + Minimal Footer (clickable to open Course Detail) */}
+                  <Link
+                    href={`/courses/${course.id}`}
+                    className="flex flex-1 flex-col justify-between gap-3.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <div className="space-y-2.5">
+                      <p className="truncate text-xs text-muted-foreground">
                         GV: {course.instructor_name || "Chưa cập nhật"}
+                      </p>
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-muted-foreground">Tiến độ chương</span>
+                          <span className="font-sans font-semibold tabular-nums text-foreground">
+                            {completedChapters}/{totalChapters} ({progressPct}%)
+                          </span>
+                        </div>
+                        <Progress value={progressPct} className="h-1.5" />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 border-t border-border/70 pt-3 text-xs">
+                      <span className="inline-flex items-center gap-1.5 text-muted-foreground tabular-nums">
+                        <FileText className="h-3.5 w-3.5" />
+                        {documentCount} tài liệu
                       </span>
-                      <div className="flex items-center gap-2 font-mono tabular-nums">
-                        <span>{course.credits} TC</span>
-                        {course.target_grade && (
-                          <Badge variant="outline" className="font-mono">
-                            Mục tiêu {course.target_grade}
-                          </Badge>
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-1.5 tabular-nums",
+                          openClarifyCount > 0
+                            ? "font-semibold text-amber-600 dark:text-amber-400"
+                            : "text-muted-foreground"
                         )}
-                      </div>
-                    </div>
-
-                    {/* Chapter progress */}
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-muted-foreground">Tiến độ chương</span>
-                        <span className="font-mono font-semibold tabular-nums text-foreground">
-                          {completedChapters}/{totalChapters} ({progressPct}%)
-                        </span>
-                      </div>
-                      <Progress value={progressPct} />
-                    </div>
-                  </div>
-
-                  {/* Badges & Hub Link */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge variant="secondary" className="font-mono tabular-nums">
-                        <FileText className="h-3 w-3" />
-                        {documentCount} PDF
-                      </Badge>
-                      <Badge
-                        variant={openClarifyCount > 0 ? "warning" : "secondary"}
-                        className="font-mono tabular-nums"
                       >
-                        <HelpCircle className="h-3 w-3" />
-                        {openClarifyCount} làm rõ
-                      </Badge>
+                        <HelpCircle className="h-3.5 w-3.5" />
+                        {openClarifyCount} thắc mắc
+                      </span>
                     </div>
-
-                    <Link
-                      href={`/courses/${course.id}`}
-                      className="inline-flex min-h-[44px] items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/10"
-                    >
-                      Vào môn học
-                      <ArrowUpRight className="h-3.5 w-3.5" />
-                    </Link>
-                  </div>
+                  </Link>
                 </div>
               </article>
             );

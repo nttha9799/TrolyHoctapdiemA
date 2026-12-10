@@ -23,7 +23,7 @@ import { toast } from "sonner";
 import { ExamBuilderModal } from "@/components/exam/ExamBuilderModal";
 import { MarkdownLatex } from "@/components/shared/MarkdownLatex";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -261,11 +261,11 @@ export function ChapterAnalytics({
       const repo = await resolveClientRepository();
       const plainTitle =
         question.prompt_md.replace(/[#*`$]/g, "").trim().slice(0, 90) ||
-        "Câu hỏi cần làm rõ sau bài thi";
+        "Câu hỏi thắc mắc sau bài thi";
       await repo.createClarifyItem({
         course_id: course.id,
         chapter_id: question.chapter_id,
-        title: `Làm rõ: ${plainTitle}`,
+        title: `Thắc mắc: ${plainTitle}`,
         detail_markdown: `${question.prompt_md}\n\n${
           question.explanation_md
             ? `**Giải thích gốc:**\n${question.explanation_md}`
@@ -274,10 +274,10 @@ export function ChapterAnalytics({
         priority: "normal",
       });
       setPinnedQuestionIds((prev) => ({ ...prev, [question.id]: true }));
-      toast.success("Đã ghim câu hỏi vào Cần hỏi lại!");
+      toast.success("Đã ghim câu hỏi vào Thắc mắc!");
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Không thể ghim vào Cần hỏi lại."
+        err instanceof Error ? err.message : "Không thể ghim vào Thắc mắc."
       );
     }
   };
@@ -286,11 +286,15 @@ export function ChapterAnalytics({
     <div className="space-y-6">
       {/* Top Action Breadcrumb */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link href="/exams">
-          <Button variant="outline" className="min-h-[44px]">
-            <ArrowLeft className="h-4 w-4" />
-            Quay lại Phòng thi
-          </Button>
+        <Link
+          href="/exams"
+          className={cn(
+            buttonVariants({ variant: "outline" }),
+            "hidden min-h-[44px] lg:inline-flex"
+          )}
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Quay lại Phòng thi
         </Link>
 
         <Button
@@ -331,7 +335,7 @@ export function ChapterAnalytics({
             </div>
 
             <div className="rounded-2xl border border-primary/25 bg-primary/10 px-5 py-3 text-center">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-primary">
+              <p className="text-xs font-semibold uppercase tracking-wide text-primary">
                 Tổng điểm (Thang 10)
               </p>
               <p className="font-mono text-3xl font-extrabold text-primary tabular-nums">
@@ -386,7 +390,7 @@ export function ChapterAnalytics({
               <p className="mt-1 font-mono text-base font-bold text-foreground tabular-nums">
                 {formatDurationSeconds(stats.durationSec)}
               </p>
-              <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+              <p className="font-mono text-xs text-muted-foreground tabular-nums">
                 TB ~{stats.avgSecPerQuestion} giây/câu
               </p>
             </div>
@@ -624,7 +628,7 @@ export function ChapterAnalytics({
                       className="min-h-[38px]"
                     >
                       <HelpCircle className="h-4 w-4" />
-                      {isPinned ? "Đã ghim vào Cần hỏi lại" : "Ghim vào Cần hỏi lại"}
+                      {isPinned ? "Đã ghim vào Thắc mắc" : "Ghim vào Thắc mắc"}
                     </Button>
                   )}
                 </div>

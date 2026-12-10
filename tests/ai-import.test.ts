@@ -269,6 +269,16 @@ describe("Phase 5: AI Import Schemas, LaTeX Repair & Smart Prompt", () => {
     expect(guidePrompt).toContain("Giải phẫu học");
     expect(guidePrompt).toContain('"type": "study_guide"');
     expect(guidePrompt).toContain("key_formulas");
+
+    const openEndedOnly = buildSmartPrompt({
+      courseName: "Giải phẫu học",
+      outputType: "quiz_batch",
+      count: 5,
+      questionFormat: "open_ended_only",
+    });
+    expect(openEndedOnly).toContain("TỰ LUẬN");
+    expect(openEndedOnly).toContain('"question_type": "open_ended"');
+    expect(openEndedOnly).not.toContain('"question_type": "single_choice"');
   });
 });
 

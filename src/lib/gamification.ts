@@ -8,7 +8,9 @@ export type GamificationActionType =
   | "clarify_resolved"
   | "wrong_book_retry"
   | "lesson_prep_done"
-  | "daily_checkin_bonus";
+  | "daily_checkin_bonus"
+  | "online_checkin_3m"
+  | "timer_goal_reached";
 
 export type MascotIdleAnimation =
   | "squish-breathe"
@@ -98,6 +100,7 @@ export interface AwardActionPayload {
   >;
   entityId: string;
   dueDate?: string | null;
+  targetMinutes?: number;
 }
 
 export interface DemoActionContext {
@@ -149,11 +152,23 @@ export const ACTION_LABELS_VI: Record<GamificationActionType, string> = {
   exam_high_score_bonus: "Thưởng điểm giỏi (≥ 8.0)",
   practice_mode_complete: "Hoàn thành phiên Ôn luyện",
   spaced_review_done: "Ôn tập nhắc lại Ebbinghaus",
-  clarify_resolved: "Thông suốt kiến thức cần hỏi",
+  clarify_resolved: "Thông suốt thắc mắc",
   wrong_book_retry: "Sửa đúng Sổ tay câu sai",
   lesson_prep_done: "Chuẩn bị bài trước giờ học",
   daily_checkin_bonus: "Thưởng điểm danh học thật",
+  online_checkin_3m: "Điểm danh online (3 phút)",
+  timer_goal_reached: "Đạt mục tiêu giờ học môn",
 };
+
+/**
+ * Goal reward rule: minimum 30 minutes target, awarding 15 Base XP per 30 minutes.
+ */
+export function computeTimerGoalBaseXp(targetMinutes: number): number {
+  if (!Number.isFinite(targetMinutes) || targetMinutes < 30) {
+    return 0;
+  }
+  return Math.floor(targetMinutes / 30) * 15;
+}
 
 export function xpToNextLevel(level: number): number {
   const safeLv = Math.max(1, Math.floor(level));

@@ -3,7 +3,6 @@
 import React, { useEffect } from "react";
 import { ArrowRight, Sparkles } from "lucide-react";
 import { usePreferences } from "@/components/providers";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -80,7 +79,7 @@ export function EvolutionCelebrationModal({
                   alt={prevMeta.name}
                   width={76}
                   height={76}
-                  className="h-19 w-19 object-contain"
+                  className="h-[76px] w-[76px] object-contain"
                 />
                 <span className="max-w-[110px] truncate text-center text-xs font-medium text-muted-foreground">
                   {prevMeta.name}
@@ -89,21 +88,18 @@ export function EvolutionCelebrationModal({
 
               <ArrowRight className="h-6 w-6 shrink-0 text-primary" />
 
-              <div className="flex flex-col items-center gap-1.5">
-                <div className="relative rounded-2xl border-2 border-[#FFD166] bg-card p-2 shadow-sm">
+              <div className="mb-2 flex flex-col items-center gap-1.5">
+                <div className="relative rounded-2xl border-2 border-[#FFD166] bg-card p-2.5 pb-4 shadow-sm">
                   <img
                     src={nextMeta.asset}
                     alt={nextMeta.name}
                     width={104}
                     height={104}
-                    className="h-26 w-26 object-contain"
+                    className="h-[104px] w-[104px] object-contain"
                   />
-                  <Badge
-                    variant="default"
-                    className="absolute -bottom-2 left-1/2 -translate-x-1/2 font-mono text-[11px]"
-                  >
+                  <span className="absolute -bottom-3 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border-2 border-card bg-primary px-3 py-0.5 font-mono text-xs font-bold text-primary-foreground shadow-sm">
                     Lv. {event.newLevel}
-                  </Badge>
+                  </span>
                 </div>
               </div>
             </div>

@@ -193,6 +193,12 @@ export async function POST(request: NextRequest) {
         ? chapterIdField.trim()
         : null;
 
+    const folderIdField = formData.get("folderId");
+    const studyFolderId =
+      typeof folderIdField === "string" && folderIdField.trim().length > 0
+        ? folderIdField.trim()
+        : null;
+
     const pageCountField = formData.get("pageCount");
     const parsedPageCount =
       typeof pageCountField === "string" && pageCountField.trim().length > 0
@@ -231,6 +237,7 @@ export async function POST(request: NextRequest) {
       .from("documents")
       .insert({
         ...basePayload,
+        ...(studyFolderId ? { folder_id: studyFolderId } : {}),
         ...(linkedDocumentId ? { linked_document_id: linkedDocumentId } : {}),
       })
       .select("*")
@@ -238,8 +245,9 @@ export async function POST(request: NextRequest) {
 
     if (
       insertError &&
-      linkedDocumentId &&
-      insertError.message.toLowerCase().includes("linked_document_id")
+      ((linkedDocumentId &&
+        insertError.message.toLowerCase().includes("linked_document_id")) ||
+        (studyFolderId && insertError.message.toLowerCase().includes("folder_id")))
     ) {
       const fallback = await supabase
         .from("documents")
