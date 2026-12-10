@@ -7,8 +7,8 @@
 :root {
   color-scheme: light dark;
 
-  /* Rose Quartz Medium Pastel Pink Semantic Tokens (Light Mode) */
-  --bg-canvas: #fff0f5;
+  /* Soft Blossom Pastel Pink Background + Rose Quartz Tokens (Light Mode) */
+  --bg-canvas: #fffafb;
   --bg-card: #ffffff;
   --border-subtle: #f2c6d8;
   --text-primary: #2e1a23;
@@ -16,7 +16,7 @@
   --accent-primary: #d95c8a;
 
   /* Tailwind / Shadcn HSL Channels */
-  --background: 340 100% 97%;
+  --background: 343 100% 99%;
   --foreground: 333 28% 14%;
   --card: 0 0% 100%;
   --card-foreground: 333 28% 14%;

@@ -8,9 +8,9 @@ import {
   BookOpen,
   CheckCircle2,
   Cloud,
-  Columns2,
   Crop,
   Eraser,
+  Expand,
   Eye,
   EyeOff,
   HardDrive,
@@ -19,13 +19,13 @@ import {
   Loader2,
   Lock,
   MapPin,
-  Maximize2,
   Moon,
   MousePointer,
   PenTool,
   Plus,
   Redo2,
   RefreshCw,
+  Shrink,
   StickyNote,
   Sun,
   Trash2,
@@ -312,6 +312,17 @@ export function PDFViewerWorkspace({
     String(Math.max(1, initialPage ?? doc.last_read_page ?? 1))
   );
   const [zoomScale, setZoomScale] = useState<number>(1);
+  const [pinchScale, setPinchScale] = useState<number | null>(null);
+  const zoomScaleRef = useRef<number>(zoomScale);
+  zoomScaleRef.current = zoomScale;
+  const modeRef = useRef<PdfInteractionMode>(mode);
+  modeRef.current = mode;
+  const pinchRef = useRef<{
+    initialDist: number;
+    initialZoom: number;
+    lastScaleRatio: number;
+  } | null>(null);
+  const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
   const [containerWidth, setContainerWidth] = useState<number>(640);
 
   // Binary / ObjectURL state
@@ -524,6 +535,89 @@ export function PDFViewerWorkspace({
     const ro = new ResizeObserver(updateWidth);
     ro.observe(el);
     return () => ro.disconnect();
+  }, []);
+
+  // Mobile/Tablet pinch-to-zoom (2 fingers) and double-tap quick zoom in read mode
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+
+    const getTouchDist = (touches: TouchList) => {
+      const t0 = touches[0];
+      const t1 = touches[1];
+      return Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2 && modeRef.current !== "crop") {
+        const dist = getTouchDist(e.touches);
+        if (dist > 0) {
+          pinchRef.current = {
+            initialDist: dist,
+            initialZoom: zoomScaleRef.current,
+            lastScaleRatio: 1,
+          };
+          lastTapRef.current = null;
+          e.preventDefault();
+        }
+        return;
+      }
+
+      if (e.touches.length === 1 && modeRef.current === "read") {
+        const target = e.target as HTMLElement | null;
+        if (target?.closest("button, a, input, textarea, [data-pin-marker='true']")) {
+          return;
+        }
+        const touch = e.touches[0];
+        const now = Date.now();
+        const prev = lastTapRef.current;
+        if (
+          prev &&
+          now - prev.time < 300 &&
+          Math.hypot(touch.clientX - prev.x, touch.clientY - prev.y) < 28
+        ) {
+          lastTapRef.current = null;
+          setZoomScale((z) => (Math.abs(z - 1) < 0.12 ? 1.6 : 1));
+        } else {
+          lastTapRef.current = { time: now, x: touch.clientX, y: touch.clientY };
+        }
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      const active = pinchRef.current;
+      if (!active || e.touches.length !== 2) return;
+      e.preventDefault();
+      const dist = getTouchDist(e.touches);
+      const rawZoom = active.initialZoom * (dist / active.initialDist);
+      const clampedZoom = Math.max(0.5, Math.min(3.0, rawZoom));
+      const visualRatio = clampedZoom / active.initialZoom;
+      active.lastScaleRatio = visualRatio;
+      setPinchScale(visualRatio);
+    };
+
+    const commitPinch = () => {
+      const active = pinchRef.current;
+      if (!active) return;
+      pinchRef.current = null;
+      const nextZoom = Number(
+        Math.max(0.5, Math.min(3.0, active.initialZoom * active.lastScaleRatio)).toFixed(2)
+      );
+      setPinchScale(null);
+      setZoomScale(nextZoom);
+    };
+
+    el.addEventListener("touchstart", onTouchStart, { passive: false });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", commitPinch);
+    el.addEventListener("touchcancel", commitPinch);
+
+    return () => {
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", commitPinch);
+      el.removeEventListener("touchcancel", commitPinch);
+    };
   }, []);
 
   // Load PDF/Image binary from Dexie cache first, then network
@@ -1644,7 +1738,7 @@ export function PDFViewerWorkspace({
                 size="icon"
                 aria-label="Thu nhỏ"
                 className="h-10 w-10 min-h-[40px] min-w-[40px]"
-                onClick={() => setZoomScale((z) => Math.max(0.6, Number((z - 0.15).toFixed(2))))}
+                onClick={() => setZoomScale((z) => Math.max(0.5, Number((z - 0.15).toFixed(2))))}
               >
                 <ZoomOut className="h-4 w-4" />
               </Button>
@@ -1657,7 +1751,7 @@ export function PDFViewerWorkspace({
                 size="icon"
                 aria-label="Phóng to"
                 className="h-10 w-10 min-h-[40px] min-w-[40px]"
-                onClick={() => setZoomScale((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))))}
+                onClick={() => setZoomScale((z) => Math.min(3.0, Number((z + 0.15).toFixed(2))))}
               >
                 <ZoomIn className="h-4 w-4" />
               </Button>
@@ -1702,9 +1796,9 @@ export function PDFViewerWorkspace({
                 className="h-10 w-10 min-h-[40px] min-w-[40px]"
               >
                 {isPdfExpanded ? (
-                  <Columns2 className="h-4 w-4" />
+                  <Shrink className="h-4 w-4" />
                 ) : (
-                  <Maximize2 className="h-4 w-4" />
+                  <Expand className="h-4 w-4" />
                 )}
               </Button>
             )}
@@ -1990,7 +2084,18 @@ export function PDFViewerWorkspace({
         )}
 
         {fileUrl && cacheStatus !== "error" && (
-          doc.file_type === "pdf" ? (
+          <div
+            style={
+              pinchScale !== null
+                ? {
+                    transform: `scale(${pinchScale})`,
+                    transformOrigin: "top center",
+                    willChange: "transform",
+                  }
+                : undefined
+            }
+          >
+            {doc.file_type === "pdf" ? (
             <Document
               file={fileUrl}
               suspense={false}
@@ -2403,7 +2508,8 @@ export function PDFViewerWorkspace({
                 )}
               </div>
             </div>
-          )
+            )}
+          </div>
         )}
       </div>
 

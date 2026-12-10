@@ -9,14 +9,14 @@ import {
   CalendarDays,
   Camera,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   GraduationCap,
   HelpCircle,
   LayoutDashboard,
   LogOut,
   Menu,
   Moon,
-  PanelLeftClose,
-  PanelLeftOpen,
   Play,
   Search,
   Settings,
@@ -468,9 +468,9 @@ export function AppShell({ children }: AppShellProps) {
                   )}
                 >
                   {sidebarPinned ? (
-                    <PanelLeftClose className="h-5 w-5" />
+                    <ChevronsLeft className="h-5 w-5" />
                   ) : (
-                    <PanelLeftOpen className="h-5 w-5" />
+                    <ChevronsRight className="h-5 w-5" />
                   )}
                 </button>
               </>
@@ -761,7 +761,10 @@ export function AppShell({ children }: AppShellProps) {
         {/* Main Bento Workspace */}
         <main
           className={cn(
-            "mx-auto w-full flex-1 px-4 pt-[4.5rem] pb-[calc(6rem+env(safe-area-inset-bottom,0px))] sm:px-6 lg:py-7 lg:pb-10",
+            "mx-auto w-full flex-1 px-4 pt-[4.5rem] sm:px-6 lg:py-7 lg:pb-10",
+            workspaceFullWidth
+              ? "pb-3"
+              : "pb-[calc(6rem+env(safe-area-inset-bottom,0px))]",
             workspaceFullWidth || pathname.includes("/workspace/")
               ? "max-w-none lg:px-4"
               : "max-w-7xl lg:px-8"
@@ -821,6 +824,7 @@ export function AppShell({ children }: AppShellProps) {
         data-chrome-hidden={chromeHidden ? "true" : "false"}
         className={cn(
           "fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 mx-auto max-w-md rounded-full border border-border/80 bg-card/95 px-2 py-1.5 shadow-[0_8px_28px_rgba(0,0,0,0.12)] backdrop-blur-md transition-transform duration-200 ease-out motion-reduce:transition-none dark:shadow-[0_8px_28px_rgba(0,0,0,0.45)] lg:hidden",
+          workspaceFullWidth && "hidden",
           chromeHidden ? "translate-y-[calc(100%+2rem)] pointer-events-none" : "translate-y-0"
         )}
       >

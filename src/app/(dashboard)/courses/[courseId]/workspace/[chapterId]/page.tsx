@@ -7,8 +7,10 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   BookOpen,
-  Columns2,
+  ChevronsDown,
+  ChevronsUp,
   Download,
+  Expand,
   ExternalLink,
   FilePlus2,
   FileText,
@@ -17,13 +19,11 @@ import {
   HelpCircle,
   Link2,
   Loader2,
-  Maximize2,
   Music,
-  PanelTopClose,
-  PanelTopOpen,
   PenTool,
   Plus,
   RefreshCw,
+  Shrink,
   StickyNote,
   Trash2,
   Upload,
@@ -482,15 +482,15 @@ function ChapterWorkspaceInner() {
     }
   }, [rightTab, mobileView, rightPaneExpanded, pdfPaneExpanded]);
 
-  // Sync Desktop Full-Width mode with AppShell main container
+  // Sync Full-Width / Zen mode with AppShell main container
   useEffect(() => {
     if (typeof window === "undefined") return;
     window.dispatchEvent(
       new CustomEvent("hstudy:workspace-fullwidth", {
-        detail: { fullWidth: isDesktopViewport && (rightPaneExpanded || pdfPaneExpanded) },
+        detail: { fullWidth: rightPaneExpanded || pdfPaneExpanded || zenMode },
       })
     );
-  }, [isDesktopViewport, rightPaneExpanded, pdfPaneExpanded]);
+  }, [rightPaneExpanded, pdfPaneExpanded, zenMode]);
 
   useEffect(() => {
     return () => {
@@ -1246,7 +1246,14 @@ function ChapterWorkspaceInner() {
   );
 
   return (
-    <div className="flex min-h-[calc(100dvh-10rem)] flex-col gap-3 min-[900px]:h-[calc(100dvh-4rem)]">
+    <div
+      className={cn(
+        "flex flex-col gap-3 lg:h-[calc(100dvh-2.5rem)]",
+        pdfPaneExpanded || rightPaneExpanded || zenMode
+          ? "min-h-[calc(100dvh-2rem)]"
+          : "min-h-[calc(100dvh-5rem)]"
+      )}
+    >
       {/* Hidden File Input for PDF/Image/Office Upload */}
       <input
         ref={fileInputRef}
@@ -1268,7 +1275,7 @@ function ChapterWorkspaceInner() {
             title="Hiện thanh tiêu đề & chọn tài liệu (Esc)"
             className="h-9 gap-1.5 rounded-xl px-3 text-xs font-semibold shadow-xs"
           >
-            <PanelTopOpen className="h-4 w-4 text-primary" />
+            <ChevronsDown className="h-4 w-4 text-primary" />
             Hiện thanh tiêu đề
           </Button>
         </div>
@@ -1448,7 +1455,7 @@ function ChapterWorkspaceInner() {
             onClick={() => setZenMode(true)}
             className="h-10 w-10 min-h-[40px] min-w-[40px] shrink-0"
           >
-            <PanelTopClose className="h-4 w-4" />
+            <ChevronsUp className="h-4 w-4" />
           </Button>
         </div>
       </header>
@@ -1617,9 +1624,9 @@ function ChapterWorkspaceInner() {
                 className="h-10 w-10 min-h-[40px] min-w-[40px] shrink-0"
               >
                 {rightPaneExpanded ? (
-                  <Columns2 className="h-4 w-4" />
+                  <Shrink className="h-4 w-4" />
                 ) : (
-                  <Maximize2 className="h-4 w-4" />
+                  <Expand className="h-4 w-4" />
                 )}
               </Button>
             </div>
