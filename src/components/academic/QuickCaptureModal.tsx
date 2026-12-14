@@ -28,7 +28,10 @@ import { Select } from "@/components/ui/select";
 import { suppressNextOverlayHistoryBack } from "@/hooks/useMobileBackDismiss";
 import { resolveClientRepository } from "@/lib/data/repository";
 import { putSnapshotBlob } from "@/lib/db/dexie";
-import { syncSnapshotsToDriveInBackground } from "@/lib/drive/background-snapshot-sync";
+import {
+  syncSnapshotsToDriveInBackground,
+  uploadSnapshotBlobToDrive,
+} from "@/lib/drive/background-snapshot-sync";
 import { findCurrentOrNextCourseForCapture } from "@/lib/timetable";
 import type { Chapter, Course, SafeUserSettings } from "@/types/database";
 
@@ -46,48 +49,103 @@ interface CompressedPhoto {
 }
 
 async function compressImageToWebp(file: File): Promise<CompressedPhoto> {
-  const objectUrl = URL.createObjectURL(file);
+  if (!file || file.size <= 0) {
+    throw new Error("Tệp ảnh trống hoặc không hợp lệ.");
+  }
+
+  let objectUrl: string | null = null;
+  let bitmap: ImageBitmap | null = null;
+  let imgEl: HTMLImageElement | null = null;
+  let canvas: HTMLCanvasElement | null = null;
+
   try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error("Không thể đọc ảnh đã chọn."));
-      el.src = objectUrl;
-    });
+    let srcW = 0;
+    let srcH = 0;
 
-    const maxWidth = 1200;
-    const scale = img.naturalWidth > maxWidth ? maxWidth / img.naturalWidth : 1;
-    const width = Math.max(1, Math.round(img.naturalWidth * scale));
-    const height = Math.max(1, Math.round(img.naturalHeight * scale));
+    if (typeof createImageBitmap === "function") {
+      try {
+        bitmap = await createImageBitmap(file);
+        srcW = bitmap.width;
+        srcH = bitmap.height;
+      } catch {
+        bitmap = null;
+      }
+    }
 
-    const canvas = document.createElement("canvas");
+    if (!bitmap) {
+      objectUrl = URL.createObjectURL(file);
+      imgEl = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("Không thể đọc ảnh đã chọn (định dạng không hỗ trợ)."));
+        el.src = objectUrl!;
+      });
+      srcW = imgEl.naturalWidth;
+      srcH = imgEl.naturalHeight;
+    }
+
+    if (srcW <= 0 || srcH <= 0) {
+      throw new Error("Kích thước ảnh không hợp lệ.");
+    }
+
+    const maxDim = 1200;
+    const largestDim = Math.max(srcW, srcH);
+    const scale = largestDim > maxDim ? maxDim / largestDim : 1;
+    const width = Math.max(1, Math.round(srcW * scale));
+    const height = Math.max(1, Math.round(srcH * scale));
+
+    canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext("2d");
     if (!ctx) {
       throw new Error("Trình duyệt không hỗ trợ xử lý ảnh.");
     }
-    ctx.drawImage(img, 0, 0, width, height);
 
-    const tryEncode = (mime: string) =>
+    if (bitmap) {
+      ctx.drawImage(bitmap, 0, 0, width, height);
+    } else if (imgEl) {
+      ctx.drawImage(imgEl, 0, 0, width, height);
+    }
+
+    const targetCanvas = canvas;
+    const tryEncode = (mime: string, quality: number) =>
       new Promise<Blob | null>((resolve) => {
-        canvas.toBlob((res) => resolve(res), mime, 0.8);
+        targetCanvas.toBlob((res) => resolve(res), mime, quality);
       });
 
     let mimeType = "image/webp";
-    let blob = await tryEncode("image/webp");
-    if (!blob || blob.type !== "image/webp") {
+    let blob = await tryEncode("image/webp", 0.8);
+    if (!blob || blob.size <= 0 || blob.type !== "image/webp") {
       mimeType = "image/jpeg";
-      blob = await tryEncode("image/jpeg");
+      blob = await tryEncode("image/jpeg", 0.82);
     }
-    if (!blob) {
+    if (!blob || blob.size <= 0) {
       throw new Error("Không thể nén ảnh chụp.");
     }
 
     const previewUrl = URL.createObjectURL(blob);
     return { blob, previewUrl, mimeType, width, height };
   } finally {
-    URL.revokeObjectURL(objectUrl);
+    if (bitmap) {
+      try {
+        bitmap.close();
+      } catch {
+        // Ignore close errors
+      }
+    }
+    if (imgEl) {
+      imgEl.onload = null;
+      imgEl.onerror = null;
+      imgEl.src = "";
+    }
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+    if (objectUrl) {
+      URL.revokeObjectURL(objectUrl);
+    }
   }
 }
 
@@ -117,6 +175,7 @@ function buildExcalidrawImageElement(params: {
     opacity: 100,
     groupIds: [],
     frameId: null,
+    index: null,
     roundness: null,
     seed: Math.floor(Math.random() * 2_000_000_000),
     version: 1,
@@ -272,27 +331,43 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
 
     setCompressing(true);
     try {
-      const compressedList = await Promise.all(
-        filesToProcess.map(async (f, i) => {
-          const item = await compressImageToWebp(f);
-          return {
+      const compressedList: Array<CompressedPhoto & { id: string }> = [];
+      let failedCount = 0;
+
+      // Process sequentially to prevent mobile memory spikes (OOM crash) when picking camera bursts
+      for (let i = 0; i < filesToProcess.length; i++) {
+        try {
+          const item = await compressImageToWebp(filesToProcess[i]);
+          compressedList.push({
             ...item,
             id: `qp-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
-          };
-        })
-      );
+          });
+        } catch {
+          failedCount += 1;
+        }
+      }
 
-      setPhotos((prev) => [...prev, ...compressedList]);
+      if (compressedList.length > 0) {
+        setPhotos((prev) => [...prev, ...compressedList]);
 
-      if (!title.trim()) {
-        const nowLabel = new Intl.DateTimeFormat("vi-VN", {
-          timeZone: "Asia/Ho_Chi_Minh",
-          hour: "2-digit",
-          minute: "2-digit",
-          day: "2-digit",
-          month: "2-digit",
-        }).format(new Date());
-        setTitle(`Ảnh bài giảng (${nowLabel})`);
+        if (!title.trim()) {
+          const nowLabel = new Intl.DateTimeFormat("vi-VN", {
+            timeZone: "Asia/Ho_Chi_Minh",
+            hour: "2-digit",
+            minute: "2-digit",
+            day: "2-digit",
+            month: "2-digit",
+          }).format(new Date());
+          setTitle(`Ảnh bài giảng (${nowLabel})`);
+        }
+      }
+
+      if (failedCount > 0) {
+        toast.error(
+          compressedList.length === 0
+            ? "Không thể đọc ảnh đã chọn. Vui lòng thử chụp lại hoặc chọn ảnh JPG/PNG."
+            : `${failedCount} ảnh bị lỗi định dạng và đã được bỏ qua.`
+        );
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Không thể xử lý ảnh.");
@@ -315,7 +390,7 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
       return [];
     });
     setTitle("");
-    suppressNextOverlayHistoryBack();
+    suppressNextOverlayHistoryBack(1200);
     onOpenChange(false);
   };
 
@@ -483,27 +558,59 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
   };
 
   const handleSaveToClarify = async () => {
-    const primary = photos[0];
-    if (!primary || !selectedCourseId) return;
+    if (photos.length === 0 || !selectedCourseId) return;
     const isGeneral = !selectedChapterId || selectedChapterId === "general";
     const normalizedChapterId = isGeneral ? null : selectedChapterId;
     setSavingTarget("clarify");
     try {
       const repo = await resolveClientRepository();
-      const caption = title.trim() || "Ảnh chụp thắc mắc";
-      const localBlobKey = `capture-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      await putSnapshotBlob(localBlobKey, primary.blob, primary.mimeType);
+      const baseCaption = title.trim() || "Ảnh chụp thắc mắc";
+      const isCloudDriveConnected =
+        repoMode === "supabase" && Boolean(userSettings?.has_google_drive_connected);
 
-      await repo.createClarifyItem({
-        course_id: selectedCourseId,
-        chapter_id: normalizedChapterId,
-        snapshot_drive_file_id: localBlobKey,
-        title: photos.length > 1 ? `${caption} (${photos.length} ảnh)` : caption,
-        detail_markdown: "Ảnh chụp nhanh trên lớp / bệnh viện — cần xem kỹ lại.",
-        priority: "normal",
-      });
+      for (let idx = 0; idx < photos.length; idx++) {
+        const photo = photos[idx];
+        const itemTitle =
+          photos.length > 1
+            ? `${baseCaption} (${idx + 1}/${photos.length})`
+            : baseCaption;
+        const localBlobKey = `capture-${Date.now()}-${idx}-${Math.random()
+          .toString(36)
+          .slice(2, 7)}`;
 
-      toast.success("Đã lưu vào mục Thắc mắc!");
+        await putSnapshotBlob(localBlobKey, photo.blob, photo.mimeType);
+
+        let snapshotRefId = localBlobKey;
+        if (isCloudDriveConnected) {
+          const uploadedDriveId = await uploadSnapshotBlobToDrive({
+            blob: photo.blob,
+            mimeType: photo.mimeType,
+            localBlobKey,
+            courseId: selectedCourseId,
+            chapterId: normalizedChapterId,
+            title: itemTitle,
+            timeoutMs: 8000,
+          });
+          if (uploadedDriveId) {
+            snapshotRefId = uploadedDriveId;
+          }
+        }
+
+        await repo.createClarifyItem({
+          course_id: selectedCourseId,
+          chapter_id: normalizedChapterId,
+          snapshot_drive_file_id: snapshotRefId,
+          title: itemTitle,
+          detail_markdown: "Ảnh chụp nhanh bài giảng — cần xem kỹ lại.",
+          priority: "normal",
+        });
+      }
+
+      toast.success(
+        photos.length === 1
+          ? "Đã lưu ảnh vào mục Thắc mắc!"
+          : `Đã lưu ${photos.length} ảnh vào mục Thắc mắc!`
+      );
       resetQueueAndClose();
       router.push("/clarify");
     } catch (err) {

@@ -58,6 +58,15 @@ import { resetDemoData } from "@/lib/data/demo-repository";
 import { clearPdfCache, getPdfCacheStats } from "@/lib/db/dexie";
 import { clearLastWorkspace } from "@/lib/last-workspace";
 import {
+  convertCustomReminderToMinutes,
+  DEFAULT_REMINDER_OFFSETS_MINUTES,
+  formatReminderOffsetLabel,
+  MAX_REMINDER_OFFSETS,
+  normalizeReminderOffsets,
+  REMINDER_OFFSET_PRESETS,
+  type CustomReminderUnit,
+} from "@/lib/push-reminders";
+import {
   createSupabaseBrowserClient,
   isDemoCookieSetClient,
   isDemoModeEnv,
@@ -175,6 +184,20 @@ function SettingsPageInner() {
   const [pushBusy, setPushBusy] = useState(false);
   const [pushStatus, setPushStatus] = useState<string>("Đang kiểm tra...");
   const [isStandalonePwa, setIsStandalonePwa] = useState(false);
+  const [classReminderEnabled, setClassReminderEnabled] = useState(true);
+  const [classReminderOffsets, setClassReminderOffsets] = useState<number[]>([
+    ...DEFAULT_REMINDER_OFFSETS_MINUTES,
+  ]);
+  const [examReminderEnabled, setExamReminderEnabled] = useState(true);
+  const [examReminderOffsets, setExamReminderOffsets] = useState<number[]>([
+    ...DEFAULT_REMINDER_OFFSETS_MINUTES,
+  ]);
+  const [customClassAmount, setCustomClassAmount] = useState("45");
+  const [customClassUnit, setCustomClassUnit] = useState<CustomReminderUnit>("minutes");
+  const [customExamAmount, setCustomExamAmount] = useState("2");
+  const [customExamUnit, setCustomExamUnit] = useState<CustomReminderUnit>("days");
+  const [savingReminders, setSavingReminders] = useState(false);
+  const [sendingTestPush, setSendingTestPush] = useState(false);
   const [resettingDemo, setResettingDemo] = useState(false);
   const [clearingCache, setClearingCache] = useState(false);
   const [driveLoading, setDriveLoading] = useState(true);
@@ -255,6 +278,20 @@ function SettingsPageInner() {
       setDriveConnected(Boolean(settings?.has_google_drive_connected));
       setDriveFolderId(settings?.google_drive_folder_id ?? null);
       setPushEnabledInSettings(Boolean(settings?.push_enabled));
+      setClassReminderEnabled(settings?.class_reminder_enabled !== false);
+      setClassReminderOffsets(
+        normalizeReminderOffsets(
+          settings?.class_reminder_offsets_minutes,
+          DEFAULT_REMINDER_OFFSETS_MINUTES
+        )
+      );
+      setExamReminderEnabled(settings?.exam_reminder_enabled !== false);
+      setExamReminderOffsets(
+        normalizeReminderOffsets(
+          settings?.exam_reminder_offsets_minutes,
+          DEFAULT_REMINDER_OFFSETS_MINUTES
+        )
+      );
       setProfilePreview({
         avatarEmoji: settings?.avatar_emoji?.trim() || "🩺",
         displayName: settings?.display_name ?? null,
@@ -517,6 +554,133 @@ function SettingsPageInner() {
       );
     } finally {
       setPushBusy(false);
+    }
+  };
+
+  const persistReminderPreferences = async (patch: {
+    class_reminder_enabled?: boolean;
+    class_reminder_offsets_minutes?: number[];
+    exam_reminder_enabled?: boolean;
+    exam_reminder_offsets_minutes?: number[];
+  }) => {
+    setSavingReminders(true);
+    try {
+      const repo = await resolveClientRepository();
+      const updated = await repo.updateUserSettings(patch);
+      setClassReminderEnabled(updated.class_reminder_enabled);
+      setClassReminderOffsets(updated.class_reminder_offsets_minutes);
+      setExamReminderEnabled(updated.exam_reminder_enabled);
+      setExamReminderOffsets(updated.exam_reminder_offsets_minutes);
+      toast.success("Đã cập nhật mốc nhắc lịch!");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Không thể lưu cài đặt nhắc lịch."
+      );
+    } finally {
+      setSavingReminders(false);
+    }
+  };
+
+  const handleAddReminderOffset = async (
+    kind: "class" | "exam",
+    minutes: number
+  ) => {
+    const current = kind === "class" ? classReminderOffsets : examReminderOffsets;
+    if (current.includes(minutes)) return;
+    if (current.length >= MAX_REMINDER_OFFSETS) {
+      toast.warning(`Tối đa ${MAX_REMINDER_OFFSETS} mốc nhắc mỗi loại.`);
+      return;
+    }
+    const next = normalizeReminderOffsets([...current, minutes]);
+    if (kind === "class") {
+      setClassReminderOffsets(next);
+      await persistReminderPreferences({ class_reminder_offsets_minutes: next });
+    } else {
+      setExamReminderOffsets(next);
+      await persistReminderPreferences({ exam_reminder_offsets_minutes: next });
+    }
+  };
+
+  const handleRemoveReminderOffset = async (
+    kind: "class" | "exam",
+    minutes: number
+  ) => {
+    const current = kind === "class" ? classReminderOffsets : examReminderOffsets;
+    if (current.length <= 1) {
+      toast.warning("Cần giữ ít nhất 1 mốc thời gian (hoặc tắt công tắc nếu không muốn nhắc).");
+      return;
+    }
+    const next = current.filter((item) => item !== minutes);
+    if (kind === "class") {
+      setClassReminderOffsets(next);
+      await persistReminderPreferences({ class_reminder_offsets_minutes: next });
+    } else {
+      setExamReminderOffsets(next);
+      await persistReminderPreferences({ exam_reminder_offsets_minutes: next });
+    }
+  };
+
+  const handleAddCustomReminder = async (kind: "class" | "exam") => {
+    const rawAmount = kind === "class" ? customClassAmount : customExamAmount;
+    const unit = kind === "class" ? customClassUnit : customExamUnit;
+    const parsed = Number.parseFloat(rawAmount);
+    const minutes = convertCustomReminderToMinutes(parsed, unit);
+    if (minutes === null) {
+      toast.error("Vui lòng nhập khoảng thời gian từ 5 phút đến 30 ngày.");
+      return;
+    }
+    await handleAddReminderOffset(kind, minutes);
+  };
+
+  const handleSendTestPush = async () => {
+    setSendingTestPush(true);
+    try {
+      const repo = await resolveClientRepository();
+      if (repo.mode !== "demo") {
+        const res = await fetch("/api/push/test", { method: "POST" });
+        const json = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          mode?: string;
+          error?: string;
+        };
+        if (!res.ok) {
+          throw new Error(json.error || "Không thể gửi thông báo thử lúc này.");
+        }
+        if (json.mode === "supabase") {
+          toast.success("Đã gửi thông báo thử tới thiết bị đã bật!");
+          return;
+        }
+      }
+
+      if (
+        typeof window !== "undefined" &&
+        "Notification" in window &&
+        window.Notification.permission === "granted"
+      ) {
+        const reg = await navigator.serviceWorker?.getRegistration().catch(() => null);
+        if (reg && typeof reg.showNotification === "function") {
+          await reg.showNotification("🔔 THA — Kiểm tra thông báo thành công!", {
+            body: "Ví dụ: 📚 Giải phẫu học · Ngày mai 08:00 (Phòng B204)",
+            icon: "/icons/icon-192.png",
+            tag: `tha-demo-test-${Date.now()}`,
+          });
+        } else {
+          new window.Notification("🔔 THA — Kiểm tra thông báo thành công!", {
+            body: "Ví dụ: 📚 Giải phẫu học · Ngày mai 08:00 (Phòng B204)",
+          });
+        }
+        toast.success("Đã gửi thông báo thử lên màn hình thiết bị!");
+      } else {
+        toast.success(
+          "Xem trước thông báo: 📚 Giải phẫu học · Ngày mai 08:00 (Phòng B204)"
+        );
+      }
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Không thể gửi thông báo thử."
+      );
+    } finally {
+      setSendingTestPush(false);
     }
   };
 
@@ -1086,7 +1250,7 @@ function SettingsPageInner() {
         </Card>
 
         {/* 4. Daily Reminder Notification Card */}
-        <Card>
+        <Card id="notifications" className="scroll-mt-20">
           <CardHeader>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -1096,7 +1260,7 @@ function SettingsPageInner() {
                   ) : (
                     <BellOff className="h-5 w-5 text-muted-foreground" />
                   )}
-                  Nhắc học trên màn hình
+                  Nhắc lịch học &amp; lịch thi
                 </CardTitle>
               </div>
               <Badge
@@ -1119,15 +1283,30 @@ function SettingsPageInner() {
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/60 p-4">
-              <div className="space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-background/60 p-4">
+              <div className="min-w-0 flex-1 space-y-1">
                 <p className="text-[15px] font-semibold text-foreground">
                   Nhận thông báo trên máy này
                 </p>
                 <p className="text-[13px] text-muted-foreground">{pushStatus}</p>
               </div>
 
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={sendingTestPush}
+                  onClick={() => void handleSendTestPush()}
+                  className="min-h-[38px] text-xs font-semibold"
+                >
+                  {sendingTestPush ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Bell className="h-3.5 w-3.5 text-primary" />
+                  )}
+                  Gửi thử
+                </Button>
                 {pushBusy && <Loader2 className="h-4 w-4 animate-spin text-primary" />}
                 <Switch
                   checked={pushSubscribed}
@@ -1136,6 +1315,171 @@ function SettingsPageInner() {
                   aria-label="Bật hoặc tắt thông báo nhắc học"
                 />
               </div>
+            </div>
+
+            {/* Configurable Class Schedule & Exam/Milestone Lead-Time Settings */}
+            <div className="space-y-3">
+              {(
+                [
+                  {
+                    kind: "class" as const,
+                    title: "Nhắc lịch học theo TKB",
+                    subtitle: "Tự bỏ qua buổi nghỉ và cập nhật nếu đổi lịch (tối đa 3 mốc)",
+                    enabled: classReminderEnabled,
+                    offsets: classReminderOffsets,
+                    customAmount: customClassAmount,
+                    customUnit: customClassUnit,
+                    setCustomAmount: setCustomClassAmount,
+                    setCustomUnit: setCustomClassUnit,
+                    onToggle: (next: boolean) => {
+                      setClassReminderEnabled(next);
+                      void persistReminderPreferences({ class_reminder_enabled: next });
+                    },
+                  },
+                  {
+                    kind: "exam" as const,
+                    title: "Nhắc lịch thi & cột mốc",
+                    subtitle: "Kỳ thi, thực hành, deadline chưa hoàn thành (tối đa 3 mốc)",
+                    enabled: examReminderEnabled,
+                    offsets: examReminderOffsets,
+                    customAmount: customExamAmount,
+                    customUnit: customExamUnit,
+                    setCustomAmount: setCustomExamAmount,
+                    setCustomUnit: setCustomExamUnit,
+                    onToggle: (next: boolean) => {
+                      setExamReminderEnabled(next);
+                      void persistReminderPreferences({ exam_reminder_enabled: next });
+                    },
+                  },
+                ] as const
+              ).map((section) => {
+                const atLimit = section.offsets.length >= MAX_REMINDER_OFFSETS;
+                return (
+                  <div
+                    key={section.kind}
+                    className="space-y-2.5 rounded-xl border border-border bg-background/50 p-3.5"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-foreground">
+                          {section.title}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {section.subtitle}
+                        </p>
+                      </div>
+                      <Switch
+                        checked={section.enabled}
+                        disabled={savingReminders}
+                        onCheckedChange={section.onToggle}
+                        aria-label={`Bật hoặc tắt ${section.title}`}
+                      />
+                    </div>
+
+                    {section.enabled && (
+                      <div className="space-y-2.5 pt-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs font-medium text-muted-foreground">
+                            Nhắc trước:
+                          </span>
+                          {section.offsets.map((offsetMin) => (
+                            <span
+                              key={offsetMin}
+                              className="inline-flex items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary"
+                            >
+                              {formatReminderOffsetLabel(offsetMin)}
+                              {section.offsets.length > 1 && (
+                                <button
+                                  type="button"
+                                  disabled={savingReminders}
+                                  aria-label={`Xóa mốc ${formatReminderOffsetLabel(offsetMin)}`}
+                                  onClick={() =>
+                                    void handleRemoveReminderOffset(section.kind, offsetMin)
+                                  }
+                                  className="ml-0.5 rounded px-1 text-primary/80 transition-colors hover:bg-primary/20 hover:text-primary"
+                                >
+                                  ×
+                                </button>
+                              )}
+                            </span>
+                          ))}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {REMINDER_OFFSET_PRESETS.map((preset) => {
+                            const active = section.offsets.includes(preset.minutes);
+                            return (
+                              <button
+                                key={preset.minutes}
+                                type="button"
+                                disabled={savingReminders || (!active && atLimit)}
+                                onClick={() =>
+                                  active
+                                    ? void handleRemoveReminderOffset(
+                                        section.kind,
+                                        preset.minutes
+                                      )
+                                    : void handleAddReminderOffset(
+                                        section.kind,
+                                        preset.minutes
+                                      )
+                                }
+                                className={`min-h-[34px] rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-45 ${
+                                  active
+                                    ? "border-primary bg-primary text-primary-foreground"
+                                    : "border-border bg-card text-foreground hover:bg-muted"
+                                }`}
+                              >
+                                {active ? `✓ ${preset.label}` : `+ ${preset.label}`}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Input
+                            type="number"
+                            min={1}
+                            max={43200}
+                            inputMode="numeric"
+                            aria-label={`Nhập số thời gian nhắc trước (${section.title})`}
+                            value={section.customAmount}
+                            disabled={savingReminders || atLimit}
+                            onChange={(e) => section.setCustomAmount(e.target.value)}
+                            className="h-9 !w-20 shrink-0 text-sm"
+                          />
+                          <div className="w-24 shrink-0">
+                            <Select
+                              aria-label={`Đơn vị thời gian (${section.title})`}
+                              value={section.customUnit}
+                              disabled={savingReminders || atLimit}
+                              onValueChange={(val) =>
+                                section.setCustomUnit(val as CustomReminderUnit)
+                              }
+                              options={[
+                                { value: "minutes", label: "Phút" },
+                                { value: "hours", label: "Giờ" },
+                                { value: "days", label: "Ngày" },
+                              ]}
+                              className="h-9 min-h-[36px] text-xs"
+                            />
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={savingReminders || atLimit}
+                            onClick={() => void handleAddCustomReminder(section.kind)}
+                            className="h-9 shrink-0 text-xs font-semibold"
+                          >
+                            + Thêm mốc
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
             {pushPermission === "denied" && (

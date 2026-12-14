@@ -264,6 +264,54 @@ describe("Document Grouping & Direct PDF Ink Persistence", () => {
     expect(files[blobKey]?.mimeType).toBe("image/webp");
   });
 
+  it("omits unresolvable file stubs (no undefined dataURL) and falls back to resolveLocalBlob(driveFileId)", async () => {
+    const missingKey = "capture-missing-1";
+    const driveFallbackKey = "capture-drive-cached";
+    const cachedDriveId = "drive-id-999";
+
+    const scene = {
+      elements: [
+        { id: "img-missing", type: "image", fileId: missingKey },
+        { id: "img-cached-drive", type: "image", fileId: driveFallbackKey },
+      ],
+      files: {
+        [missingKey]: {
+          id: missingKey,
+          mimeType: "image/webp",
+          localBlobKey: missingKey,
+        },
+        [driveFallbackKey]: {
+          id: driveFallbackKey,
+          mimeType: "image/webp",
+          localBlobKey: driveFallbackKey,
+          driveFileId: cachedDriveId,
+        },
+      },
+      fileMap: {
+        [missingKey]: {
+          mimeType: "image/webp",
+          localBlobKey: missingKey,
+        },
+        [driveFallbackKey]: {
+          mimeType: "image/webp",
+          localBlobKey: driveFallbackKey,
+          driveFileId: cachedDriveId,
+        },
+      },
+    };
+
+    const hydrated = await hydrateSceneFiles(scene, {
+      resolveLocalBlob: async (key) =>
+        key === cachedDriveId ? new Blob(["cached-via-drive-id"], { type: "image/webp" }) : null,
+      fetchDriveFile: async () => null,
+      blobToDataUrl: async (_blob, mimeType) => `data:${mimeType};base64,Y2FjaGVk`,
+    });
+
+    const files = hydrated.files as Record<string, { dataURL?: string }>;
+    expect(files[missingKey]).toBeUndefined();
+    expect(files[driveFallbackKey]?.dataURL).toBe("data:image/webp;base64,Y2FjaGVk");
+  });
+
   it("validates web links, extracts YouTube video IDs, and resolves general workspace + chapter documents", async () => {
     expect(isValidExternalHttpUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ")).toBe(true);
     expect(isValidExternalHttpUrl("javascript:alert(1)")).toBe(false);

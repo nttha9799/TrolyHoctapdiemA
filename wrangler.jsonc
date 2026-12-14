@@ -22,7 +22,7 @@
     }
   ],
   "triggers": {
-    "crons": ["0 11 * * *"]
+    "crons": ["*/5 * * * *", "0 11 * * *"]
   },
   "observability": {
     "enabled": true

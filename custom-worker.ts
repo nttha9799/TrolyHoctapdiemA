@@ -9,7 +9,7 @@ interface WorkerEnv {
 const worker = {
   fetch: handler.fetch,
   async scheduled(
-    _controller: { cron: string; scheduledTime: number },
+    controller: { cron: string; scheduledTime: number },
     env: WorkerEnv,
     ctx: { waitUntil(promise: Promise<unknown>): void }
   ) {
@@ -17,8 +17,13 @@ const worker = {
     if (env.CRON_SECRET) {
       headers.set("authorization", `Bearer ${env.CRON_SECRET}`);
     }
+    const targetPath =
+      controller.cron === "0 11 * * *"
+        ? "/api/cron/daily-notify"
+        : "/api/cron/schedule-reminders";
+
     const cronRequest = new Request(
-      "https://h-study.internal/api/cron/daily-notify",
+      `https://h-study.internal${targetPath}`,
       {
         method: "GET",
         headers,
@@ -30,11 +35,11 @@ const worker = {
           if (!res.ok) {
             const text = await res.text().catch(() => "");
             console.error(
-              `[H-Study Cron] /api/cron/daily-notify failed (${res.status}): ${text}`
+              `[H-Study Cron] ${targetPath} failed (${res.status}): ${text}`
             );
           } else {
             console.log(
-              `[H-Study Cron] daily-notify completed (${res.status})`
+              `[H-Study Cron] ${targetPath} completed (${res.status})`
             );
           }
         }

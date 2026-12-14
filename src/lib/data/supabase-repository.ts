@@ -19,6 +19,10 @@ import {
 } from "@/lib/documents";
 import { gradeExamSession, selectExamQuestions } from "@/lib/exam-engine";
 import {
+  DEFAULT_REMINDER_OFFSETS_MINUTES,
+  normalizeReminderOffsets,
+} from "@/lib/push-reminders";
+import {
   createSupabaseBrowserClient,
   isSupabaseConfigured,
   setDemoCookieClient,
@@ -154,8 +158,22 @@ import {
   type UpsertStudyGoalInput,
 } from "./repository";
 
-const SAFE_SETTINGS_SELECT =
+const LEGACY_SAFE_SETTINGS_SELECT =
   "user_id, display_name, student_id, major, school, academic_year, bio, avatar_emoji, profile_completed, theme, ai_model, encrypted_gemini_key, encrypted_google_refresh_token, google_drive_folder_id, push_enabled, prep_reminder_time, updated_at";
+
+const SAFE_SETTINGS_SELECT =
+  `${LEGACY_SAFE_SETTINGS_SELECT}, class_reminder_enabled, class_reminder_offsets_minutes, exam_reminder_enabled, exam_reminder_offsets_minutes`;
+
+function isMissingReminderColumnsError(
+  err: { message?: string } | null | undefined
+): boolean {
+  const msg = err?.message?.toLowerCase() ?? "";
+  return (
+    msg.includes("class_reminder_") ||
+    msg.includes("exam_reminder_") ||
+    msg.includes("schema cache")
+  );
+}
 
 function isNetworkFailure(err: unknown): boolean {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
@@ -230,11 +248,21 @@ export class SupabaseRepository implements StudyOSRepository {
     const user = await this.getCurrentSessionUser();
     if (!user) return null;
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from("user_settings")
       .select(SAFE_SETTINGS_SELECT)
       .eq("user_id", user.id)
       .maybeSingle();
+
+    if (error && isMissingReminderColumnsError(error)) {
+      const legacy = await supabase
+        .from("user_settings")
+        .select(LEGACY_SAFE_SETTINGS_SELECT)
+        .eq("user_id", user.id)
+        .maybeSingle();
+      data = legacy.data as typeof data;
+      error = legacy.error;
+    }
 
     if (error) {
       throw new Error(`Failed to load user_settings: ${error.message}`);
@@ -258,6 +286,10 @@ export class SupabaseRepository implements StudyOSRepository {
         google_drive_folder_id: null,
         push_enabled: false,
         prep_reminder_time: "18:00:00",
+        class_reminder_enabled: true,
+        class_reminder_offsets_minutes: [...DEFAULT_REMINDER_OFFSETS_MINUTES],
+        exam_reminder_enabled: true,
+        exam_reminder_offsets_minutes: [...DEFAULT_REMINDER_OFFSETS_MINUTES],
         updated_at: new Date().toISOString(),
       };
       return toSafeUserSettings(defaults);
@@ -293,12 +325,44 @@ export class SupabaseRepository implements StudyOSRepository {
     if (parsed.prep_reminder_time !== undefined) {
       payload.prep_reminder_time = parsed.prep_reminder_time;
     }
+    if (parsed.class_reminder_enabled !== undefined) {
+      payload.class_reminder_enabled = parsed.class_reminder_enabled;
+    }
+    if (parsed.class_reminder_offsets_minutes !== undefined) {
+      payload.class_reminder_offsets_minutes = normalizeReminderOffsets(
+        parsed.class_reminder_offsets_minutes
+      );
+    }
+    if (parsed.exam_reminder_enabled !== undefined) {
+      payload.exam_reminder_enabled = parsed.exam_reminder_enabled;
+    }
+    if (parsed.exam_reminder_offsets_minutes !== undefined) {
+      payload.exam_reminder_offsets_minutes = normalizeReminderOffsets(
+        parsed.exam_reminder_offsets_minutes
+      );
+    }
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from("user_settings")
       .upsert(payload, { onConflict: "user_id" })
       .select(SAFE_SETTINGS_SELECT)
       .single();
+
+    if (error && isMissingReminderColumnsError(error)) {
+      const legacyPayload = { ...payload };
+      delete legacyPayload.class_reminder_enabled;
+      delete legacyPayload.class_reminder_offsets_minutes;
+      delete legacyPayload.exam_reminder_enabled;
+      delete legacyPayload.exam_reminder_offsets_minutes;
+
+      const legacy = await supabase
+        .from("user_settings")
+        .upsert(legacyPayload, { onConflict: "user_id" })
+        .select(LEGACY_SAFE_SETTINGS_SELECT)
+        .single();
+      data = legacy.data as typeof data;
+      error = legacy.error;
+    }
 
     if (error) {
       throw new Error(`Failed to update user_settings: ${error.message}`);

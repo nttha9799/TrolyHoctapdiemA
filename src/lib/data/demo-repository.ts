@@ -363,6 +363,18 @@ export class DemoRepository implements StudyOSRepository {
       ...(parsed.prep_reminder_time !== undefined
         ? { prep_reminder_time: parsed.prep_reminder_time }
         : {}),
+      ...(parsed.class_reminder_enabled !== undefined
+        ? { class_reminder_enabled: parsed.class_reminder_enabled }
+        : {}),
+      ...(parsed.class_reminder_offsets_minutes !== undefined
+        ? { class_reminder_offsets_minutes: parsed.class_reminder_offsets_minutes }
+        : {}),
+      ...(parsed.exam_reminder_enabled !== undefined
+        ? { exam_reminder_enabled: parsed.exam_reminder_enabled }
+        : {}),
+      ...(parsed.exam_reminder_offsets_minutes !== undefined
+        ? { exam_reminder_offsets_minutes: parsed.exam_reminder_offsets_minutes }
+        : {}),
       updated_at: new Date().toISOString(),
     };
 

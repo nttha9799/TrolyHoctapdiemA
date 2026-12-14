@@ -1,11 +1,10 @@
-import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import * as webpush from "web-push";
+import { isAuthorizedCronRequest } from "@/lib/cron-auth";
 import { syncPrepChecklistItemsWithGenerated } from "@/lib/data/repository";
 import {
   buildTomorrowPrepItems,
-  diffDaysVn,
   expandClassesForDate,
   getVnDateString,
 } from "@/lib/timetable";
@@ -27,30 +26,6 @@ import type {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function isAuthorizedCronRequest(request: Request): boolean {
-  const secret = process.env.CRON_SECRET?.trim();
-  if (!secret) {
-    // Fail closed in production or whenever service-role credentials exist
-    if (
-      process.env.NODE_ENV === "production" ||
-      Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY?.trim())
-    ) {
-      return false;
-    }
-    return true;
-  }
-
-  const authHeader = request.headers.get("authorization") ?? "";
-  const expected = `Bearer ${secret}`;
-  const authBuf = Buffer.from(authHeader, "utf8");
-  const expectedBuf = Buffer.from(expected, "utf8");
-
-  if (authBuf.length !== expectedBuf.length) {
-    return false;
-  }
-  return crypto.timingSafeEqual(authBuf, expectedBuf);
-}
-
 function groupByUserId<T extends { user_id: string }>(
   rows: T[]
 ): Map<string, T[]> {
@@ -66,56 +41,13 @@ function groupByUserId<T extends { user_id: string }>(
   return map;
 }
 
-function buildDailyNotificationMessage(params: {
-  tomorrowVn: string;
-  tomorrowClassCount: number;
-  tomorrowCourseCount: number;
-  dueReviewCount: number;
-  upcomingMilestoneCount?: number;
-  nextMilestoneTitle?: string | null;
-}): { title: string; body: string } {
-  const {
-    tomorrowVn,
-    tomorrowClassCount,
-    tomorrowCourseCount,
-    dueReviewCount,
-    upcomingMilestoneCount = 0,
-    nextMilestoneTitle = null,
-  } = params;
-
-  const milestoneSuffix =
-    upcomingMilestoneCount > 0
-      ? upcomingMilestoneCount === 1 && nextMilestoneTitle
-        ? ` Sắp tới trong 3 ngày: "${nextMilestoneTitle}".`
-        : ` Có ${upcomingMilestoneCount} cột mốc thi/lâm sàng sắp tới trong 3 ngày.`
-      : "";
-
-  if (tomorrowClassCount > 0 && dueReviewCount > 0) {
-    return {
-      title: "THA — Nhắc học & Chuẩn bị ngày mai",
-      body: `Ngày mai (${tomorrowVn}) có ${tomorrowClassCount} buổi học (${tomorrowCourseCount} môn) và hôm nay có ${dueReviewCount} chương đến hạn ôn tập Ebbinghaus.${milestoneSuffix}`,
-    };
-  }
-
-  if (tomorrowClassCount > 0) {
-    return {
-      title: "THA — Chuẩn bị bài ngày mai",
-      body: `Ngày mai (${tomorrowVn}) có ${tomorrowClassCount} buổi học (${tomorrowCourseCount} môn). Checklist chuẩn bị bài đã sẵn sàng!${milestoneSuffix}`,
-    };
-  }
-
-  if (dueReviewCount > 0) {
-    return {
-      title: "THA — Nhắc ôn tập Ebbinghaus",
-      body: `Hôm nay có ${dueReviewCount} chương đến hạn ôn tập Ebbinghaus. Hãy dành vài phút ôn lại nhé!${milestoneSuffix}`,
-    };
-  }
-
+function buildDailyEbbinghausMessage(dueReviewCount: number): {
+  title: string;
+  body: string;
+} {
   return {
-    title: "THA — Cột mốc học tập sắp tới",
-    body: nextMilestoneTitle
-      ? `Nhắc lịch Điều dưỡng: "${nextMilestoneTitle}" sẽ diễn ra trong vòng 3 ngày tới.`
-      : `Bạn có ${upcomingMilestoneCount} cột mốc thi / đi lâm sàng trong vòng 3 ngày tới.`,
+    title: "THA — Nhắc ôn tập Ebbinghaus",
+    body: `Hôm nay có ${dueReviewCount} chương đến hạn ôn tập Ebbinghaus. Hãy dành vài phút ôn lại nhé!`,
   };
 }
 
@@ -302,17 +234,6 @@ export async function GET(request: Request) {
       userPrepChecklists.map((pc) => [pc.course_id, pc])
     );
 
-    const upcomingMilestonesWithin3Days = userMilestones
-      .filter((m) => {
-        if (m.is_done) return false;
-        const d = new Date(m.due_at);
-        if (Number.isNaN(d.getTime())) return false;
-        const days = diffDaysVn(todayVn, getVnDateString(0, d));
-        return days >= 0 && days <= 3;
-      })
-      .slice()
-      .sort((a, b) => a.due_at.localeCompare(b.due_at));
-
     // 3. Compute tomorrow's VN classes & active courses
     const tomorrowClasses = expandClassesForDate(
       tomorrowVn,
@@ -384,29 +305,19 @@ export async function GET(request: Request) {
       }
     }
 
-    // 5. Send Web Push notification if VAPID configured & user has subscriptions
+    // 5. Send daily 18:00 Web Push ONLY for Ebbinghaus due reviews (class/milestone reminders are handled by /api/cron/schedule-reminders)
     const userSubs = pushSubsByUser.get(userId) ?? [];
     const isPushEnabled = pushEnabledByUser.get(userId) !== false;
-    const hasActivity =
-      tomorrowClasses.length > 0 ||
-      userDueReviews.length > 0 ||
-      upcomingMilestonesWithin3Days.length > 0;
+    const hasDueReviews = userDueReviews.length > 0;
 
-    if (canSendPush && isPushEnabled && hasActivity && userSubs.length > 0) {
-      const { title, body } = buildDailyNotificationMessage({
-        tomorrowVn,
-        tomorrowClassCount: tomorrowClasses.length,
-        tomorrowCourseCount: tomorrowCourseIds.length,
-        dueReviewCount: userDueReviews.length,
-        upcomingMilestoneCount: upcomingMilestonesWithin3Days.length,
-        nextMilestoneTitle: upcomingMilestonesWithin3Days[0]?.title ?? null,
-      });
+    if (canSendPush && isPushEnabled && hasDueReviews && userSubs.length > 0) {
+      const { title, body } = buildDailyEbbinghausMessage(userDueReviews.length);
 
       const payload = JSON.stringify({
         title,
         body,
-        url: "/",
-        tag: `studyos-daily-${todayVn}`,
+        url: "/review",
+        tag: `studyos-daily-ebbinghaus-${todayVn}`,
       });
 
       await Promise.all(
@@ -445,6 +356,15 @@ export async function GET(request: Request) {
   if (expiredSubIds.length > 0) {
     await supabase.from("push_subscriptions").delete().in("id", expiredSubIds);
   }
+
+  // Prune push dispatch dedup logs older than 14 days (tolerate missing table before migration)
+  const retentionCutoffIso = new Date(
+    now.getTime() - 14 * 24 * 60 * 60 * 1000
+  ).toISOString();
+  await supabase
+    .from("push_notification_dispatches")
+    .delete()
+    .lt("sent_at", retentionCutoffIso);
 
   return NextResponse.json(
     {

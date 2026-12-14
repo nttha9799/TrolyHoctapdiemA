@@ -206,6 +206,10 @@ export interface UserSettings {
   google_drive_folder_id: string | null;
   push_enabled: boolean;
   prep_reminder_time: string;
+  class_reminder_enabled: boolean;
+  class_reminder_offsets_minutes: number[];
+  exam_reminder_enabled: boolean;
+  exam_reminder_offsets_minutes: number[];
   updated_at: string;
 }
 
@@ -227,6 +231,10 @@ export interface SafeUserSettings {
   google_drive_folder_id: string | null;
   push_enabled: boolean;
   prep_reminder_time: string;
+  class_reminder_enabled: boolean;
+  class_reminder_offsets_minutes: number[];
+  exam_reminder_enabled: boolean;
+  exam_reminder_offsets_minutes: number[];
   updated_at: string;
 }
 

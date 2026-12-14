@@ -1,8 +1,13 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Excalidraw, convertToExcalidrawElements } from "@excalidraw/excalidraw";
 import {
+  Excalidraw,
+  convertToExcalidrawElements,
+  restoreElements,
+} from "@excalidraw/excalidraw";
+import {
+  AlertTriangle,
   Cloud,
   CloudOff,
   EyeOff,
@@ -10,6 +15,7 @@ import {
   Grip,
   Loader2,
   PenLine,
+  RotateCcw,
   Rows3,
   Save,
   Sparkles,
@@ -26,6 +32,7 @@ import {
   stripDataUrlsFromScene,
 } from "@/lib/canvas-utils";
 import { getSnapshotBlob, putSnapshotBlob } from "@/lib/db/dexie";
+import { SNAPSHOT_DRIVE_SYNCED_EVENT } from "@/lib/drive/background-snapshot-sync";
 import { cn } from "@/lib/utils";
 import type { CanvasBoard } from "@/types/database";
 
@@ -34,6 +41,119 @@ type ExcalidrawAPI = Parameters<NonNullable<ExcalidrawComponentProps["excalidraw
 type OnChangeArgs = Parameters<NonNullable<ExcalidrawComponentProps["onChange"]>>;
 type BinaryFileEntry = Parameters<ExcalidrawAPI["addFiles"]>[0][number];
 type InitialDataType = Exclude<ExcalidrawComponentProps["initialData"], (() => unknown) | undefined>;
+
+function sanitizeSceneElements(rawElements: unknown): OnChangeArgs[0] {
+  if (!Array.isArray(rawElements)) return [] as unknown as OnChangeArgs[0];
+  const validObjects = rawElements.filter(
+    (item): item is Record<string, unknown> =>
+      typeof item === "object" && item !== null && typeof (item as { type?: unknown }).type === "string"
+  );
+  try {
+    return restoreElements(validObjects as never, null) as unknown as OnChangeArgs[0];
+  } catch {
+    return validObjects as unknown as OnChangeArgs[0];
+  }
+}
+
+function filterValidBinaryFiles(rawFiles: unknown): Record<string, BinaryFileEntry> {
+  if (!rawFiles || typeof rawFiles !== "object") return {};
+  const valid: Record<string, BinaryFileEntry> = {};
+  for (const [fileId, entry] of Object.entries(rawFiles as Record<string, unknown>)) {
+    if (!entry || typeof entry !== "object") continue;
+    const candidate = entry as Partial<BinaryFileEntry>;
+    if (typeof candidate.dataURL === "string" && candidate.dataURL.startsWith("data:")) {
+      valid[fileId] = {
+        ...(candidate as BinaryFileEntry),
+        id: (candidate.id ?? fileId) as BinaryFileEntry["id"],
+      };
+    }
+  }
+  return valid;
+}
+
+function computeSceneSignature(
+  elements: readonly Record<string, unknown>[] | OnChangeArgs[0] | undefined,
+  files: Record<string, unknown> | undefined
+): string {
+  const elPart = Array.isArray(elements)
+    ? elements
+        .map((el) => {
+          const item = el as { id?: unknown; version?: unknown; isDeleted?: unknown };
+          return `${String(item.id ?? "")}:${String(item.version ?? 0)}:${item.isDeleted ? 1 : 0}`;
+        })
+        .join("|")
+    : "";
+  const filePart = files
+    ? Object.keys(files)
+        .filter((k) => {
+          const entry = files[k] as { dataURL?: unknown } | undefined;
+          return typeof entry?.dataURL === "string" && entry.dataURL.startsWith("data:");
+        })
+        .sort()
+        .join(",")
+    : "";
+  return `${elPart}::${filePart}`;
+}
+
+interface ExcalidrawErrorBoundaryProps {
+  boardKey: string;
+  children: React.ReactNode;
+  onReset?: () => void;
+}
+
+interface ExcalidrawErrorBoundaryState {
+  hasError: boolean;
+}
+
+class ExcalidrawErrorBoundary extends React.Component<
+  ExcalidrawErrorBoundaryProps,
+  ExcalidrawErrorBoundaryState
+> {
+  state: ExcalidrawErrorBoundaryState = { hasError: false };
+
+  static getDerivedStateFromError(): ExcalidrawErrorBoundaryState {
+    return { hasError: true };
+  }
+
+  componentDidUpdate(prevProps: ExcalidrawErrorBoundaryProps) {
+    if (prevProps.boardKey !== this.props.boardKey && this.state.hasError) {
+      this.setState({ hasError: false });
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex h-full min-h-[320px] flex-col items-center justify-center gap-3 p-6 text-center">
+          <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+            <AlertTriangle className="h-6 w-6" />
+          </div>
+          <div className="max-w-sm space-y-1">
+            <p className="font-heading text-base font-bold text-foreground">
+              Không thể hiển thị bảng vẽ lúc này
+            </p>
+            <p className="text-sm text-muted-foreground">
+              Dữ liệu ảnh hoặc khung vẽ gặp sự cố tạm thời. Nhấn tải lại để khôi phục bảng vẽ.
+            </p>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              this.setState({ hasError: false });
+              this.props.onReset?.();
+            }}
+          >
+            <RotateCcw className="h-4 w-4" />
+            Tải lại bảng vẽ
+          </Button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export type CanvasSyncBadgeState = "saved" | "saving" | "offline" | "demo" | "dirty" | "error";
 
@@ -104,6 +224,15 @@ export function ExcalidrawWrapper({
   });
   const [localDirty, setLocalDirty] = useState(false);
   const [hydratingImages, setHydratingImages] = useState(false);
+  const [initialHydrated, setInitialHydrated] = useState<boolean>(() => {
+    const raw = (canvas.scene_json ?? {}) as unknown as Record<string, unknown>;
+    const hasInitialFiles =
+      (raw.fileMap && Object.keys(raw.fileMap as object).length > 0) ||
+      (raw.files && Object.keys(raw.files as object).length > 0);
+    return !hasInitialFiles;
+  });
+  const [missingImagesCount, setMissingImagesCount] = useState(0);
+  const [canvasRetryNonce, setCanvasRetryNonce] = useState(0);
   const [stageSizeReady, setStageSizeReady] = useState(false);
   const [paperPattern, setPaperPattern] = useState<CanvasPaperPattern>(() =>
     readInitialPaperPattern(
@@ -123,10 +252,12 @@ export function ExcalidrawWrapper({
   });
   const activeTouchesRef = useRef<Set<number>>(new Set());
   const saveTimerRef = useRef<number | null>(null);
-  const isHydratingRef = useRef<boolean>(false);
+  const hydratingTimerRef = useRef<number | null>(null);
+  const isHydratingRef = useRef<boolean>(true);
   const localDirtyRef = useRef<boolean>(false);
   const lastCanvasIdRef = useRef<string>(canvas.id);
   const lastSyncedSceneKeyRef = useRef<string>("");
+  const lastCommittedSignatureRef = useRef<string>("");
   const hydratedFilesRef = useRef<Record<string, BinaryFileEntry>>({});
   const onSnapshotInsertedRef = useRef(onSnapshotInserted);
   onSnapshotInsertedRef.current = onSnapshotInserted;
@@ -139,6 +270,25 @@ export function ExcalidrawWrapper({
     Record<string, { driveFileId?: string; localBlobKey?: string; mimeType: string }>
   >({});
 
+  const scheduleHydratingUnlock = useCallback((delayMs = 240) => {
+    if (hydratingTimerRef.current) {
+      window.clearTimeout(hydratingTimerRef.current);
+    }
+    isHydratingRef.current = true;
+    hydratingTimerRef.current = window.setTimeout(() => {
+      hydratingTimerRef.current = null;
+      isHydratingRef.current = false;
+    }, delayMs);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (hydratingTimerRef.current) {
+        window.clearTimeout(hydratingTimerRef.current);
+      }
+    };
+  }, []);
+
   useEffect(() => {
     localDirtyRef.current = localDirty;
   }, [localDirty]);
@@ -150,8 +300,9 @@ export function ExcalidrawWrapper({
       raw.appState && typeof raw.appState === "object"
         ? (raw.appState as Record<string, unknown>)
         : {};
+    const sanitized = sanitizeSceneElements(raw.elements);
     return {
-      elements: Array.isArray(raw.elements) ? (raw.elements as never[]) : [],
+      elements: sanitized as never[],
       appState: {
         ...rawAppState,
         viewBackgroundColor: "transparent",
@@ -167,17 +318,39 @@ export function ExcalidrawWrapper({
         : {};
     for (const [fileId, ref] of Object.entries(rawFileMap)) {
       if (!ref || typeof ref !== "object") continue;
+      const existing = filePointerMetaRef.current[fileId];
       filePointerMetaRef.current[fileId] = {
-        mimeType: typeof ref.mimeType === "string" ? ref.mimeType : "image/webp",
-        driveFileId: typeof ref.driveFileId === "string" ? ref.driveFileId : undefined,
-        localBlobKey: typeof ref.localBlobKey === "string" ? ref.localBlobKey : undefined,
+        mimeType: typeof ref.mimeType === "string" ? ref.mimeType : existing?.mimeType ?? "image/webp",
+        driveFileId: typeof ref.driveFileId === "string" ? ref.driveFileId : existing?.driveFileId,
+        localBlobKey: typeof ref.localBlobKey === "string" ? ref.localBlobKey : existing?.localBlobKey,
       };
     }
   }, []);
 
+  // Keep Drive fileId pointers synced when background upload finishes while board is open
+  useEffect(() => {
+    const onDriveSynced = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ boardId?: string; uploadedDriveMap?: Record<string, string> }>
+      ).detail;
+      if (!detail || detail.boardId !== canvas.id || !detail.uploadedDriveMap) return;
+      for (const [localBlobKey, driveFileId] of Object.entries(detail.uploadedDriveMap)) {
+        const existing = filePointerMetaRef.current[localBlobKey];
+        filePointerMetaRef.current[localBlobKey] = {
+          mimeType: existing?.mimeType ?? "image/webp",
+          localBlobKey: existing?.localBlobKey ?? localBlobKey,
+          driveFileId,
+        };
+      }
+    };
+    window.addEventListener(SNAPSHOT_DRIVE_SYNCED_EVENT, onDriveSynced);
+    return () => window.removeEventListener(SNAPSHOT_DRIVE_SYNCED_EVENT, onDriveSynced);
+  }, [canvas.id]);
+
   // Hydrate stripped fileMap images from Dexie or Drive proxy when canvas loads/switches
   useEffect(() => {
     let active = true;
+    let postHydrateTimer: number | null = null;
 
     async function loadAndHydrate() {
       const rawScene = (canvas.scene_json ?? {}) as unknown as Record<string, unknown>;
@@ -191,8 +364,9 @@ export function ExcalidrawWrapper({
         rawScene.appState && typeof rawScene.appState === "object"
           ? (rawScene.appState as Record<string, unknown>)
           : {};
+      const sanitizedElements = sanitizeSceneElements(rawScene.elements);
       const baseSceneData: InitialDataType = {
-        elements: Array.isArray(rawScene.elements) ? (rawScene.elements as never[]) : [],
+        elements: sanitizedElements as never[],
         appState: {
           ...rawAppState,
           viewBackgroundColor: "transparent",
@@ -200,7 +374,7 @@ export function ExcalidrawWrapper({
       } as InitialDataType;
 
       const sceneSyncKey = `${canvas.id}:${canvas.updated_at}:${
-        Array.isArray(rawScene.elements) ? rawScene.elements.length : 0
+        sanitizedElements.length
       }:${hasFiles ? Object.keys((rawScene.fileMap ?? rawScene.files ?? {}) as object).join(",") : ""}`;
 
       const canvasChanged = lastCanvasIdRef.current !== canvas.id;
@@ -210,9 +384,11 @@ export function ExcalidrawWrapper({
       if (canvasChanged || externalSceneUpdated) {
         lastCanvasIdRef.current = canvas.id;
         lastSyncedSceneKeyRef.current = sceneSyncKey;
+        lastCommittedSignatureRef.current = computeSceneSignature(sanitizedElements, undefined);
         if (canvasChanged) {
           setLocalDirty(false);
           localDirtyRef.current = false;
+          setMissingImagesCount(0);
           hydratedFilesRef.current = {};
           const nextPattern = readInitialPaperPattern(canvas.id, rawScene);
           setPaperPattern(nextPattern);
@@ -220,17 +396,23 @@ export function ExcalidrawWrapper({
         }
         setInitialData(baseSceneData);
         if (excalidrawAPI) {
-          isHydratingRef.current = true;
+          scheduleHydratingUnlock(240);
           excalidrawAPI.updateScene(baseSceneData as never);
-          window.setTimeout(() => {
-            isHydratingRef.current = false;
-          }, 120);
+          excalidrawAPI.refresh();
         }
       }
 
-      if (!hasFiles) return;
+      if (!hasFiles) {
+        if (active) {
+          setMissingImagesCount(0);
+          setInitialHydrated(true);
+        }
+        scheduleHydratingUnlock(180);
+        return;
+      }
 
       setHydratingImages(true);
+      isHydratingRef.current = true;
       try {
         const hydrated = await hydrateSceneFiles(rawScene, {
           resolveLocalBlob: async (localBlobKey) => {
@@ -250,35 +432,67 @@ export function ExcalidrawWrapper({
 
         if (!active) return;
 
-        const hydratedFiles =
-          hydrated.files && typeof hydrated.files === "object"
-            ? (hydrated.files as Record<string, BinaryFileEntry>)
-            : {};
+        const validFiles = filterValidBinaryFiles(hydrated.files);
+        hydratedFilesRef.current = validFiles;
+        lastCommittedSignatureRef.current = computeSceneSignature(sanitizedElements, validFiles);
 
-        hydratedFilesRef.current = hydratedFiles;
+        const activeImageFileIds = new Set<string>();
+        for (const el of sanitizedElements as readonly Record<string, unknown>[]) {
+          if (!el.isDeleted && el.type === "image" && typeof el.fileId === "string") {
+            activeImageFileIds.add(el.fileId);
+          }
+        }
+        let missingCount = 0;
+        for (const fid of activeImageFileIds) {
+          if (!validFiles[fid]) missingCount += 1;
+        }
+        setMissingImagesCount(missingCount);
 
+        const fileList = Object.values(validFiles);
         if (excalidrawAPI) {
-          const fileList = Object.values(hydratedFiles).filter(
-            (entry) => entry && typeof entry.dataURL === "string"
-          );
+          scheduleHydratingUnlock(260);
+          // Populate elements FIRST so addFiles -> addNewImagesToImageCache finds & decodes them
+          if (!localDirtyRef.current) {
+            excalidrawAPI.updateScene(baseSceneData as never);
+          }
           if (fileList.length > 0) {
-            isHydratingRef.current = true;
             excalidrawAPI.addFiles(fileList);
-            if (!localDirtyRef.current) {
-              excalidrawAPI.updateScene(baseSceneData as never);
-            }
-            window.setTimeout(() => {
-              isHydratingRef.current = false;
-            }, 120);
+          }
+          excalidrawAPI.refresh();
+          if (fileList.length > 0) {
+            postHydrateTimer = window.setTimeout(() => {
+              if (!active) return;
+              excalidrawAPI.addFiles(fileList);
+              excalidrawAPI.refresh();
+            }, 180);
+          }
+          if (
+            rawAppState.scrollX === undefined &&
+            rawAppState.scrollY === undefined &&
+            activeImageFileIds.size > 0
+          ) {
+            window.requestAnimationFrame(() => {
+              excalidrawAPI.scrollToContent(undefined, { fitToContent: false });
+            });
           }
         } else {
           setInitialData({
             ...baseSceneData,
-            files: hydratedFiles as never,
+            files: validFiles as never,
           } as InitialDataType);
+          setInitialHydrated(true);
+          scheduleHydratingUnlock(260);
+        }
+      } catch {
+        if (active) {
+          setInitialHydrated(true);
+          scheduleHydratingUnlock(180);
         }
       } finally {
-        if (active) setHydratingImages(false);
+        if (active) {
+          setInitialHydrated(true);
+          setHydratingImages(false);
+        }
       }
     }
 
@@ -286,22 +500,35 @@ export function ExcalidrawWrapper({
 
     return () => {
       active = false;
+      if (postHydrateTimer !== null) {
+        window.clearTimeout(postHydrateTimer);
+      }
     };
-  }, [canvas.id, canvas.updated_at, canvas.scene_json, excalidrawAPI, syncPointerMetaFromScene]);
+  }, [
+    canvas.id,
+    canvas.updated_at,
+    canvas.scene_json,
+    excalidrawAPI,
+    syncPointerMetaFromScene,
+    scheduleHydratingUnlock,
+    canvasRetryNonce,
+  ]);
 
   // Ensure late-mounting Excalidraw receives hydrated files as soon as excalidrawAPI is ready
   useEffect(() => {
     if (!excalidrawAPI) return;
-    const fileList = Object.values(hydratedFilesRef.current).filter(
-      (entry) => entry && typeof entry.dataURL === "string"
-    );
+    const validFiles = filterValidBinaryFiles(hydratedFilesRef.current);
+    const fileList = Object.values(validFiles);
     if (fileList.length === 0) return;
-    isHydratingRef.current = true;
+    scheduleHydratingUnlock(240);
     excalidrawAPI.addFiles(fileList);
-    window.setTimeout(() => {
-      isHydratingRef.current = false;
-    }, 120);
-  }, [excalidrawAPI]);
+    excalidrawAPI.refresh();
+    const retryTimer = window.setTimeout(() => {
+      excalidrawAPI.addFiles(fileList);
+      excalidrawAPI.refresh();
+    }, 180);
+    return () => window.clearTimeout(retryTimer);
+  }, [excalidrawAPI, scheduleHydratingUnlock]);
 
   // Palm-rejection capture listener for iPad / Apple Pencil Pencil-Only mode
   useEffect(() => {
@@ -376,8 +603,6 @@ export function ExcalidrawWrapper({
     };
 
     isHydratingRef.current = false;
-    excalidrawAPI.refresh();
-    excalidrawAPI.addFiles([newFileEntry]);
 
     const appState = excalidrawAPI.getAppState();
     const zoom = typeof appState.zoom?.value === "number" ? appState.zoom.value : 1;
@@ -424,6 +649,8 @@ export function ExcalidrawWrapper({
     excalidrawAPI.updateScene({
       elements: nextElements,
     });
+    excalidrawAPI.addFiles([newFileEntry]);
+    excalidrawAPI.refresh();
     excalidrawAPI.scrollToContent(newElements, { fitToContent: false });
 
     const nextAppState = excalidrawAPI.getAppState();
@@ -541,9 +768,15 @@ export function ExcalidrawWrapper({
 
     try {
       const { elements, appState, files } = snapshot;
+      const mergedFiles: Record<string, unknown> = {
+        ...hydratedFilesRef.current,
+        ...(excalidrawAPI ? excalidrawAPI.getFiles() : {}),
+        ...(files ?? {}),
+      };
       // Attach known driveFileId/localBlobKey pointers to scene files before stripping
       const enrichedFiles: Record<string, Record<string, unknown>> = {};
-      for (const [fId, fEntry] of Object.entries(files ?? {})) {
+      for (const [fId, fEntry] of Object.entries(mergedFiles)) {
+        if (!fEntry || typeof fEntry !== "object") continue;
         const meta = filePointerMetaRef.current[fId];
         enrichedFiles[fId] = {
           ...(fEntry as Record<string, unknown>),
@@ -582,6 +815,7 @@ export function ExcalidrawWrapper({
         })
       );
 
+      lastCommittedSignatureRef.current = computeSceneSignature(elements, mergedFiles);
       await onSave({
         scene_json: {
           ...cleanedScene,
@@ -593,7 +827,7 @@ export function ExcalidrawWrapper({
     } catch {
       // Parent handles offline / error state
     }
-  }, [onSave]);
+  }, [onSave, excalidrawAPI]);
   persistSceneNowRef.current = persistSceneNow;
 
   // Flush pending debounced save on unmount so recent edits or pasted snapshots are not lost
@@ -639,9 +873,31 @@ export function ExcalidrawWrapper({
       };
       applyPaperOverlayStyle(paperPatternRef.current, resolvedTheme === "dark");
 
-      if (isHydratingRef.current) return;
+      const validCurrentFiles = filterValidBinaryFiles(files);
+      if (Object.keys(validCurrentFiles).length > 0) {
+        hydratedFilesRef.current = {
+          ...hydratedFilesRef.current,
+          ...validCurrentFiles,
+        };
+      }
+      latestSceneRef.current = {
+        elements,
+        appState,
+        files: {
+          ...hydratedFilesRef.current,
+          ...(files ?? {}),
+        },
+      };
 
-      latestSceneRef.current = { elements, appState, files };
+      const nextSig = computeSceneSignature(elements, latestSceneRef.current.files);
+      if (isHydratingRef.current) {
+        lastCommittedSignatureRef.current = nextSig;
+        return;
+      }
+
+      if (nextSig === lastCommittedSignatureRef.current) {
+        return;
+      }
 
       if (saveTimerRef.current) {
         window.clearTimeout(saveTimerRef.current);
@@ -831,6 +1087,18 @@ export function ExcalidrawWrapper({
               <span className="hidden sm:inline">Đang tải ảnh...</span>
             </Badge>
           )}
+          {!hydratingImages && missingImagesCount > 0 && (
+            <Badge
+              variant="warning"
+              className="gap-1"
+              title="Một số ảnh trên bảng vẽ chỉ lưu offline ở thiết bị chụp hoặc chưa tải được từ Drive"
+            >
+              <AlertTriangle className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">
+                {missingImagesCount} ảnh chưa tải được
+              </span>
+            </Badge>
+          )}
           {effectiveStatus === "saving" && (
             <Badge variant="outline" className="gap-1">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -881,26 +1149,39 @@ export function ExcalidrawWrapper({
           className="pointer-events-none absolute inset-0 z-0 bg-white dark:bg-[#121212]"
         />
         <div className="tha-excalidraw-transparent absolute inset-0 z-[1]">
-          <Excalidraw
-            excalidrawAPI={(api) => setExcalidrawAPI(api)}
-            initialData={initialData}
-            theme={resolvedTheme === "dark" ? "dark" : "light"}
-            onChange={handleSceneChange}
-            onScrollChange={(scrollX, scrollY, zoom) => {
-              viewportRef.current = {
-                scrollX,
-                scrollY,
-                zoom: typeof zoom?.value === "number" ? zoom.value : 1,
-              };
-              applyPaperOverlayStyle(paperPatternRef.current, resolvedTheme === "dark");
-            }}
-            UIOptions={{
-              canvasActions: {
-                loadScene: false,
-                export: false,
-              },
-            }}
-          />
+          {!initialHydrated ? (
+            <div className="flex h-full min-h-[320px] items-center justify-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="h-5 w-5 animate-spin text-primary" />
+              <span>Đang tải ảnh bảng vẽ...</span>
+            </div>
+          ) : (
+            <ExcalidrawErrorBoundary
+              boardKey={`${canvas.id}:${canvasRetryNonce}`}
+              onReset={() => setCanvasRetryNonce((n) => n + 1)}
+            >
+              <Excalidraw
+                key={canvasRetryNonce}
+                excalidrawAPI={(api) => setExcalidrawAPI(api)}
+                initialData={initialData}
+                theme={resolvedTheme === "dark" ? "dark" : "light"}
+                onChange={handleSceneChange}
+                onScrollChange={(scrollX, scrollY, zoom) => {
+                  viewportRef.current = {
+                    scrollX,
+                    scrollY,
+                    zoom: typeof zoom?.value === "number" ? zoom.value : 1,
+                  };
+                  applyPaperOverlayStyle(paperPatternRef.current, resolvedTheme === "dark");
+                }}
+                UIOptions={{
+                  canvasActions: {
+                    loadScene: false,
+                    export: false,
+                  },
+                }}
+              />
+            </ExcalidrawErrorBoundary>
+          )}
         </div>
       </div>
     </section>

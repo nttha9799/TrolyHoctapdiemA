@@ -1,5 +1,12 @@
 import { z } from "zod";
 import { compressReviewsForUpcomingExams } from "@/lib/ebbinghaus";
+import {
+  DEFAULT_REMINDER_OFFSETS_MINUTES,
+  MAX_REMINDER_OFFSETS,
+  MAX_REMINDER_OFFSET_MINUTES,
+  MIN_REMINDER_OFFSET_MINUTES,
+  normalizeReminderOffsets,
+} from "@/lib/push-reminders";
 import { QuizImportQuestionSchema } from "@/lib/schemas/ai-import";
 import {
   buildTomorrowPrepItems,
@@ -85,6 +92,10 @@ export interface UpdateUserSettingsInput {
   ai_model?: string;
   push_enabled?: boolean;
   prep_reminder_time?: string;
+  class_reminder_enabled?: boolean;
+  class_reminder_offsets_minutes?: number[];
+  exam_reminder_enabled?: boolean;
+  exam_reminder_offsets_minutes?: number[];
 }
 
 export interface CreateSemesterInput {
@@ -761,6 +772,28 @@ export const updateUserSettingsSchema = z.object({
   ai_model: z.string().trim().min(1).max(120).optional(),
   push_enabled: z.boolean().optional(),
   prep_reminder_time: z.string().trim().min(1).max(32).optional(),
+  class_reminder_enabled: z.boolean().optional(),
+  class_reminder_offsets_minutes: z
+    .array(
+      z
+        .number()
+        .int()
+        .min(MIN_REMINDER_OFFSET_MINUTES)
+        .max(MAX_REMINDER_OFFSET_MINUTES)
+    )
+    .max(MAX_REMINDER_OFFSETS)
+    .optional(),
+  exam_reminder_enabled: z.boolean().optional(),
+  exam_reminder_offsets_minutes: z
+    .array(
+      z
+        .number()
+        .int()
+        .min(MIN_REMINDER_OFFSET_MINUTES)
+        .max(MAX_REMINDER_OFFSET_MINUTES)
+    )
+    .max(MAX_REMINDER_OFFSETS)
+    .optional(),
 });
 
 export const createSemesterSchema = z
@@ -1655,6 +1688,22 @@ export function toSafeUserSettings(settings: UserSettings): SafeUserSettings {
     google_drive_folder_id: settings.google_drive_folder_id,
     push_enabled: settings.push_enabled,
     prep_reminder_time: settings.prep_reminder_time,
+    class_reminder_enabled:
+      settings.class_reminder_enabled !== undefined
+        ? Boolean(settings.class_reminder_enabled)
+        : true,
+    class_reminder_offsets_minutes: normalizeReminderOffsets(
+      settings.class_reminder_offsets_minutes,
+      DEFAULT_REMINDER_OFFSETS_MINUTES
+    ),
+    exam_reminder_enabled:
+      settings.exam_reminder_enabled !== undefined
+        ? Boolean(settings.exam_reminder_enabled)
+        : true,
+    exam_reminder_offsets_minutes: normalizeReminderOffsets(
+      settings.exam_reminder_offsets_minutes,
+      DEFAULT_REMINDER_OFFSETS_MINUTES
+    ),
     updated_at: settings.updated_at,
   };
 }

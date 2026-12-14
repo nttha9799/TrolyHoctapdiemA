@@ -823,41 +823,99 @@ export function AppShell({ children }: AppShellProps) {
         </main>
       </div>
 
-      {/* Facebook-style Floating Pill Bottom Tab Bar (< 1024px) */}
-      <nav
-        aria-label="Thanh điều hướng nhanh"
-        data-chrome-hidden={chromeHidden ? "true" : "false"}
-        className={cn(
-          "fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 mx-auto max-w-md rounded-full border border-border/80 bg-card/95 px-2 py-1.5 shadow-[0_8px_28px_rgba(0,0,0,0.12)] backdrop-blur-md transition-transform duration-200 ease-out motion-reduce:transition-none dark:shadow-[0_8px_28px_rgba(0,0,0,0.45)] lg:hidden",
-          workspaceFullWidth && "hidden",
-          chromeHidden ? "translate-y-[calc(100%+2rem)] pointer-events-none" : "translate-y-0"
-        )}
-      >
-        <div className="flex items-center justify-around gap-0.5">
-          {PRIMARY_NAV_ITEMS.map((item) => {
-            const active = isRouteActive(item);
-            const Icon = item.icon;
-            return (
+      {/* iOS 26 Split Liquid Glass Bottom Dock (< 1024px) */}
+      {(() => {
+        const splitPillItems = [
+          PRIMARY_NAV_ITEMS[0],
+          PRIMARY_NAV_ITEMS[1],
+          PRIMARY_NAV_ITEMS[3],
+          PRIMARY_NAV_ITEMS[4],
+        ];
+        const timerOrbItem = PRIMARY_NAV_ITEMS[2];
+        const activePillIndex = splitPillItems.findIndex((item) =>
+          isRouteActive(item)
+        );
+        const timerActive = isRouteActive(timerOrbItem);
+        const TimerOrbIcon = timerOrbItem.icon;
+
+        return (
+          <nav
+            aria-label="Thanh điều hướng nhanh"
+            data-chrome-hidden={chromeHidden ? "true" : "false"}
+            className={cn(
+              "tha-liquid-dock-scrim pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 pt-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] transition-transform duration-200 ease-out motion-reduce:transition-none lg:hidden",
+              workspaceFullWidth && "hidden",
+              chromeHidden
+                ? "translate-y-[calc(100%+2.5rem)]"
+                : "translate-y-0"
+            )}
+          >
+            <div
+              className={cn(
+                "mx-auto flex max-w-md items-center gap-2.5",
+                chromeHidden ? "pointer-events-none" : "pointer-events-auto"
+              )}
+            >
+              {/* Main 4-tab Liquid Glass Pill with spring-sliding active droplet */}
+              <div className="tha-liquid-glass-surface relative flex-1 rounded-full p-1.5">
+                <div className="relative grid grid-cols-4 items-center">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 grid grid-cols-4"
+                  >
+                    <div
+                      className="tha-liquid-droplet h-full w-full rounded-full"
+                      style={{
+                        opacity: activePillIndex >= 0 ? 1 : 0,
+                        transform: `translateX(${Math.max(0, activePillIndex) * 100}%)`,
+                      }}
+                    />
+                  </div>
+                  {splitPillItems.map((item) => {
+                    const active = isRouteActive(item);
+                    const Icon = item.icon;
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        onClick={(e) => handleLinkClick(e, item.href)}
+                        aria-label={item.label}
+                        title={item.label}
+                        aria-current={active ? "page" : undefined}
+                        className={cn(
+                          "relative z-10 inline-flex min-h-[44px] items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          active
+                            ? "text-white dark:text-[#1A1418]"
+                            : "text-[#5D3647] hover:text-[#2E1A23] dark:text-[#E8CEDB] dark:hover:text-white"
+                        )}
+                      >
+                        <Icon className="h-5 w-5 shrink-0" />
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Detached Circular Liquid Glass Orb for Quick Study Timer */}
               <Link
-                key={item.href}
-                href={item.href}
-                onClick={(e) => handleLinkClick(e, item.href)}
-                aria-label={item.label}
-                title={item.label}
-                aria-current={active ? "page" : undefined}
+                href={timerOrbItem.href}
+                onClick={(e) => handleLinkClick(e, timerOrbItem.href)}
+                aria-label={timerOrbItem.label}
+                title={timerOrbItem.label}
+                aria-current={timerActive ? "page" : undefined}
                 className={cn(
-                  "inline-flex min-h-[44px] min-w-[48px] items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  active
-                    ? "bg-primary/15 px-4 text-primary"
-                    : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+                  "flex h-[56px] w-[56px] shrink-0 items-center justify-center rounded-full transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  timerActive
+                    ? "tha-liquid-orb-active text-white dark:text-[#1A1418]"
+                    : "tha-liquid-glass-surface text-[#5D3647] hover:text-[#2E1A23] dark:text-[#E8CEDB] dark:hover:text-white"
                 )}
               >
-                <Icon className="h-5 w-5 shrink-0" />
+                <TimerOrbIcon className="h-5 w-5 shrink-0" />
               </Link>
-            );
-          })}
-        </div>
-      </nav>
+            </div>
+          </nav>
+        );
+      })()}
 
       {/* More Menu Drawer (≡) */}
       <Dialog open={moreMenuOpen} onOpenChange={setMoreMenuOpen}>

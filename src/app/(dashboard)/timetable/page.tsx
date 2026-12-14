@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
+  Bell,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -516,15 +517,25 @@ export default function TimetablePage() {
               </div>
             )}
 
-            <Button
-              type="button"
-              className="min-h-[44px]"
-              disabled={!timetable || timetable.courses.length === 0}
-              onClick={() => setAddScheduleOpen(true)}
-            >
-              <Plus className="h-4 w-4" />
-              Thêm lịch học
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                className="min-h-[44px] flex-1 sm:flex-initial"
+                disabled={!timetable || timetable.courses.length === 0}
+                onClick={() => setAddScheduleOpen(true)}
+              >
+                <Plus className="h-4 w-4" />
+                Thêm lịch học
+              </Button>
+              <Link
+                href="/settings#notifications"
+                aria-label="Cài đặt thông báo nhắc lịch"
+                title="Cài đặt thông báo nhắc lịch"
+                className="inline-flex h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-border bg-card text-foreground shadow-xs transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Bell className="h-4 w-4 text-primary" />
+              </Link>
+            </div>
           </div>
         </div>
 

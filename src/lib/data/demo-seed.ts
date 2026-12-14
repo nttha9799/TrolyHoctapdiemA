@@ -145,6 +145,10 @@ export function createDemoSeedDataset(now = new Date()): DemoDataset {
       google_drive_folder_id: null,
       push_enabled: false,
       prep_reminder_time: "18:00:00",
+      class_reminder_enabled: true,
+      class_reminder_offsets_minutes: [1440],
+      exam_reminder_enabled: true,
+      exam_reminder_offsets_minutes: [1440],
       updated_at: nowIso,
     },
     semesters: [

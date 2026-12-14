@@ -18,6 +18,10 @@ export interface ClarifySnapshotPreviewProps {
   className?: string;
 }
 
+function isLocalOnlySnapshotKey(id: string): boolean {
+  return /^(capture|snap)-/i.test(id.trim());
+}
+
 /**
  * Hydrates a Clarify snapshot from Dexie cache first, falling back to `/api/drive/file/[id]`.
  */
@@ -29,6 +33,7 @@ export function ClarifySnapshotPreview({
   const [src, setSrc] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [missingReason, setMissingReason] = useState<"local_only" | "unavailable" | null>(null);
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
   useEffect(() => {
@@ -37,27 +42,45 @@ export function ClarifySnapshotPreview({
 
     setLoading(true);
     setFailed(false);
+    setMissingReason(null);
     setSrc(null);
 
     async function hydrate() {
+      const trimmedId = snapshotId?.trim() ?? "";
+      if (!trimmedId) {
+        if (active) {
+          setFailed(true);
+          setMissingReason("unavailable");
+          setLoading(false);
+        }
+        return;
+      }
+
       try {
-        const cached = await getSnapshotBlob(snapshotId);
+        const cached = await getSnapshotBlob(trimmedId);
         if (!active) return;
 
-        if (cached) {
+        if (cached && cached.blob.size > 0) {
           objectUrl = URL.createObjectURL(cached.blob);
           setSrc(objectUrl);
           setLoading(false);
           return;
         }
       } catch {
-        // Ignore IndexedDB read failures and fall back to Drive proxy
+        // Ignore IndexedDB read failures and fall back to Drive proxy if applicable
       }
 
-      if (active) {
-        setSrc(`/api/drive/file/${encodeURIComponent(snapshotId)}`);
+      if (!active) return;
+
+      if (isLocalOnlySnapshotKey(trimmedId)) {
+        setFailed(true);
+        setMissingReason("local_only");
         setLoading(false);
+        return;
       }
+
+      setSrc(`/api/drive/file/${encodeURIComponent(trimmedId)}`);
+      setLoading(false);
     }
 
     void hydrate();
@@ -83,7 +106,11 @@ export function ClarifySnapshotPreview({
         )}
       >
         <ImageOff className="h-4 w-4 shrink-0" />
-        <span>Không thể tải ảnh snapshot offline/Drive</span>
+        <span>
+          {missingReason === "local_only"
+            ? "Ảnh chỉ lưu trên thiết bị chụp (chưa đồng bộ Drive)"
+            : "Không thể tải ảnh từ bộ nhớ / Drive"}
+        </span>
       </div>
     );
   }
@@ -102,7 +129,11 @@ export function ClarifySnapshotPreview({
         <img
           src={src}
           alt={alt}
-          onError={() => setFailed(true)}
+          onError={() => {
+            setFailed(true);
+            setMissingReason("unavailable");
+            setLightboxOpen(false);
+          }}
           className="max-h-40 w-auto max-w-full object-contain"
         />
         <span className="pointer-events-none absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg bg-black/65 px-2 py-1 text-xs font-medium text-white opacity-90 transition-opacity group-hover:opacity-100">
@@ -120,6 +151,11 @@ export function ClarifySnapshotPreview({
             <img
               src={src}
               alt={alt}
+              onError={() => {
+                setFailed(true);
+                setMissingReason("unavailable");
+                setLightboxOpen(false);
+              }}
               className="max-h-[70dvh] w-auto max-w-full rounded-lg object-contain"
             />
           </div>

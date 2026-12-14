@@ -188,26 +188,31 @@ export async function hydrateSceneFiles(
   const rawFiles = isPlainObject(scene.files) ? scene.files : {};
   const rawFileMap = isPlainObject(scene.fileMap) ? scene.fileMap : {};
 
-  const hydratedFiles: Record<string, Record<string, unknown>> = {};
+  const inputFiles: Record<string, Record<string, unknown>> = {};
   for (const [fileId, entry] of Object.entries(rawFiles)) {
     if (isPlainObject(entry)) {
-      hydratedFiles[fileId] = { ...entry };
+      inputFiles[fileId] = { ...entry };
     }
   }
 
+  const hydratedFiles: Record<string, Record<string, unknown>> = {};
   const toDataUrl = options.blobToDataUrl ?? defaultBlobToDataUrl;
   const fileIds = new Set([
-    ...Object.keys(hydratedFiles),
+    ...Object.keys(inputFiles),
     ...Object.keys(rawFileMap),
   ]);
 
   await Promise.all(
     Array.from(fileIds).map(async (fileId) => {
-      const existing = hydratedFiles[fileId] ?? { id: fileId };
+      const existing = inputFiles[fileId] ?? { id: fileId };
       if (
         typeof existing.dataURL === "string" &&
         existing.dataURL.startsWith("data:")
       ) {
+        hydratedFiles[fileId] = {
+          ...existing,
+          id: fileId,
+        };
         return;
       }
 
@@ -237,6 +242,10 @@ export async function hydrateSceneFiles(
         blob = await options.resolveLocalBlob(localBlobKey).catch(() => null);
       }
 
+      if (!blob && options.resolveLocalBlob && driveFileId && driveFileId !== localBlobKey) {
+        blob = await options.resolveLocalBlob(driveFileId).catch(() => null);
+      }
+
       if (!blob && driveFileId) {
         if (options.fetchDriveFile) {
           blob = await options.fetchDriveFile(driveFileId).catch(() => null);
@@ -254,15 +263,22 @@ export async function hydrateSceneFiles(
         }
       }
 
-      if (!blob) return;
+      if (!blob || blob.size <= 0) return;
 
-      const dataURL = await toDataUrl(blob, mimeType);
-      hydratedFiles[fileId] = {
-        ...existing,
-        id: fileId,
-        mimeType,
-        dataURL,
-      };
+      try {
+        const dataURL = await toDataUrl(blob, mimeType);
+        if (typeof dataURL !== "string" || !dataURL.startsWith("data:")) {
+          return;
+        }
+        hydratedFiles[fileId] = {
+          ...existing,
+          id: fileId,
+          mimeType: blob.type || mimeType,
+          dataURL,
+        };
+      } catch {
+        // Skip corrupted/unreadable blobs rather than leaking broken file stubs
+      }
     })
   );
 
