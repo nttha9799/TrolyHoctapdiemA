@@ -37,9 +37,7 @@ import {
   Sigma,
   Sparkles,
   Table as TableIcon,
-  Trash2,
   Undo2,
-  ZoomIn,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { SnapshotInsertPayload } from "@/components/pdf/PDFViewerWorkspace";
@@ -434,7 +432,7 @@ const Callout = Node.create({
   },
 });
 
-function SnapshotImageNodeView({ node, deleteNode, selected }: NodeViewProps) {
+function SnapshotImageNodeView({ node, selected }: NodeViewProps) {
   const srcAttr = String(node.attrs.src ?? "");
   const localBlobKey = node.attrs.localBlobKey ? String(node.attrs.localBlobKey) : "";
   const driveFileId = node.attrs.driveFileId ? String(node.attrs.driveFileId) : "";
@@ -502,29 +500,29 @@ function SnapshotImageNodeView({ node, deleteNode, selected }: NodeViewProps) {
   }, [srcAttr, localBlobKey, driveFileId]);
 
   return (
-    <NodeViewWrapper className="my-3">
-      <figure
-        className={cn(
-          "overflow-hidden rounded-xl border border-border bg-muted/30 p-2",
-          selected && "border-primary ring-2 ring-primary"
-        )}
-      >
-        {loading ? (
-          <div className="flex h-32 items-center justify-center gap-2 text-xs text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin text-primary" />
-            Đang tải ảnh đính kèm...
-          </div>
-        ) : failed || !resolvedSrc ? (
-          <div className="flex h-28 items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-background/50 px-3 text-xs text-muted-foreground">
-            <ImageOff className="h-4 w-4 shrink-0" />
-            <span>Không thể tải ảnh từ bộ nhớ / Drive</span>
-          </div>
-        ) : (
+    <NodeViewWrapper className="not-prose my-2">
+      {loading ? (
+        <div className="inline-flex items-center gap-2 rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin text-primary" />
+          Đang tải ảnh đính kèm...
+        </div>
+      ) : failed || !resolvedSrc ? (
+        <div className="inline-flex items-center gap-2 rounded-lg border border-dashed border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+          <ImageOff className="h-4 w-4 shrink-0" />
+          <span>Không thể tải ảnh từ bộ nhớ / Drive</span>
+        </div>
+      ) : (
+        <figure
+          className={cn(
+            "relative inline-block max-w-full overflow-hidden rounded-lg align-top",
+            selected && "ring-2 ring-primary ring-offset-2 ring-offset-card"
+          )}
+        >
           <button
             type="button"
             onClick={() => setLightboxOpen(true)}
             aria-label={`Phóng to ${alt}`}
-            className="group relative mx-auto flex justify-center overflow-hidden rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="block max-w-full cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <img
               src={resolvedSrc}
@@ -533,49 +531,27 @@ function SnapshotImageNodeView({ node, deleteNode, selected }: NodeViewProps) {
                 setFailed(true);
                 setLightboxOpen(false);
               }}
-              className="mx-auto max-h-[380px] w-auto max-w-full rounded-lg object-contain"
+              className="block max-h-[420px] w-auto max-w-full rounded-lg object-contain"
             />
-            <span className="pointer-events-none absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg bg-black/65 px-2 py-1 text-xs font-medium text-white opacity-85 transition-opacity group-hover:opacity-100">
-              <ZoomIn className="h-3.5 w-3.5" />
-              Phóng to
-            </span>
           </button>
-        )}
-
-        <div className="mt-2 flex items-center justify-between gap-2 px-1">
-          <div className="flex min-w-0 items-center gap-1.5">
-            {driveFileId && (
-              <Badge variant="outline" className="shrink-0 gap-1 px-1.5 py-0 text-[11px]">
-                <Cloud className="h-3 w-3 text-primary" />
-                Drive
-              </Badge>
-            )}
-            {caption && (
-              <figcaption className="truncate text-xs font-medium text-muted-foreground">
-                {caption}
-              </figcaption>
-            )}
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={deleteNode}
-            aria-label="Xóa ảnh khỏi ghi chú"
-            className="h-8 shrink-0 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </Button>
-        </div>
-      </figure>
+        </figure>
+      )}
 
       {resolvedSrc && !failed && (
         <Dialog open={lightboxOpen} onOpenChange={setLightboxOpen}>
           <DialogContent className="max-w-3xl">
             <DialogHeader>
-              <DialogTitle>{alt}</DialogTitle>
+              <DialogTitle className="flex min-w-0 items-center gap-2 pr-8 truncate">
+                <span className="truncate">{alt}</span>
+                {driveFileId && (
+                  <Cloud
+                    className="h-4 w-4 shrink-0 text-primary"
+                    aria-label="Đã lưu Google Drive"
+                  />
+                )}
+              </DialogTitle>
             </DialogHeader>
-            <div className="mt-3 flex justify-center overflow-hidden rounded-xl border border-border bg-muted/30 p-2">
+            <div className="mt-2 flex justify-center overflow-hidden rounded-lg">
               <img
                 src={resolvedSrc}
                 alt={alt}
@@ -583,7 +559,7 @@ function SnapshotImageNodeView({ node, deleteNode, selected }: NodeViewProps) {
                   setFailed(true);
                   setLightboxOpen(false);
                 }}
-                className="max-h-[70dvh] w-auto max-w-full rounded-lg object-contain"
+                className="max-h-[75dvh] w-auto max-w-full rounded-lg object-contain"
               />
             </div>
           </DialogContent>

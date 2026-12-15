@@ -154,4 +154,46 @@ describe("TipTapMathEditor Rich-Text Image Insertion", () => {
       ).toBeTruthy();
     });
   });
+
+  it("renders a loaded note image cleanly inside not-prose without extra caption, zoom label, or inline Drive badge", async () => {
+    const noteWithDriveImg: Note = {
+      ...sampleNote,
+      id: "note-drive-img",
+      content_json: {
+        type: "doc",
+        content: [
+          {
+            type: "image",
+            attrs: {
+              src: "/api/drive/file/drive-note-img-clean",
+              localBlobKey: "",
+              driveFileId: "drive-note-img-clean",
+              caption: "Sơ đồ tuần hoàn",
+              alt: "Sơ đồ tuần hoàn",
+            },
+          },
+        ],
+      },
+    };
+
+    const { container } = render(
+      <TipTapMathEditor
+        note={noteWithDriveImg}
+        driveConnected={true}
+        onSave={vi.fn()}
+      />
+    );
+
+    const img = await waitFor(() => {
+      const el = screen.getByRole("img", { name: "Sơ đồ tuần hoàn" });
+      expect(el).toBeTruthy();
+      return el;
+    });
+
+    expect(img.closest(".not-prose")).toBeTruthy();
+    expect(screen.queryByText("Phóng to")).toBeNull();
+    expect(screen.queryByText("Drive")).toBeNull();
+    expect(container.querySelector("figcaption")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Xóa ảnh khỏi ghi chú" })).toBeNull();
+  });
 });
