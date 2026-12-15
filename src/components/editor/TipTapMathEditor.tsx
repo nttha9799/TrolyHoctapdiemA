@@ -25,6 +25,8 @@ import {
   CloudOff,
   Heading2,
   Heading3,
+  ImageOff,
+  ImagePlus,
   Info,
   Italic,
   Lightbulb,
@@ -37,13 +39,22 @@ import {
   Table as TableIcon,
   Trash2,
   Undo2,
+  ZoomIn,
 } from "lucide-react";
+import { toast } from "sonner";
 import type { SnapshotInsertPayload } from "@/components/pdf/PDFViewerWorkspace";
 import { VisualMathModal } from "@/components/shared/VisualMathModal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { getSnapshotBlob } from "@/lib/db/dexie";
+import { getSnapshotBlob, putSnapshotBlob } from "@/lib/db/dexie";
+import { uploadSnapshotBlobToDrive } from "@/lib/drive/background-snapshot-sync";
 import { cn } from "@/lib/utils";
 import type { Note } from "@/types/database";
 
@@ -52,14 +63,121 @@ export type EditorSyncBadgeState = "saved" | "saving" | "offline" | "demo" | "di
 export interface TipTapMathEditorProps {
   note: Note;
   syncState?: EditorSyncBadgeState;
+  driveConnected?: boolean;
   pendingImageInsert?: SnapshotInsertPayload | null;
   onImageInserted?: () => void;
   onSave: (payload: {
+    noteId?: string;
     title: string;
     content_json: Record<string, unknown>;
     content_text: string;
   }) => Promise<void> | void;
   className?: string;
+}
+
+const MAX_NOTE_IMAGE_BATCH = 5;
+
+async function compressNoteImage(file: File): Promise<{
+  blob: Blob;
+  mimeType: string;
+}> {
+  if (!file || file.size <= 0) {
+    throw new Error("Tệp ảnh trống hoặc không hợp lệ.");
+  }
+
+  let objectUrl: string | null = null;
+  let bitmap: ImageBitmap | null = null;
+  let imgEl: HTMLImageElement | null = null;
+  let canvas: HTMLCanvasElement | null = null;
+
+  try {
+    let srcW = 0;
+    let srcH = 0;
+
+    if (typeof createImageBitmap === "function") {
+      try {
+        bitmap = await createImageBitmap(file);
+        srcW = bitmap.width;
+        srcH = bitmap.height;
+      } catch {
+        bitmap = null;
+      }
+    }
+
+    if (!bitmap) {
+      objectUrl = URL.createObjectURL(file);
+      imgEl = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("Không thể đọc tệp ảnh đã chọn."));
+        el.src = objectUrl!;
+      });
+      srcW = imgEl.naturalWidth;
+      srcH = imgEl.naturalHeight;
+    }
+
+    if (srcW <= 0 || srcH <= 0) {
+      throw new Error("Kích thước ảnh không hợp lệ.");
+    }
+
+    const maxDim = 1400;
+    const largestDim = Math.max(srcW, srcH);
+    const scale = largestDim > maxDim ? maxDim / largestDim : 1;
+    const width = Math.max(1, Math.round(srcW * scale));
+    const height = Math.max(1, Math.round(srcH * scale));
+
+    canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      throw new Error("Trình duyệt không hỗ trợ xử lý ảnh.");
+    }
+
+    if (bitmap) {
+      ctx.drawImage(bitmap, 0, 0, width, height);
+    } else if (imgEl) {
+      ctx.drawImage(imgEl, 0, 0, width, height);
+    }
+
+    const targetCanvas = canvas;
+    const tryEncode = (mime: string, quality: number) =>
+      new Promise<Blob | null>((resolve) => {
+        targetCanvas.toBlob((res) => resolve(res), mime, quality);
+      });
+
+    let mimeType = "image/webp";
+    let blob = await tryEncode("image/webp", 0.82);
+    if (!blob || blob.size <= 0 || blob.type !== "image/webp") {
+      mimeType = "image/jpeg";
+      blob = await tryEncode("image/jpeg", 0.84);
+    }
+    if (!blob || blob.size <= 0) {
+      throw new Error("Không thể nén ảnh để chèn vào ghi chú.");
+    }
+
+    return { blob, mimeType };
+  } finally {
+    if (bitmap) {
+      try {
+        bitmap.close();
+      } catch {
+        // ignore
+      }
+    }
+    if (imgEl) {
+      imgEl.onload = null;
+      imgEl.onerror = null;
+      imgEl.src = "";
+    }
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+    if (objectUrl) {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
 }
 
 function renderKatexHtml(latex: string, displayMode: boolean): string {
@@ -321,31 +439,57 @@ function SnapshotImageNodeView({ node, deleteNode, selected }: NodeViewProps) {
   const localBlobKey = node.attrs.localBlobKey ? String(node.attrs.localBlobKey) : "";
   const driveFileId = node.attrs.driveFileId ? String(node.attrs.driveFileId) : "";
   const caption = node.attrs.caption ? String(node.attrs.caption) : "";
-  const alt = node.attrs.alt ? String(node.attrs.alt) : caption || "Ảnh cắt từ giáo trình";
+  const alt = node.attrs.alt ? String(node.attrs.alt) : caption || "Ảnh đính kèm ghi chú";
 
-  const [resolvedSrc, setResolvedSrc] = useState<string>(
-    srcAttr && !srcAttr.startsWith("dexie://") ? srcAttr : ""
-  );
+  const [resolvedSrc, setResolvedSrc] = useState<string>("");
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
     let objectUrl: string | null = null;
 
+    setLoading(true);
+    setFailed(false);
+    setResolvedSrc("");
+
     async function hydrate() {
-      if (srcAttr && !srcAttr.startsWith("dexie://")) {
-        setResolvedSrc(srcAttr);
-        return;
-      }
-      if (localBlobKey) {
-        const cached = await getSnapshotBlob(localBlobKey);
-        if (cached && active) {
-          objectUrl = URL.createObjectURL(cached.blob);
-          setResolvedSrc(objectUrl);
+      try {
+        if (localBlobKey) {
+          const cached = await getSnapshotBlob(localBlobKey);
+          if (!active) return;
+          if (cached && cached.blob.size > 0) {
+            objectUrl = URL.createObjectURL(cached.blob);
+            setResolvedSrc(objectUrl);
+            setLoading(false);
+            return;
+          }
+        }
+        if (driveFileId) {
+          const cachedDrive = await getSnapshotBlob(driveFileId);
+          if (!active) return;
+          if (cachedDrive && cachedDrive.blob.size > 0) {
+            objectUrl = URL.createObjectURL(cachedDrive.blob);
+            setResolvedSrc(objectUrl);
+            setLoading(false);
+            return;
+          }
+          setResolvedSrc(`/api/drive/file/${encodeURIComponent(driveFileId)}`);
+          setLoading(false);
           return;
         }
+      } catch {
+        // Ignore Dexie failures and fall back to URL below
       }
-      if (driveFileId && active) {
-        setResolvedSrc(`/api/drive/file/${encodeURIComponent(driveFileId)}`);
+
+      if (!active) return;
+      if (srcAttr && !srcAttr.startsWith("dexie://")) {
+        setResolvedSrc(srcAttr);
+        setLoading(false);
+      } else {
+        setFailed(true);
+        setLoading(false);
       }
     }
 
@@ -365,35 +509,86 @@ function SnapshotImageNodeView({ node, deleteNode, selected }: NodeViewProps) {
           selected && "border-primary ring-2 ring-primary"
         )}
       >
-        {resolvedSrc ? (
-          <img
-            src={resolvedSrc}
-            alt={alt}
-            className="mx-auto max-h-[380px] w-auto rounded-lg object-contain"
-          />
-        ) : (
-          <div className="flex h-32 items-center justify-center text-xs text-muted-foreground">
+        {loading ? (
+          <div className="flex h-32 items-center justify-center gap-2 text-xs text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin text-primary" />
             Đang tải ảnh đính kèm...
           </div>
+        ) : failed || !resolvedSrc ? (
+          <div className="flex h-28 items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-background/50 px-3 text-xs text-muted-foreground">
+            <ImageOff className="h-4 w-4 shrink-0" />
+            <span>Không thể tải ảnh từ bộ nhớ / Drive</span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setLightboxOpen(true)}
+            aria-label={`Phóng to ${alt}`}
+            className="group relative mx-auto flex justify-center overflow-hidden rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <img
+              src={resolvedSrc}
+              alt={alt}
+              onError={() => {
+                setFailed(true);
+                setLightboxOpen(false);
+              }}
+              className="mx-auto max-h-[380px] w-auto max-w-full rounded-lg object-contain"
+            />
+            <span className="pointer-events-none absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg bg-black/65 px-2 py-1 text-xs font-medium text-white opacity-85 transition-opacity group-hover:opacity-100">
+              <ZoomIn className="h-3.5 w-3.5" />
+              Phóng to
+            </span>
+          </button>
         )}
+
         <div className="mt-2 flex items-center justify-between gap-2 px-1">
-          {caption ? (
-            <figcaption className="text-xs font-medium text-muted-foreground">{caption}</figcaption>
-          ) : (
-            <span />
-          )}
+          <div className="flex min-w-0 items-center gap-1.5">
+            {driveFileId && (
+              <Badge variant="outline" className="shrink-0 gap-1 px-1.5 py-0 text-[11px]">
+                <Cloud className="h-3 w-3 text-primary" />
+                Drive
+              </Badge>
+            )}
+            {caption && (
+              <figcaption className="truncate text-xs font-medium text-muted-foreground">
+                {caption}
+              </figcaption>
+            )}
+          </div>
           <Button
             type="button"
             variant="ghost"
             size="sm"
             onClick={deleteNode}
             aria-label="Xóa ảnh khỏi ghi chú"
-            className="h-8 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+            className="h-8 shrink-0 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </Button>
         </div>
       </figure>
+
+      {resolvedSrc && !failed && (
+        <Dialog open={lightboxOpen} onOpenChange={setLightboxOpen}>
+          <DialogContent className="max-w-3xl">
+            <DialogHeader>
+              <DialogTitle>{alt}</DialogTitle>
+            </DialogHeader>
+            <div className="mt-3 flex justify-center overflow-hidden rounded-xl border border-border bg-muted/30 p-2">
+              <img
+                src={resolvedSrc}
+                alt={alt}
+                onError={() => {
+                  setFailed(true);
+                  setLightboxOpen(false);
+                }}
+                className="max-h-[70dvh] w-auto max-w-full rounded-lg object-contain"
+              />
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
     </NodeViewWrapper>
   );
 }
@@ -518,6 +713,7 @@ function hydrateMathInContentJson(
 export function TipTapMathEditor({
   note,
   syncState = "saved",
+  driveConnected = false,
   pendingImageInsert,
   onImageInserted,
   onSave,
@@ -526,10 +722,20 @@ export function TipTapMathEditor({
   const [title, setTitle] = useState(note.title);
   const [localDirty, setLocalDirty] = useState(false);
   const [mathModalOpen, setMathModalOpen] = useState(false);
+  const [insertingImage, setInsertingImage] = useState(false);
 
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
   const saveTimerRef = useRef<number | null>(null);
+  const pendingSavePayloadRef = useRef<{
+    noteId: string;
+    title: string;
+    content_json: Record<string, unknown>;
+    content_text: string;
+  } | null>(null);
   const latestNoteIdRef = useRef<string>(note.id);
   const titleRef = useRef<string>(note.title);
+  const onSaveRef = useRef(onSave);
+  onSaveRef.current = onSave;
 
   const initialContent = useMemo(
     () => hydrateMathInContentJson(note.content_json),
@@ -538,26 +744,44 @@ export function TipTapMathEditor({
     [note.id]
   );
 
+  const flushPendingSave = useCallback(async () => {
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const payload = pendingSavePayloadRef.current;
+    if (!payload) return;
+    pendingSavePayloadRef.current = null;
+    try {
+      await onSaveRef.current(payload);
+      setLocalDirty(false);
+    } catch {
+      // Parent handles offline / error state
+    }
+  }, []);
+
   const scheduleAutosave = useCallback(
     (nextTitle: string, nextJson: Record<string, unknown>, nextText: string) => {
       if (saveTimerRef.current) {
         window.clearTimeout(saveTimerRef.current);
       }
+      const payload = {
+        noteId: latestNoteIdRef.current,
+        title: nextTitle.trim() || "Ghi chú không tiêu đề",
+        content_json: nextJson,
+        content_text: nextText,
+      };
+      pendingSavePayloadRef.current = payload;
       setLocalDirty(true);
-      saveTimerRef.current = window.setTimeout(async () => {
-        try {
-          await onSave({
-            title: nextTitle.trim() || "Ghi chú không tiêu đề",
-            content_json: nextJson,
-            content_text: nextText,
-          });
-          setLocalDirty(false);
-        } catch {
-          // Parent handles offline / error state
-        }
+      saveTimerRef.current = window.setTimeout(() => {
+        void flushPendingSave();
       }, 1500);
     },
-    [onSave]
+    [flushPendingSave]
+  );
+
+  const handleInsertImageFilesRef = useRef<(files: File[]) => Promise<void>>(
+    async () => undefined
   );
 
   const editor = useEditor({
@@ -569,7 +793,7 @@ export function TipTapMathEditor({
       }),
       Placeholder.configure({
         placeholder:
-          "Ghi chép bài học, bảng kiểm quy trình thực hành hoặc bấm 'fx Công thức' để chèn ký hiệu y khoa...",
+          "Ghi chép bài học, chèn ảnh minh họa hoặc bấm 'fx Công thức' để chèn ký hiệu y khoa...",
       }),
       Table.configure({
         resizable: true,
@@ -592,6 +816,29 @@ export function TipTapMathEditor({
         class:
           "prose prose-base dark:prose-invert max-w-none min-h-[340px] px-4 py-4 text-[16px] leading-relaxed focus:outline-none [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:p-2 [&_th]:border [&_th]:border-border [&_th]:bg-muted [&_th]:p-2 [&_ul[data-type='taskList']]:list-none [&_ul[data-type='taskList']]:pl-1 [&_li[data-type='taskItem']]:flex [&_li[data-type='taskItem']]:items-start [&_li[data-type='taskItem']]:gap-2",
       },
+      handlePaste: (_view, event) => {
+        const directFiles = Array.from(event.clipboardData?.files ?? []).filter((f) =>
+          f.type.startsWith("image/")
+        );
+        const itemFiles = Array.from(event.clipboardData?.items ?? [])
+          .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+          .map((item) => item.getAsFile())
+          .filter((f): f is File => f !== null);
+        const clipboardFiles = directFiles.length > 0 ? directFiles : itemFiles;
+        if (clipboardFiles.length === 0) return false;
+        event.preventDefault();
+        void handleInsertImageFilesRef.current(clipboardFiles);
+        return true;
+      },
+      handleDrop: (_view, event) => {
+        const droppedFiles = Array.from(event.dataTransfer?.files ?? []).filter((f) =>
+          f.type.startsWith("image/")
+        );
+        if (droppedFiles.length === 0) return false;
+        event.preventDefault();
+        void handleInsertImageFilesRef.current(droppedFiles);
+        return true;
+      },
     },
     onUpdate: ({ editor: ed }) => {
       const json = ed.getJSON() as Record<string, unknown>;
@@ -603,6 +850,7 @@ export function TipTapMathEditor({
   // Sync editor when switching to another note in the chapter
   useEffect(() => {
     if (latestNoteIdRef.current !== note.id) {
+      void flushPendingSave();
       latestNoteIdRef.current = note.id;
       setTitle(note.title);
       titleRef.current = note.title;
@@ -611,16 +859,129 @@ export function TipTapMathEditor({
         editor.commands.setContent(hydrateMathInContentJson(note.content_json));
       }
     }
-  }, [note.id, note.title, note.content_json, editor]);
+  }, [note.id, note.title, note.content_json, editor, flushPendingSave]);
 
-  // Cleanup pending timer on unmount
+  // Flush pending autosave on unmount so inserted images aren't lost on quick navigation/reload
   useEffect(() => {
     return () => {
       if (saveTimerRef.current) {
         window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      const pending = pendingSavePayloadRef.current;
+      if (pending) {
+        pendingSavePayloadRef.current = null;
+        void onSaveRef.current(pending);
       }
     };
   }, []);
+
+  const handleInsertImageFiles = useCallback(
+    async (rawFiles: File[]) => {
+      if (!editor) return;
+      const imageFiles = rawFiles
+        .filter((f) => f.type.startsWith("image/") || /\.(png|jpe?g|webp|gif)$/i.test(f.name))
+        .slice(0, MAX_NOTE_IMAGE_BATCH);
+      if (imageFiles.length === 0) {
+        toast.warning("Vui lòng chọn tệp ảnh hợp lệ (JPG, PNG, WebP).");
+        return;
+      }
+      if (rawFiles.length > MAX_NOTE_IMAGE_BATCH) {
+        toast.info(`Đã giới hạn chèn ${MAX_NOTE_IMAGE_BATCH} ảnh mỗi lượt.`);
+      }
+
+      setInsertingImage(true);
+      let uploadedDriveCount = 0;
+      let insertedCount = 0;
+      const nodesToInsert: Array<Record<string, unknown>> = [];
+
+      try {
+        for (let idx = 0; idx < imageFiles.length; idx += 1) {
+          const file = imageFiles[idx];
+          const { blob, mimeType } = await compressNoteImage(file);
+          const localBlobKey = `note-img-${Date.now()}-${idx}-${Math.random()
+            .toString(36)
+            .slice(2, 7)}`;
+
+          await putSnapshotBlob(localBlobKey, blob, mimeType);
+
+          const rawName = file.name.replace(/\.[^/.]+$/, "").trim();
+          const caption = rawName || "Ảnh ghi chú";
+
+          let driveFileId: string | null = null;
+          if (driveConnected && typeof navigator !== "undefined" && navigator.onLine) {
+            driveFileId = await uploadSnapshotBlobToDrive({
+              blob,
+              mimeType,
+              localBlobKey,
+              courseId: note.course_id,
+              chapterId: note.chapter_id,
+              title: `${note.title || "Ghi chú"} - ${caption}`,
+              timeoutMs: 15000,
+            });
+            if (driveFileId) {
+              uploadedDriveCount += 1;
+            }
+          }
+
+          const src = driveFileId
+            ? `/api/drive/file/${encodeURIComponent(driveFileId)}`
+            : `dexie://${localBlobKey}`;
+
+          nodesToInsert.push({
+            type: "image",
+            attrs: {
+              src,
+              alt: caption,
+              caption,
+              localBlobKey,
+              driveFileId: driveFileId ?? "",
+            },
+          });
+          insertedCount += 1;
+        }
+
+        if (nodesToInsert.length > 0) {
+          editor
+            .chain()
+            .focus()
+            .insertContent([...nodesToInsert, { type: "paragraph" }])
+            .run();
+
+          if (uploadedDriveCount === insertedCount) {
+            toast.success(
+              insertedCount === 1
+                ? "Đã chèn ảnh và lưu lên Google Drive!"
+                : `Đã chèn ${insertedCount} ảnh và lưu lên Google Drive!`
+            );
+          } else if (driveConnected) {
+            toast.success("Đã chèn ảnh (lưu tạm trên máy do chưa đồng bộ được Drive).");
+          } else {
+            toast.success(
+              insertedCount === 1
+                ? "Đã chèn ảnh vào ghi chú!"
+                : `Đã chèn ${insertedCount} ảnh vào ghi chú!`
+            );
+          }
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Không thể chèn ảnh lúc này.");
+      } finally {
+        setInsertingImage(false);
+      }
+    },
+    [editor, driveConnected, note.course_id, note.chapter_id, note.title]
+  );
+
+  handleInsertImageFilesRef.current = handleInsertImageFiles;
+
+  const handleImageFilePicked = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const picked = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    if (picked.length > 0) {
+      void handleInsertImageFiles(picked);
+    }
+  };
 
   // Insert snapshot image from PDF RegionCropper
   useEffect(() => {
@@ -828,6 +1189,15 @@ export function TipTapMathEditor({
       </div>
 
       {/* Compact Icon-Only Formatting Toolbar */}
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        onChange={handleImageFilePicked}
+        className="hidden"
+        aria-label="Chọn ảnh chèn vào ghi chú"
+      />
       <div
         role="toolbar"
         aria-label="Thanh công cụ định dạng ghi chú"
@@ -978,6 +1348,27 @@ export function TipTapMathEditor({
           onClick={handleInsertOsceChecklist}
         >
           <ClipboardList className="h-4 w-4" />
+        </Button>
+
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          aria-label="Chèn ảnh vào ghi chú"
+          title={
+            driveConnected
+              ? "Chèn ảnh (tự động lưu lên Google Drive)"
+              : "Chèn ảnh vào ghi chú"
+          }
+          disabled={insertingImage}
+          className="h-9 w-9 min-h-[36px] min-w-[36px]"
+          onClick={() => imageInputRef.current?.click()}
+        >
+          {insertingImage ? (
+            <Loader2 className="h-4 w-4 animate-spin text-primary" />
+          ) : (
+            <ImagePlus className="h-4 w-4" />
+          )}
         </Button>
 
         <Button

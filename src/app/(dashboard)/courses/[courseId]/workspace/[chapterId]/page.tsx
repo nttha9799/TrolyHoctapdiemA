@@ -559,15 +559,21 @@ function ChapterWorkspaceInner() {
 
   const handleSaveNote = useCallback(
     async (payload: {
+      noteId?: string;
       title: string;
       content_json: Record<string, unknown>;
       content_text: string;
     }) => {
-      if (!activeNote) return;
+      const targetNoteId = payload.noteId ?? activeNote?.id;
+      if (!targetNoteId) return;
       setNoteSyncBadge("saving");
       try {
         const repo = await resolveClientRepository();
-        const { note: updated, syncState } = await repo.saveNote(activeNote.id, payload);
+        const { note: updated, syncState } = await repo.saveNote(targetNoteId, {
+          title: payload.title,
+          content_json: payload.content_json,
+          content_text: payload.content_text,
+        });
         setNoteSyncBadge(mapSyncStateToBadge(syncState));
         setWorkspace((prev) =>
           prev
@@ -1184,6 +1190,10 @@ function ChapterWorkspaceInner() {
         <TipTapMathEditor
           note={activeNote}
           syncState={noteSyncBadge}
+          driveConnected={
+            repoMode === "supabase" &&
+            Boolean(userSettings?.has_google_drive_connected)
+          }
           pendingImageInsert={pendingNoteSnapshot}
           onImageInserted={handleNoteSnapshotInserted}
           onSave={handleSaveNote}
