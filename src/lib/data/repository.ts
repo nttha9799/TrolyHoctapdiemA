@@ -421,6 +421,7 @@ export interface TimetableData {
   courses: Course[];
   schedules: ClassSchedule[];
   exceptions: ScheduleException[];
+  milestones: CourseMilestone[];
 }
 
 export interface CreateMilestoneInput {
@@ -1874,6 +1875,7 @@ export function buildTimetableDataFromData(params: {
   courses: Course[];
   schedules: ClassSchedule[];
   exceptions: ScheduleException[];
+  milestones?: CourseMilestone[];
   semesterId?: string;
 }): TimetableData {
   const sortedSemesters = params.semesters
@@ -1897,6 +1899,9 @@ export function buildTimetableDataFromData(params: {
   const exceptions = params.exceptions.filter((ex) =>
     scheduleIdSet.has(ex.schedule_id)
   );
+  const milestones = sortCourseMilestones(
+    (params.milestones ?? []).filter((m) => courseIdSet.has(m.course_id))
+  );
 
   return {
     semesters: sortedSemesters,
@@ -1905,6 +1910,7 @@ export function buildTimetableDataFromData(params: {
     courses,
     schedules,
     exceptions,
+    milestones,
   };
 }
 

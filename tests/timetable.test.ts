@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { buildDashboardSummaryFromData } from "@/lib/data/repository";
+import { DemoRepository } from "@/lib/data/demo-repository";
+import {
+  buildDashboardSummaryFromData,
+  buildTimetableDataFromData,
+} from "@/lib/data/repository";
 import {
   addDaysVn,
   buildTomorrowPrepItems,
   expandClassesForDate,
   expandClassesForWeek,
   getAcademicWeekNumber,
+  getVnDateAndTimeFromIso,
   getVnDateString,
   getVnDayOfWeek,
   getWeekDates,
@@ -17,6 +22,7 @@ import type {
   ClarifyItem,
   ClassSchedule,
   Course,
+  CourseMilestone,
   PrepChecklist,
   ScheduleException,
   Semester,
@@ -620,5 +626,103 @@ describe("buildTomorrowPrepItems & dashboard prep checklists", () => {
     expect(summary.tomorrowPrepChecklists).toHaveLength(1);
     expect(summary.tomorrowPrepChecklists[0].course.id).toBe(courseCalc.id);
     expect(summary.tomorrowPrepChecklists[0].checklist.items).toHaveLength(3);
+  });
+});
+
+describe("timetable milestones integration", () => {
+  it("extracts VN date and time accurately across UTC midnight and handles invalid input", () => {
+    // 2026-09-09T18:30:00Z === 2026-09-10 01:30 UTC+7
+    expect(getVnDateAndTimeFromIso("2026-09-09T18:30:00.000Z")).toEqual({
+      date: "2026-09-10",
+      time: "01:30",
+    });
+    expect(getVnDateAndTimeFromIso(null)).toBeNull();
+    expect(getVnDateAndTimeFromIso("not-a-date")).toBeNull();
+  });
+
+  it("filters milestones to selected semester courses and sorts by due_at", () => {
+    const otherSemester: Semester = {
+      ...semester,
+      id: "sem-2",
+      name: "HK2 2026-2027",
+      start_date: "2027-01-10",
+      end_date: "2027-05-10",
+      is_active: false,
+    };
+    const otherCourse: Course = {
+      ...courseCs,
+      id: "course-other-sem",
+      semester_id: otherSemester.id,
+      name: "Dược lý",
+    };
+
+    const milestones: CourseMilestone[] = [
+      {
+        id: "m-late",
+        user_id: USER_ID,
+        course_id: courseCalc.id,
+        title: "Thi cuối kỳ Giải phẫu",
+        milestone_type: "theory_exam",
+        due_at: "2026-12-20T01:00:00.000Z",
+        location: "P.302",
+        note: null,
+        is_done: false,
+        created_at: "2026-09-01T00:00:00Z",
+      },
+      {
+        id: "m-early",
+        user_id: USER_ID,
+        course_id: courseCs.id,
+        title: "Thi chạy trạm Điều dưỡng",
+        milestone_type: "practical_exam",
+        due_at: "2026-11-15T00:30:00.000Z",
+        location: "P.201",
+        note: null,
+        is_done: false,
+        created_at: "2026-09-01T00:00:00Z",
+      },
+      {
+        id: "m-other-sem",
+        user_id: USER_ID,
+        course_id: otherCourse.id,
+        title: "Thi Dược lý",
+        milestone_type: "theory_exam",
+        due_at: "2027-03-01T01:00:00.000Z",
+        location: null,
+        note: null,
+        is_done: false,
+        created_at: "2026-09-01T00:00:00Z",
+      },
+    ];
+
+    const data = buildTimetableDataFromData({
+      semesters: [semester, otherSemester],
+      courses: [courseCalc, courseCs, otherCourse],
+      schedules: [],
+      exceptions: [],
+      milestones,
+      semesterId: semester.id,
+    });
+
+    expect(data.milestones.map((m) => m.id)).toEqual(["m-early", "m-late"]);
+  });
+
+  it("includes newly created milestones in DemoRepository.getTimetableData()", async () => {
+    const repo = new DemoRepository();
+    const initial = await repo.getTimetableData();
+    const targetCourse = initial.courses[0];
+    expect(targetCourse).toBeTruthy();
+
+    const created = await repo.createMilestone({
+      course_id: targetCourse!.id,
+      title: "Kiểm tra giữa kỳ từ TKB",
+      milestone_type: "theory_exam",
+      due_at: "2026-12-22T01:00:00.000Z",
+      location: "Phòng A101",
+      note: null,
+    });
+
+    const refreshed = await repo.getTimetableData();
+    expect(refreshed.milestones.some((m) => m.id === created.id)).toBe(true);
   });
 });

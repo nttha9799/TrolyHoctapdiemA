@@ -1036,16 +1036,23 @@ export class SupabaseRepository implements StudyOSRepository {
         courses: [],
         schedules: [],
         exceptions: [],
+        milestones: [],
       };
     }
 
-    const [semestersRes, coursesRes, schedulesRes, exceptionsRes] =
-      await Promise.all([
-        supabase.from("semesters").select("*").eq("user_id", user.id),
-        supabase.from("courses").select("*").eq("user_id", user.id),
-        supabase.from("class_schedules").select("*").eq("user_id", user.id),
-        supabase.from("schedule_exceptions").select("*").eq("user_id", user.id),
-      ]);
+    const [
+      semestersRes,
+      coursesRes,
+      schedulesRes,
+      exceptionsRes,
+      milestonesRes,
+    ] = await Promise.all([
+      supabase.from("semesters").select("*").eq("user_id", user.id),
+      supabase.from("courses").select("*").eq("user_id", user.id),
+      supabase.from("class_schedules").select("*").eq("user_id", user.id),
+      supabase.from("schedule_exceptions").select("*").eq("user_id", user.id),
+      supabase.from("course_milestones").select("*").eq("user_id", user.id),
+    ]);
 
     if (semestersRes.error) {
       throw new Error(`Failed to load semesters: ${semestersRes.error.message}`);
@@ -1067,6 +1074,9 @@ export class SupabaseRepository implements StudyOSRepository {
       courses: (coursesRes.data ?? []) as Course[],
       schedules: (schedulesRes.data ?? []) as ClassSchedule[],
       exceptions: (exceptionsRes.data ?? []) as ScheduleException[],
+      milestones: milestonesRes.error
+        ? []
+        : ((milestonesRes.data ?? []) as CourseMilestone[]),
       semesterId,
     });
   }

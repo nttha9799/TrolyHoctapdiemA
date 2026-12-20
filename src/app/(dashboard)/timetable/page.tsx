@@ -1,11 +1,14 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   Bell,
+  CalendarClock,
+  CalendarPlus,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -26,9 +29,12 @@ import {
   formatDateVnDayMonth,
   formatDateVnNumeric,
   formatTimeShort,
+  MILESTONE_TYPE_BADGE_CLASS,
+  MILESTONE_TYPE_LABELS,
   SESSION_TYPE_BADGE_CLASS,
   SESSION_TYPE_LABELS,
 } from "@/components/academic/academic-labels";
+import { MilestoneModal } from "@/components/academic/MilestoneModal";
 import {
   ScheduleExceptionModal,
   type CreateScheduleExceptionPayload,
@@ -53,13 +59,14 @@ import {
   expandClassesForWeek,
   findCurrentAndNextSession,
   getCurrentVnTimeInfo,
+  getVnDateAndTimeFromIso,
   getVnDateString,
   getWeekDates,
   type CurrentVnTimeInfo,
   type DashboardScheduleItem,
 } from "@/lib/timetable";
 import { cn, getCourseColorToken } from "@/lib/utils";
-import type { Course } from "@/types/database";
+import type { Course, CourseMilestone } from "@/types/database";
 
 type ViewMode = "week" | "day";
 
@@ -316,9 +323,34 @@ export default function TimetablePage() {
   const [selectedDate, setSelectedDate] = useState<string>(() => getVnDateString(0));
   const [viewMode, setViewMode] = useState<ViewMode>("week");
 
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const addMenuRef = useRef<HTMLDivElement | null>(null);
   const [addScheduleOpen, setAddScheduleOpen] = useState(false);
+  const [milestoneModalOpen, setMilestoneModalOpen] = useState(false);
+  const [editingMilestone, setEditingMilestone] = useState<CourseMilestone | null>(null);
   const [selectedSession, setSelectedSession] = useState<SelectedTimetableSession | null>(null);
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
+
+  // Close the "+ Thêm" menu on outside click or Escape key
+  useEffect(() => {
+    if (!addMenuOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (addMenuRef.current && !addMenuRef.current.contains(event.target as Node)) {
+        setAddMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setAddMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [addMenuOpen]);
 
   // Update live Vietnam time every 30s for current-time line and live session banner
   useEffect(() => {
@@ -360,6 +392,7 @@ export default function TimetablePage() {
     queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] });
     queryClient.invalidateQueries({ queryKey: ["tomorrow-prep-checklists"] });
     queryClient.invalidateQueries({ queryKey: ["course-hub"] });
+    queryClient.invalidateQueries({ queryKey: ["course-milestones"] });
   };
 
   const createScheduleMutation = useMutation({
@@ -420,6 +453,25 @@ export default function TimetablePage() {
     return map;
   }, [timetable?.courses]);
 
+  const milestonesByDate = useMemo(() => {
+    const map = new Map<
+      string,
+      Array<{ milestone: CourseMilestone; course: Course; timeLabel: string }>
+    >();
+    for (const milestone of timetable?.milestones ?? []) {
+      const course = courseMap.get(milestone.course_id);
+      const vnParts = getVnDateAndTimeFromIso(milestone.due_at);
+      if (!course || !vnParts) continue;
+      const list = map.get(vnParts.date) ?? [];
+      list.push({ milestone, course, timeLabel: vnParts.time });
+      map.set(vnParts.date, list);
+    }
+    for (const [, list] of map) {
+      list.sort((a, b) => a.timeLabel.localeCompare(b.timeLabel));
+    }
+    return map;
+  }, [timetable?.milestones, courseMap]);
+
   const expandedWeek = useMemo(() => {
     if (!timetable) return [];
     return expandClassesForWeek(
@@ -460,6 +512,15 @@ export default function TimetablePage() {
       null
     );
   }, [expandedWeek, selectedDate, todayVn]);
+
+  const weekHasMilestones = useMemo(
+    () => expandedWeek.some((day) => (milestonesByDate.get(day.date)?.length ?? 0) > 0),
+    [expandedWeek, milestonesByDate]
+  );
+
+  const activeDayMilestones = activeDayEntry
+    ? (milestonesByDate.get(activeDayEntry.date) ?? [])
+    : [];
 
   const shiftWeek = (offsetDays: number) => {
     const nextAnchor = addDaysVn(anchorDate, offsetDays);
@@ -518,15 +579,54 @@ export default function TimetablePage() {
             )}
 
             <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                className="min-h-[44px] flex-1 sm:flex-initial"
-                disabled={!timetable || timetable.courses.length === 0}
-                onClick={() => setAddScheduleOpen(true)}
-              >
-                <Plus className="h-4 w-4" />
-                Thêm lịch học
-              </Button>
+              <div ref={addMenuRef} className="relative flex-1 sm:flex-initial">
+                <Button
+                  type="button"
+                  className="min-h-[44px] w-full sm:w-auto"
+                  disabled={!timetable || timetable.courses.length === 0}
+                  aria-haspopup="menu"
+                  aria-expanded={addMenuOpen}
+                  onClick={() => setAddMenuOpen((prev) => !prev)}
+                >
+                  <Plus className="h-4 w-4" />
+                  Thêm
+                  <ChevronDown className="h-3.5 w-3.5 opacity-80" />
+                </Button>
+
+                {addMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Chọn loại lịch cần thêm"
+                    className="absolute right-0 top-full z-40 mt-1.5 w-48 rounded-xl border border-border bg-popover p-1 shadow-lg"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAddMenuOpen(false);
+                        setAddScheduleOpen(true);
+                      }}
+                      className="flex min-h-[42px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <CalendarPlus className="h-4 w-4 text-primary" />
+                      Lịch học
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAddMenuOpen(false);
+                        setEditingMilestone(null);
+                        setMilestoneModalOpen(true);
+                      }}
+                      className="flex min-h-[42px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <CalendarClock className="h-4 w-4 text-rose-600 dark:text-rose-400" />
+                      Lịch thi
+                    </button>
+                  </div>
+                )}
+              </div>
               <Link
                 href="/settings#notifications"
                 aria-label="Cài đặt thông báo nhắc lịch"
@@ -762,6 +862,58 @@ export default function TimetablePage() {
               </div>
             </div>
 
+            {/* Pinned Exam / Milestone Strip */}
+            {weekHasMilestones && (
+              <div className="flex border-b border-border bg-rose-50/35 dark:bg-rose-950/15">
+                <div className="flex w-16 shrink-0 flex-col items-center justify-center gap-0.5 border-r border-border bg-rose-50/60 py-2 text-[11px] font-bold uppercase tracking-wide text-rose-700 dark:bg-rose-950/30 dark:text-rose-300">
+                  <CalendarClock className="h-3.5 w-3.5" />
+                  Thi
+                </div>
+                <div className="grid flex-1 grid-cols-7 divide-x divide-border">
+                  {expandedWeek.map((day) => {
+                    const dayMilestones = milestonesByDate.get(day.date) ?? [];
+                    const isToday = day.date === todayVn;
+                    return (
+                      <div
+                        key={`ms-${day.date}`}
+                        className={cn(
+                          "flex flex-col gap-1 p-1.5",
+                          isToday && "bg-primary/[0.04]"
+                        )}
+                      >
+                        {dayMilestones.map(({ milestone, course, timeLabel }) => (
+                          <button
+                            key={milestone.id}
+                            type="button"
+                            onClick={() => {
+                              setEditingMilestone(milestone);
+                              setMilestoneModalOpen(true);
+                            }}
+                            title={`${timeLabel} · ${milestone.title} (${course.name})`}
+                            className={cn(
+                              "flex w-full flex-col items-start rounded-lg border px-2 py-1 text-left shadow-xs transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                              MILESTONE_TYPE_BADGE_CLASS[milestone.milestone_type],
+                              milestone.is_done && "line-through opacity-60"
+                            )}
+                          >
+                            <span className="font-mono text-[11px] font-semibold tabular-nums opacity-85">
+                              {timeLabel}
+                            </span>
+                            <span className="line-clamp-2 w-full font-heading text-[12px] font-bold leading-tight">
+                              {milestone.title}
+                            </span>
+                            <span className="w-full truncate text-[11px] opacity-85">
+                              {course.emoji} {course.name}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Time Axis Body */}
             <div className="relative flex" style={{ height: `${TOTAL_AXIS_HEIGHT_PX}px` }}>
               {/* Left Time Gutter */}
@@ -949,6 +1101,7 @@ export default function TimetablePage() {
               const isSelected = activeDayEntry?.date === day.date;
               const isToday = day.date === todayVn;
               const hasSessions = day.items.length > 0;
+              const hasMilestones = (milestonesByDate.get(day.date)?.length ?? 0) > 0;
               const shortDate = formatDateVnDayMonth(day.date);
               const dayOnly = shortDate.split("/")[0] ?? shortDate;
               return (
@@ -973,16 +1126,24 @@ export default function TimetablePage() {
                     <span className="sm:hidden">{dayOnly}</span>
                     <span className="hidden sm:inline">{shortDate}</span>
                   </span>
-                  <span
-                    className={cn(
-                      "h-1.5 w-1.5 rounded-full",
-                      hasSessions
-                        ? isSelected
-                          ? "bg-primary-foreground"
-                          : "bg-primary"
-                        : "bg-transparent"
+                  <span className="flex h-1.5 items-center justify-center gap-1">
+                    {hasSessions && (
+                      <span
+                        className={cn(
+                          "h-1.5 w-1.5 rounded-full",
+                          isSelected ? "bg-primary-foreground" : "bg-primary"
+                        )}
+                      />
                     )}
-                  />
+                    {hasMilestones && (
+                      <span
+                        className={cn(
+                          "h-1.5 w-1.5 rounded-full",
+                          isSelected ? "bg-amber-200" : "bg-rose-500"
+                        )}
+                      />
+                    )}
+                  </span>
                 </button>
               );
             })}
@@ -998,22 +1159,75 @@ export default function TimetablePage() {
                       {formatDateVnNumeric(activeDayEntry.date)}
                     </h2>
                     <p className="text-xs text-muted-foreground">
-                      {activeDayEntry.items.length} buổi học được lên lịch
+                      {activeDayMilestones.length > 0 && activeDayEntry.items.length > 0
+                        ? `${activeDayEntry.items.length} buổi học · ${activeDayMilestones.length} lịch thi`
+                        : activeDayMilestones.length > 0
+                          ? `${activeDayMilestones.length} lịch thi`
+                          : `${activeDayEntry.items.length} buổi học được lên lịch`}
                     </p>
                   </div>
                   {activeDayEntry.date === todayVn && <Badge variant="default">Hôm nay</Badge>}
                 </div>
 
-                {activeDayEntry.items.length === 0 ? (
+                {activeDayMilestones.length > 0 && (
+                  <div className="space-y-2.5">
+                    {activeDayMilestones.map(({ milestone, course, timeLabel }) => (
+                      <button
+                        key={milestone.id}
+                        type="button"
+                        onClick={() => {
+                          setEditingMilestone(milestone);
+                          setMilestoneModalOpen(true);
+                        }}
+                        className={cn(
+                          "flex w-full flex-col gap-1.5 rounded-2xl border border-l-4 border-l-rose-500 p-3.5 text-left shadow-sm transition-shadow hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          MILESTONE_TYPE_BADGE_CLASS[milestone.milestone_type],
+                          milestone.is_done && "opacity-65"
+                        )}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 font-mono text-[13px] font-semibold tabular-nums">
+                            <CalendarClock className="h-3.5 w-3.5 shrink-0" />
+                            {timeLabel}
+                          </span>
+                          <span className="rounded-full bg-card/85 px-2.5 py-0.5 text-[12px] font-semibold text-foreground shadow-xs">
+                            {MILESTONE_TYPE_LABELS[milestone.milestone_type]}
+                          </span>
+                        </div>
+                        <p
+                          className={cn(
+                            "font-heading text-[15px] font-bold leading-snug",
+                            milestone.is_done && "line-through"
+                          )}
+                        >
+                          {milestone.title}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2 text-xs font-medium opacity-90">
+                          <span>
+                            {course.emoji} {course.name}
+                          </span>
+                          {milestone.location && (
+                            <span className="inline-flex items-center gap-1">
+                              <MapPin className="h-3 w-3 shrink-0" />
+                              {milestone.location}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {activeDayMilestones.length === 0 && activeDayEntry.items.length === 0 ? (
                   <div className="space-y-2 rounded-2xl border border-dashed border-border bg-muted/30 p-8 text-center">
                     <p className="font-heading text-sm font-semibold text-foreground">
-                      Không có buổi học nào trong ngày này
+                      Không có lịch học hoặc lịch thi trong ngày này
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      Chọn ngày khác phía trên hoặc thêm lịch học mới.
+                      Chọn ngày khác phía trên hoặc bấm + Thêm.
                     </p>
                   </div>
-                ) : (
+                ) : activeDayEntry.items.length > 0 ? (
                   <div className="space-y-3">
                     {activeDayEntry.items.map((item) => (
                       <SessionPillCard
@@ -1024,7 +1238,7 @@ export default function TimetablePage() {
                       />
                     ))}
                   </div>
-                )}
+                ) : null}
               </CardContent>
             </Card>
           )}
@@ -1041,6 +1255,19 @@ export default function TimetablePage() {
         onSubmit={async (values) => {
           await createScheduleMutation.mutateAsync(values);
         }}
+      />
+
+      {/* Add / Edit Exam / Milestone Modal */}
+      <MilestoneModal
+        open={milestoneModalOpen}
+        onOpenChange={(open) => {
+          setMilestoneModalOpen(open);
+          if (!open) setEditingMilestone(null);
+        }}
+        courses={timetable?.courses ?? []}
+        defaultDate={activeDayEntry?.date ?? selectedDate}
+        initialMilestone={editingMilestone}
+        onSaved={invalidateTimetable}
       />
 
       {/* Session Detail / 1-Day Exception Modal */}

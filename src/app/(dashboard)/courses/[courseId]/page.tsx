@@ -202,6 +202,7 @@ function CourseHubPageInner() {
     queryClient.invalidateQueries({ queryKey: ["course-milestones", courseId] });
     queryClient.invalidateQueries({ queryKey: ["courses"] });
     queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] });
+    queryClient.invalidateQueries({ queryKey: ["timetable"] });
     queryClient.invalidateQueries({ queryKey: ["tomorrow-prep-checklists"] });
     queryClient.invalidateQueries({ queryKey: ["openClarifyCount"] });
   };

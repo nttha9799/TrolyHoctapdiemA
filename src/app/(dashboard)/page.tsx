@@ -485,6 +485,7 @@ export default function TodayDashboardPage() {
 
   const invalidateDashboard = () => {
     queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] });
+    queryClient.invalidateQueries({ queryKey: ["timetable"] });
     queryClient.invalidateQueries({ queryKey: ["tomorrow-prep-checklists"] });
     queryClient.invalidateQueries({ queryKey: ["review-schedules"] });
     queryClient.invalidateQueries({ queryKey: ["openClarifyCount"] });

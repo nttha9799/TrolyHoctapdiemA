@@ -846,6 +846,7 @@ export class DemoRepository implements StudyOSRepository {
       courses: dataset.courses,
       schedules: dataset.classSchedules,
       exceptions: dataset.scheduleExceptions,
+      milestones: dataset.courseMilestones,
       semesterId,
     });
   }

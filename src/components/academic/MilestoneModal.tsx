@@ -25,6 +25,7 @@ export interface MilestoneModalProps {
   onOpenChange: (open: boolean) => void;
   courses: Course[];
   defaultCourseId?: string;
+  defaultDate?: string;
   initialMilestone?: CourseMilestone | null;
   onSaved?: () => void;
 }
@@ -67,6 +68,7 @@ export function MilestoneModal({
   onOpenChange,
   courses,
   defaultCourseId,
+  defaultDate,
   initialMilestone,
   onSaved,
 }: MilestoneModalProps) {
@@ -97,12 +99,12 @@ export function MilestoneModal({
       setCourseId(defaultCourseId ?? courses[0]?.id ?? "");
       setTitle("");
       setMilestoneType("theory_exam");
-      setDueDate(getVnDateString(7));
+      setDueDate(defaultDate || getVnDateString(7));
       setDueTime("08:00");
       setLocation("");
       setNote("");
     }
-  }, [open, initialMilestone, defaultCourseId, courses]);
+  }, [open, initialMilestone, defaultCourseId, defaultDate, courses]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

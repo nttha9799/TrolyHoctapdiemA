@@ -85,6 +85,24 @@ export function getVnDateString(offsetDays = 0, now = new Date()): string {
 }
 
 /**
+ * Extracts YYYY-MM-DD date and HH:MM time in Asia/Ho_Chi_Minh (UTC+7) from an ISO timestamp.
+ */
+export function getVnDateAndTimeFromIso(
+  isoStr?: string | null
+): { date: string; time: string } | null {
+  if (!isoStr) return null;
+  const parsed = new Date(isoStr);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const vnTime = new Date(parsed.getTime() + VN_OFFSET_MS);
+  const hours = String(vnTime.getUTCHours()).padStart(2, "0");
+  const minutes = String(vnTime.getUTCMinutes()).padStart(2, "0");
+  return {
+    date: formatUtcDate(vnTime),
+    time: `${hours}:${minutes}`,
+  };
+}
+
+/**
  * Returns ISO weekday 1 (Monday) .. 7 (Sunday) in Asia/Ho_Chi_Minh (UTC+7).
  */
 export function getVnDayOfWeek(
