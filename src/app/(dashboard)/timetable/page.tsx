@@ -12,27 +12,15 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  ExternalLink,
-  Globe,
   LayoutGrid,
   List,
-  MapPin,
   Plus,
-  Radio,
   RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
-  DAY_OF_WEEK_LABELS,
-  DAY_OF_WEEK_SHORT,
-  EXCEPTION_TYPE_LABELS,
   formatDateVnDayMonth,
   formatDateVnNumeric,
-  formatTimeShort,
-  MILESTONE_TYPE_BADGE_CLASS,
-  MILESTONE_TYPE_LABELS,
-  SESSION_TYPE_BADGE_CLASS,
-  SESSION_TYPE_LABELS,
 } from "@/components/academic/academic-labels";
 import { MilestoneModal } from "@/components/academic/MilestoneModal";
 import {
@@ -44,7 +32,13 @@ import {
   ScheduleFormModal,
   type ScheduleFormValues,
 } from "@/components/academic/ScheduleFormModal";
-import { Badge } from "@/components/ui/badge";
+import {
+  parseTimeMinutes,
+  TimetableCalendarView,
+  TimetableLiveBanner,
+  type TimetableMilestoneEntry,
+  type TimetableViewMode,
+} from "@/components/academic/TimetableBoard";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Select } from "@/components/ui/select";
@@ -63,254 +57,8 @@ import {
   getVnDateString,
   getWeekDates,
   type CurrentVnTimeInfo,
-  type DashboardScheduleItem,
 } from "@/lib/timetable";
-import { cn, getCourseColorToken } from "@/lib/utils";
 import type { Course, CourseMilestone } from "@/types/database";
-
-type ViewMode = "week" | "day";
-
-const AXIS_START_HOUR = 6;
-const AXIS_END_HOUR = 21;
-const AXIS_START_MIN = AXIS_START_HOUR * 60;
-const AXIS_END_MIN = AXIS_END_HOUR * 60;
-const HOUR_HEIGHT_PX = 56;
-const PX_PER_MIN = HOUR_HEIGHT_PX / 60;
-const TOTAL_AXIS_HEIGHT_PX = (AXIS_END_HOUR - AXIS_START_HOUR) * HOUR_HEIGHT_PX;
-const AXIS_HOURS = Array.from(
-  { length: AXIS_END_HOUR - AXIS_START_HOUR + 1 },
-  (_, i) => AXIS_START_HOUR + i
-);
-
-function parseTimeMinutes(timeStr: string): number {
-  const match = /^(\d{1,2}):(\d{2})/.exec(timeStr.trim());
-  if (!match) return 0;
-  return Number(match[1]) * 60 + Number(match[2]);
-}
-
-function formatDurationMinutes(mins: number): string {
-  if (mins <= 1) return "1 phút";
-  if (mins < 60) return `${mins} phút`;
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  return m === 0 ? `${h} giờ` : `${h} giờ ${m} phút`;
-}
-
-function isValidHttpUrl(value: string | null | undefined): value is string {
-  if (!value) return false;
-  try {
-    const url = new URL(value);
-    return url.protocol === "http:" || url.protocol === "https:";
-  } catch {
-    return false;
-  }
-}
-
-function toSelectedSession(
-  item: DashboardScheduleItem,
-  date: string
-): SelectedTimetableSession {
-  return {
-    date,
-    schedule: item.schedule,
-    course: item.course,
-    exception: item.exception,
-    effectiveRoom: item.effectiveRoom,
-    effectiveStartTime: item.effectiveStartTime,
-    effectiveEndTime: item.effectiveEndTime,
-    isCancelled: item.isCancelled,
-    effectiveDeliveryMode: item.effectiveDeliveryMode,
-    effectiveMeetingUrl: item.effectiveMeetingUrl,
-    effectiveMeetingPlatform: item.effectiveMeetingPlatform,
-  };
-}
-
-interface PositionedSession {
-  item: DashboardScheduleItem;
-  startMin: number;
-  endMin: number;
-  topPx: number;
-  heightPx: number;
-  lane: number;
-  totalLanes: number;
-}
-
-/**
- * Computes non-overlapping vertical & horizontal lane positions for sessions in a day column.
- */
-function layoutOverlappingSessions(items: DashboardScheduleItem[]): PositionedSession[] {
-  if (items.length === 0) return [];
-
-  const sorted = items
-    .map((item) => {
-      const rawStart = parseTimeMinutes(item.effectiveStartTime);
-      const rawEnd = parseTimeMinutes(item.effectiveEndTime);
-      const clampedStart = Math.max(AXIS_START_MIN, Math.min(AXIS_END_MIN - 30, rawStart));
-      const clampedEnd = Math.max(clampedStart + 30, Math.min(AXIS_END_MIN, rawEnd));
-      return { item, startMin: clampedStart, endMin: clampedEnd };
-    })
-    .sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
-
-  // Connected overlap clusters
-  const clusters: Array<typeof sorted> = [];
-  let currentCluster: typeof sorted = [];
-  let clusterEnd = -1;
-
-  for (const entry of sorted) {
-    if (currentCluster.length === 0 || entry.startMin < clusterEnd) {
-      currentCluster.push(entry);
-      clusterEnd = Math.max(clusterEnd, entry.endMin);
-    } else {
-      clusters.push(currentCluster);
-      currentCluster = [entry];
-      clusterEnd = entry.endMin;
-    }
-  }
-  if (currentCluster.length > 0) {
-    clusters.push(currentCluster);
-  }
-
-  const positioned: PositionedSession[] = [];
-
-  for (const cluster of clusters) {
-    const laneEndTimes: number[] = [];
-    const assigned: Array<{ entry: (typeof sorted)[number]; lane: number }> = [];
-
-    for (const entry of cluster) {
-      let laneIndex = laneEndTimes.findIndex((endT) => endT <= entry.startMin);
-      if (laneIndex === -1) {
-        laneIndex = laneEndTimes.length;
-        laneEndTimes.push(entry.endMin);
-      } else {
-        laneEndTimes[laneIndex] = entry.endMin;
-      }
-      assigned.push({ entry, lane: laneIndex });
-    }
-
-    const totalLanes = Math.max(1, laneEndTimes.length);
-    for (const { entry, lane } of assigned) {
-      const topPx = (entry.startMin - AXIS_START_MIN) * PX_PER_MIN;
-      const heightPx = Math.max(46, (entry.endMin - entry.startMin) * PX_PER_MIN);
-      positioned.push({
-        item: entry.item,
-        startMin: entry.startMin,
-        endMin: entry.endMin,
-        topPx,
-        heightPx,
-        lane,
-        totalLanes,
-      });
-    }
-  }
-
-  return positioned;
-}
-
-function SessionPillCard({
-  item,
-  date,
-  onClick,
-}: {
-  item: DashboardScheduleItem;
-  date: string;
-  onClick: (session: SelectedTimetableSession) => void;
-}) {
-  const token = getCourseColorToken(item.course.color_token);
-  const exceptionType = item.exception?.exception_type ?? null;
-  const isOnline = item.effectiveDeliveryMode === "online";
-  const onlineUrl = isValidHttpUrl(item.effectiveMeetingUrl) ? item.effectiveMeetingUrl : null;
-
-  return (
-    <div
-      className={cn(
-        "relative overflow-hidden rounded-2xl border p-3 pl-4 shadow-sm ring-1 ring-black/5 transition-all hover:shadow-md dark:ring-white/10",
-        item.isCancelled
-          ? "border-border/80 bg-muted/50 opacity-75"
-          : cn(token.bg, token.border)
-      )}
-    >
-      {!item.isCancelled && (
-        <span aria-hidden="true" className={cn("absolute inset-y-0 left-0 w-1.5", token.dot)} />
-      )}
-      <button
-        type="button"
-        onClick={() => onClick(toSelectedSession(item, date))}
-        className="w-full min-h-[44px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-1">
-          <span className="inline-flex items-center gap-1 font-mono text-[13px] font-semibold tabular-nums text-foreground/90">
-            <Clock className="h-3.5 w-3.5 shrink-0" />
-            {formatTimeShort(item.effectiveStartTime)}–{formatTimeShort(item.effectiveEndTime)}
-          </span>
-          <div className="flex flex-wrap items-center gap-1">
-            {isOnline && (
-              <Badge
-                variant="secondary"
-                className="border-sky-300 bg-sky-100/90 px-2 py-0.5 text-xs text-sky-900 dark:border-sky-800 dark:bg-sky-950/70 dark:text-sky-200"
-              >
-                <Globe className="h-3 w-3" />
-                Online
-              </Badge>
-            )}
-            {exceptionType && (
-              <Badge
-                variant={item.isCancelled ? "destructive" : "warning"}
-                className="px-2 py-0.5 text-[12px]"
-              >
-                {EXCEPTION_TYPE_LABELS[exceptionType]}
-              </Badge>
-            )}
-          </div>
-        </div>
-
-        <p
-          className={cn(
-            "mt-1.5 font-heading text-[15px] font-bold leading-snug text-foreground",
-            item.isCancelled && "line-through"
-          )}
-        >
-          {item.course.emoji} {item.course.name}
-        </p>
-
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          <span
-            className={cn(
-              "rounded-full border px-2 py-0.5 text-[12px] font-semibold",
-              SESSION_TYPE_BADGE_CLASS[item.schedule.session_type]
-            )}
-          >
-            {SESSION_TYPE_LABELS[item.schedule.session_type]}
-          </span>
-          {isOnline ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-card/85 px-2.5 py-0.5 text-[12px] font-medium text-foreground shadow-sm">
-              <Globe className="h-3 w-3 shrink-0 text-sky-600" />
-              {item.effectiveMeetingPlatform || "Học trực tuyến"}
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 rounded-full bg-card/85 px-2.5 py-0.5 text-[12px] font-medium text-foreground shadow-sm">
-              <MapPin className="h-3 w-3 shrink-0" />
-              {item.effectiveRoom || "Chưa ghi phòng"}
-            </span>
-          )}
-        </div>
-      </button>
-
-      {isOnline && onlineUrl && !item.isCancelled && (
-        <div className="mt-2.5 flex justify-end border-t border-border/40 pt-2">
-          <a
-            href={onlineUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-sky-700"
-          >
-            <ExternalLink className="h-3.5 w-3.5" />
-            Vào lớp Online
-          </a>
-        </div>
-      )}
-    </div>
-  );
-}
 
 export default function TimetablePage() {
   const queryClient = useQueryClient();
@@ -321,7 +69,7 @@ export default function TimetablePage() {
   const [selectedSemesterId, setSelectedSemesterId] = useState<string>("");
   const [anchorDate, setAnchorDate] = useState<string>(() => getVnDateString(0));
   const [selectedDate, setSelectedDate] = useState<string>(() => getVnDateString(0));
-  const [viewMode, setViewMode] = useState<ViewMode>("week");
+  const [viewMode, setViewMode] = useState<TimetableViewMode>("week");
 
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const addMenuRef = useRef<HTMLDivElement | null>(null);
@@ -361,7 +109,7 @@ export default function TimetablePage() {
     return () => window.clearInterval(timer);
   }, []);
 
-  // Responsive default: Day view on < 1024px (iPad Mini 7 / Mobile), Time-Axis Week view on >= 1024px
+  // Responsive default: Day view on < 1024px, Time-Axis Week view on >= 1024px
   useEffect(() => {
     if (typeof window !== "undefined" && window.innerWidth < 1024) {
       setViewMode("day");
@@ -454,10 +202,7 @@ export default function TimetablePage() {
   }, [timetable?.courses]);
 
   const milestonesByDate = useMemo(() => {
-    const map = new Map<
-      string,
-      Array<{ milestone: CourseMilestone; course: Course; timeLabel: string }>
-    >();
+    const map = new Map<string, TimetableMilestoneEntry[]>();
     for (const milestone of timetable?.milestones ?? []) {
       const course = courseMap.get(milestone.course_id);
       const vnParts = getVnDateAndTimeFromIso(milestone.due_at);
@@ -513,15 +258,6 @@ export default function TimetablePage() {
     );
   }, [expandedWeek, selectedDate, todayVn]);
 
-  const weekHasMilestones = useMemo(
-    () => expandedWeek.some((day) => (milestonesByDate.get(day.date)?.length ?? 0) > 0),
-    [expandedWeek, milestonesByDate]
-  );
-
-  const activeDayMilestones = activeDayEntry
-    ? (milestonesByDate.get(activeDayEntry.date) ?? [])
-    : [];
-
   const shiftWeek = (offsetDays: number) => {
     const nextAnchor = addDaysVn(anchorDate, offsetDays);
     setAnchorDate(nextAnchor);
@@ -538,9 +274,10 @@ export default function TimetablePage() {
     setSessionModalOpen(true);
   };
 
-  const showLiveTimeLine =
-    vnNow.totalMinutes >= AXIS_START_MIN && vnNow.totalMinutes <= AXIS_END_MIN;
-  const liveTimeTopPx = (vnNow.totalMinutes - AXIS_START_MIN) * PX_PER_MIN;
+  const handleOpenMilestone = (entry: TimetableMilestoneEntry) => {
+    setEditingMilestone(entry.milestone);
+    setMilestoneModalOpen(true);
+  };
 
   return (
     <div className="space-y-6">
@@ -640,80 +377,14 @@ export default function TimetablePage() {
         </div>
 
         {/* Live Session Banner (Current / Next Session) */}
-        {(currentSession || nextSession) && (
-          <div className="mt-4 flex flex-col gap-2.5 rounded-2xl border border-primary/25 bg-primary/5 p-3.5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="space-y-1">
-              {currentSession && (
-                <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-2.5 py-0.5 text-xs font-semibold text-white">
-                    <Radio className="h-3.5 w-3.5 animate-pulse" />
-                    Đang trong tiết
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenSession(toSelectedSession(currentSession, todayVn))}
-                    className="font-heading font-bold text-foreground hover:text-primary hover:underline text-left"
-                  >
-                    {currentSession.course.emoji} {currentSession.course.name}
-                  </button>
-                  <span className="font-mono text-xs font-semibold text-rose-700 dark:text-rose-300 tabular-nums">
-                    (còn {formatDurationMinutes(currentRemainingMinutes ?? 1)})
-                  </span>
-                  {currentSession.effectiveRoom && currentSession.effectiveDeliveryMode !== "online" && (
-                    <span className="text-xs text-muted-foreground">
-                      · {currentSession.effectiveRoom}
-                    </span>
-                  )}
-                </div>
-              )}
-
-              {nextSession && (
-                <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <Badge variant="secondary">Sắp vào tiết</Badge>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenSession(toSelectedSession(nextSession, todayVn))}
-                    className="font-heading font-semibold text-foreground hover:text-primary hover:underline text-left"
-                  >
-                    {nextSession.course.emoji} {nextSession.course.name}
-                  </button>
-                  <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                    lúc {formatTimeShort(nextSession.effectiveStartTime)} — còn{" "}
-                    {formatDurationMinutes(minutesUntilNext ?? 0)}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {currentSession?.effectiveDeliveryMode === "online" &&
-                isValidHttpUrl(currentSession.effectiveMeetingUrl) && (
-                  <a
-                    href={currentSession.effectiveMeetingUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-sky-700"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    Vào lớp Online
-                  </a>
-                )}
-              {!currentSession &&
-                nextSession?.effectiveDeliveryMode === "online" &&
-                isValidHttpUrl(nextSession.effectiveMeetingUrl) && (
-                  <a
-                    href={nextSession.effectiveMeetingUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-sky-700"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    Vào lớp Online
-                  </a>
-                )}
-            </div>
-          </div>
-        )}
+        <TimetableLiveBanner
+          currentSession={currentSession}
+          nextSession={nextSession}
+          minutesUntilNext={minutesUntilNext}
+          currentRemainingMinutes={currentRemainingMinutes}
+          todayVn={todayVn}
+          onSelectSession={handleOpenSession}
+        />
 
         {/* Week Navigation + Single View Toggle */}
         <div className="mt-5 flex items-center justify-between gap-3 border-t border-border pt-4">
@@ -815,434 +486,18 @@ export default function TimetablePage() {
             <Skeleton key={idx} className="h-52 w-full rounded-2xl" />
           ))}
         </div>
-      ) : viewMode === "week" ? (
-        /* Time-Axis Weekly Calendar (06:00 - 21:00) */
-        <section
-          aria-label="Thời khóa biểu tuần theo trục giờ"
-          className="overflow-x-auto rounded-2xl border border-border bg-card shadow-sm"
-        >
-          <div className="min-w-[880px]">
-            {/* Sticky Day Column Headers */}
-            <div className="flex border-b border-border bg-card/95">
-              <div className="flex w-16 shrink-0 items-center justify-center border-r border-border py-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Giờ
-              </div>
-              <div className="grid flex-1 grid-cols-7 divide-x divide-border">
-                {expandedWeek.map((day) => {
-                  const isToday = day.date === todayVn;
-                  return (
-                    <div
-                      key={day.date}
-                      className={cn(
-                        "flex items-center justify-between gap-1 px-2.5 py-2.5",
-                        isToday && "bg-primary/10"
-                      )}
-                    >
-                      <div>
-                        <p
-                          className={cn(
-                            "font-heading text-xs font-bold",
-                            isToday ? "text-primary" : "text-foreground"
-                          )}
-                        >
-                          {DAY_OF_WEEK_LABELS[day.dayOfWeek]}
-                        </p>
-                        <p className="font-mono text-xs text-muted-foreground tabular-nums">
-                          {formatDateVnDayMonth(day.date)}
-                        </p>
-                      </div>
-                      {isToday && (
-                        <Badge variant="default" className="px-1.5 py-0.5 text-[12px]">
-                          Hôm nay
-                        </Badge>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Pinned Exam / Milestone Strip */}
-            {weekHasMilestones && (
-              <div className="flex border-b border-border bg-rose-50/35 dark:bg-rose-950/15">
-                <div className="flex w-16 shrink-0 flex-col items-center justify-center gap-0.5 border-r border-border bg-rose-50/60 py-2 text-[11px] font-bold uppercase tracking-wide text-rose-700 dark:bg-rose-950/30 dark:text-rose-300">
-                  <CalendarClock className="h-3.5 w-3.5" />
-                  Thi
-                </div>
-                <div className="grid flex-1 grid-cols-7 divide-x divide-border">
-                  {expandedWeek.map((day) => {
-                    const dayMilestones = milestonesByDate.get(day.date) ?? [];
-                    const isToday = day.date === todayVn;
-                    return (
-                      <div
-                        key={`ms-${day.date}`}
-                        className={cn(
-                          "flex flex-col gap-1 p-1.5",
-                          isToday && "bg-primary/[0.04]"
-                        )}
-                      >
-                        {dayMilestones.map(({ milestone, course, timeLabel }) => (
-                          <button
-                            key={milestone.id}
-                            type="button"
-                            onClick={() => {
-                              setEditingMilestone(milestone);
-                              setMilestoneModalOpen(true);
-                            }}
-                            title={`${timeLabel} · ${milestone.title} (${course.name})`}
-                            className={cn(
-                              "flex w-full flex-col items-start rounded-lg border px-2 py-1 text-left shadow-xs transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                              MILESTONE_TYPE_BADGE_CLASS[milestone.milestone_type],
-                              milestone.is_done && "line-through opacity-60"
-                            )}
-                          >
-                            <span className="font-mono text-[11px] font-semibold tabular-nums opacity-85">
-                              {timeLabel}
-                            </span>
-                            <span className="line-clamp-2 w-full font-heading text-[12px] font-bold leading-tight">
-                              {milestone.title}
-                            </span>
-                            <span className="w-full truncate text-[11px] opacity-85">
-                              {course.emoji} {course.name}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Time Axis Body */}
-            <div className="relative flex" style={{ height: `${TOTAL_AXIS_HEIGHT_PX}px` }}>
-              {/* Left Time Gutter */}
-              <div className="relative w-16 shrink-0 border-r border-border bg-muted/20">
-                {AXIS_HOURS.map((hour, idx) => {
-                  const topPx = idx * HOUR_HEIGHT_PX;
-                  const isLast = idx === AXIS_HOURS.length - 1;
-                  return (
-                    <div
-                      key={hour}
-                      style={{ top: `${topPx}px` }}
-                      className={cn(
-                        "absolute right-2 -translate-y-1/2 font-mono text-xs font-medium text-muted-foreground tabular-nums",
-                        idx === 0 && "translate-y-1",
-                        isLast && "-translate-y-full pb-1"
-                      )}
-                    >
-                      {String(hour).padStart(2, "0")}:00
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* 7 Day Columns Grid */}
-              <div className="relative grid flex-1 grid-cols-7 divide-x divide-border">
-                {/* Horizontal Hourly Gridlines */}
-                <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-                  {AXIS_HOURS.slice(0, -1).map((hour, idx) => (
-                    <div
-                      key={hour}
-                      style={{ top: `${idx * HOUR_HEIGHT_PX}px`, height: `${HOUR_HEIGHT_PX}px` }}
-                      className="absolute left-0 right-0 border-b border-border/55"
-                    />
-                  ))}
-                </div>
-
-                {/* Faint Full-Width Current Time Line */}
-                {showLiveTimeLine && (
-                  <div
-                    aria-hidden="true"
-                    style={{ top: `${liveTimeTopPx}px` }}
-                    className="pointer-events-none absolute left-0 right-0 z-20 border-t border-rose-500/35"
-                  />
-                )}
-
-                {expandedWeek.map((day) => {
-                  const isToday = day.date === todayVn;
-                  const positioned = layoutOverlappingSessions(day.items);
-
-                  return (
-                    <div
-                      key={day.date}
-                      className={cn("relative h-full", isToday && "bg-primary/[0.03]")}
-                    >
-                      {/* Bold Current Time Indicator inside Today's column */}
-                      {isToday && showLiveTimeLine && (
-                        <div
-                          aria-label={`Giờ hiện tại ${vnNow.timeLabel}`}
-                          style={{ top: `${liveTimeTopPx}px` }}
-                          className="pointer-events-none absolute left-0 right-0 z-30 flex items-center"
-                        >
-                          <span className="relative -ml-1.5 flex h-3 w-3 shrink-0 items-center justify-center">
-                            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-500 opacity-75" />
-                            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-rose-600" />
-                          </span>
-                          <div className="h-[2px] flex-1 bg-rose-600" />
-                          <span className="mr-1 rounded-full bg-rose-600 px-1.5 py-0.5 font-mono text-[12px] font-bold text-white shadow-sm tabular-nums">
-                            {vnNow.timeLabel}
-                          </span>
-                        </div>
-                      )}
-
-                      {positioned.map(({ item, topPx, heightPx, lane, totalLanes }) => {
-                        const token = getCourseColorToken(item.course.color_token);
-                        const exceptionType = item.exception?.exception_type ?? null;
-                        const isOnline = item.effectiveDeliveryMode === "online";
-                        const onlineUrl = isValidHttpUrl(item.effectiveMeetingUrl)
-                          ? item.effectiveMeetingUrl
-                          : null;
-                        const widthPct = 100 / totalLanes;
-                        const leftPct = lane * widthPct;
-                        const isCompact = heightPx < 76;
-
-                        return (
-                          <div
-                            key={`${day.date}-${item.schedule.id}-${item.effectiveStartTime}`}
-                            style={{
-                              top: `${topPx + 2}px`,
-                              height: `${Math.max(42, heightPx - 4)}px`,
-                              left: `calc(${leftPct}% + 3px)`,
-                              width: `calc(${widthPct}% - 6px)`,
-                            }}
-                            className={cn(
-                              "absolute z-10 flex flex-col justify-between overflow-hidden rounded-xl border p-1.5 pl-2.5 shadow-sm ring-1 ring-black/10 transition-shadow hover:z-20 hover:shadow-md dark:ring-white/15",
-                              item.isCancelled
-                                ? "border-border/80 bg-muted/75 opacity-75"
-                                : cn(token.bg, token.border)
-                            )}
-                          >
-                            {!item.isCancelled && (
-                              <span
-                                aria-hidden="true"
-                                className={cn("absolute inset-y-0 left-0 w-1", token.dot)}
-                              />
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => handleOpenSession(toSelectedSession(item, day.date))}
-                              className="flex min-h-0 flex-1 flex-col items-start overflow-hidden rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            >
-                              <div className="flex w-full items-center justify-between gap-1">
-                                <span className="truncate font-mono text-[12px] font-semibold tabular-nums text-foreground/85">
-                                  {formatTimeShort(item.effectiveStartTime)}–
-                                  {formatTimeShort(item.effectiveEndTime)}
-                                </span>
-                                <div className="flex shrink-0 items-center gap-1">
-                                  {isOnline && (
-                                    <span className="inline-flex items-center gap-0.5 rounded bg-sky-600/15 px-1 py-0.5 text-[12px] font-bold text-sky-800 dark:bg-sky-900/60 dark:text-sky-200">
-                                      <Globe className="h-2.5 w-2.5" />
-                                      Online
-                                    </span>
-                                  )}
-                                  {exceptionType && (
-                                    <span
-                                      className={cn(
-                                        "rounded px-1 py-0.5 text-[12px] font-bold",
-                                        item.isCancelled
-                                          ? "bg-destructive/15 text-destructive"
-                                          : "bg-amber-200/80 text-amber-950 dark:bg-amber-900/70 dark:text-amber-100"
-                                      )}
-                                    >
-                                      {EXCEPTION_TYPE_LABELS[exceptionType]}
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-
-                              <p
-                                className={cn(
-                                  "mt-0.5 line-clamp-2 w-full font-heading text-[12px] font-bold leading-tight text-foreground",
-                                  item.isCancelled && "line-through"
-                                )}
-                              >
-                                {item.course.emoji} {item.course.name}
-                              </p>
-
-                              {!isCompact && !(isOnline && onlineUrl && heightPx < 120) && (
-                                <p className="mt-auto w-full truncate text-xs text-muted-foreground">
-                                  {isOnline
-                                    ? item.effectiveMeetingPlatform || "Trực tuyến"
-                                    : item.effectiveRoom || "Chưa ghi phòng"}
-                                </p>
-                              )}
-                            </button>
-
-                            {isOnline && onlineUrl && !item.isCancelled && (
-                              <a
-                                href={onlineUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                onClick={(e) => e.stopPropagation()}
-                                aria-label={`Vào lớp Online môn ${item.course.name}`}
-                                className="mt-1 inline-flex w-full shrink-0 items-center justify-center gap-1 truncate rounded-lg bg-sky-600 px-1.5 py-0.5 text-[12px] font-semibold text-white transition-colors hover:bg-sky-700"
-                              >
-                                <ExternalLink className="h-2.5 w-2.5 shrink-0" />
-                                <span className="truncate">Vào lớp Online</span>
-                              </a>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        </section>
       ) : (
-        /* Day View (Default on Mobile / iPad Mini 7 < 1024px) */
-        <section aria-label="Thời khóa biểu theo ngày" className="space-y-4">
-          {/* 7-day selector strip */}
-          <div className="grid grid-cols-7 gap-1 rounded-2xl border border-border bg-card p-1.5 shadow-sm sm:gap-1.5 sm:p-2">
-            {expandedWeek.map((day) => {
-              const isSelected = activeDayEntry?.date === day.date;
-              const isToday = day.date === todayVn;
-              const hasSessions = day.items.length > 0;
-              const hasMilestones = (milestonesByDate.get(day.date)?.length ?? 0) > 0;
-              const shortDate = formatDateVnDayMonth(day.date);
-              const dayOnly = shortDate.split("/")[0] ?? shortDate;
-              return (
-                <button
-                  key={day.date}
-                  type="button"
-                  onClick={() => setSelectedDate(day.date)}
-                  aria-pressed={isSelected}
-                  className={cn(
-                    "flex min-h-[56px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    isSelected
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : isToday
-                        ? "bg-primary/10 text-primary hover:bg-primary/15"
-                        : "text-foreground hover:bg-muted"
-                  )}
-                >
-                  <span className="text-xs font-semibold">
-                    {DAY_OF_WEEK_SHORT[day.dayOfWeek]}
-                  </span>
-                  <span className="font-mono text-xs tabular-nums">
-                    <span className="sm:hidden">{dayOnly}</span>
-                    <span className="hidden sm:inline">{shortDate}</span>
-                  </span>
-                  <span className="flex h-1.5 items-center justify-center gap-1">
-                    {hasSessions && (
-                      <span
-                        className={cn(
-                          "h-1.5 w-1.5 rounded-full",
-                          isSelected ? "bg-primary-foreground" : "bg-primary"
-                        )}
-                      />
-                    )}
-                    {hasMilestones && (
-                      <span
-                        className={cn(
-                          "h-1.5 w-1.5 rounded-full",
-                          isSelected ? "bg-amber-200" : "bg-rose-500"
-                        )}
-                      />
-                    )}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {activeDayEntry && (
-            <Card>
-              <CardContent className="space-y-4 p-4 sm:p-6">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-                  <div>
-                    <h2 className="font-heading text-lg font-bold text-foreground">
-                      {DAY_OF_WEEK_LABELS[activeDayEntry.dayOfWeek]} ·{" "}
-                      {formatDateVnNumeric(activeDayEntry.date)}
-                    </h2>
-                    <p className="text-xs text-muted-foreground">
-                      {activeDayMilestones.length > 0 && activeDayEntry.items.length > 0
-                        ? `${activeDayEntry.items.length} buổi học · ${activeDayMilestones.length} lịch thi`
-                        : activeDayMilestones.length > 0
-                          ? `${activeDayMilestones.length} lịch thi`
-                          : `${activeDayEntry.items.length} buổi học được lên lịch`}
-                    </p>
-                  </div>
-                  {activeDayEntry.date === todayVn && <Badge variant="default">Hôm nay</Badge>}
-                </div>
-
-                {activeDayMilestones.length > 0 && (
-                  <div className="space-y-2.5">
-                    {activeDayMilestones.map(({ milestone, course, timeLabel }) => (
-                      <button
-                        key={milestone.id}
-                        type="button"
-                        onClick={() => {
-                          setEditingMilestone(milestone);
-                          setMilestoneModalOpen(true);
-                        }}
-                        className={cn(
-                          "flex w-full flex-col gap-1.5 rounded-2xl border border-l-4 border-l-rose-500 p-3.5 text-left shadow-sm transition-shadow hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                          MILESTONE_TYPE_BADGE_CLASS[milestone.milestone_type],
-                          milestone.is_done && "opacity-65"
-                        )}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1 font-mono text-[13px] font-semibold tabular-nums">
-                            <CalendarClock className="h-3.5 w-3.5 shrink-0" />
-                            {timeLabel}
-                          </span>
-                          <span className="rounded-full bg-card/85 px-2.5 py-0.5 text-[12px] font-semibold text-foreground shadow-xs">
-                            {MILESTONE_TYPE_LABELS[milestone.milestone_type]}
-                          </span>
-                        </div>
-                        <p
-                          className={cn(
-                            "font-heading text-[15px] font-bold leading-snug",
-                            milestone.is_done && "line-through"
-                          )}
-                        >
-                          {milestone.title}
-                        </p>
-                        <div className="flex flex-wrap items-center gap-2 text-xs font-medium opacity-90">
-                          <span>
-                            {course.emoji} {course.name}
-                          </span>
-                          {milestone.location && (
-                            <span className="inline-flex items-center gap-1">
-                              <MapPin className="h-3 w-3 shrink-0" />
-                              {milestone.location}
-                            </span>
-                          )}
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {activeDayMilestones.length === 0 && activeDayEntry.items.length === 0 ? (
-                  <div className="space-y-2 rounded-2xl border border-dashed border-border bg-muted/30 p-8 text-center">
-                    <p className="font-heading text-sm font-semibold text-foreground">
-                      Không có lịch học hoặc lịch thi trong ngày này
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      Chọn ngày khác phía trên hoặc bấm + Thêm.
-                    </p>
-                  </div>
-                ) : activeDayEntry.items.length > 0 ? (
-                  <div className="space-y-3">
-                    {activeDayEntry.items.map((item) => (
-                      <SessionPillCard
-                        key={`${activeDayEntry.date}-${item.schedule.id}-${item.effectiveStartTime}`}
-                        item={item}
-                        date={activeDayEntry.date}
-                        onClick={handleOpenSession}
-                      />
-                    ))}
-                  </div>
-                ) : null}
-              </CardContent>
-            </Card>
-          )}
-        </section>
+        <TimetableCalendarView
+          viewMode={viewMode}
+          expandedWeek={expandedWeek}
+          milestonesByDate={milestonesByDate}
+          todayVn={todayVn}
+          vnNow={vnNow}
+          activeDayEntry={activeDayEntry}
+          onSelectDate={setSelectedDate}
+          onSelectSession={handleOpenSession}
+          onSelectMilestone={handleOpenMilestone}
+        />
       )}
 
       {/* Add Schedule Modal */}

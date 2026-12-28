@@ -11,13 +11,21 @@ const PUBLIC_EXACT_PATHS = new Set([
   "/auth/callback",
   "/icon.png",
   "/api/cron/daily-notify",
+  "/admin/timetable",
   "/manifest.json",
   "/sw.js",
   "/sample-textbook.pdf",
   "/pdf.worker.min.mjs",
 ]);
 
-const PUBLIC_PREFIXES = ["/icons/", "/mascots/", "/_next/", "/mathlive/"];
+const PUBLIC_PREFIXES = [
+  "/icons/",
+  "/mascots/",
+  "/_next/",
+  "/mathlive/",
+  "/admin/timetable/",
+  "/api/admin/timetable/",
+];
 
 function isPublicPath(pathname: string): boolean {
   if (PUBLIC_EXACT_PATHS.has(pathname)) {
