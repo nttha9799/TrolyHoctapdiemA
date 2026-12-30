@@ -61,7 +61,7 @@ export const metadata: Metadata = {
   },
 };
 
-const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('studyos-theme')||'system';var d=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);var r=document.documentElement;r.classList.toggle('dark',d);r.classList.toggle('light',!d);var m=document.querySelector('meta[name="color-scheme"]');if(m){m.setAttribute('content',d?'dark':'light');}var rm=localStorage.getItem('tha_reduce_motion')||'auto';var sysRm=window.matchMedia('(prefers-reduced-motion: reduce)').matches;r.dataset.reduceMotion=(rm==='on'||(rm==='auto'&&sysRm))?'true':'false';}catch(e){}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('studyos-theme')||'system';var d=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);var st=localStorage.getItem('tha_seasonal_theme');var s=(st==='default'?'default':'noel');var r=document.documentElement;r.classList.toggle('dark',d);r.classList.toggle('light',!d);r.dataset.seasonalTheme=s;var m=document.querySelector('meta[name="color-scheme"]');if(m){m.setAttribute('content',d?'dark':'light');}var tc=document.querySelector('meta[name="theme-color"]');if(tc){tc.setAttribute('content',s==='noel'?(d?'#0f1915':'#b91c3c'):(d?'#141519':'#D95E8B'));}var rm=localStorage.getItem('tha_reduce_motion')||'auto';var sysRm=window.matchMedia('(prefers-reduced-motion: reduce)').matches;r.dataset.reduceMotion=(rm==='on'||(rm==='auto'&&sysRm))?'true':'false';}catch(e){}})();`;
 
 export default function RootLayout({
   children,
@@ -71,6 +71,7 @@ export default function RootLayout({
   return (
     <html
       lang="vi"
+      data-seasonal-theme="noel"
       suppressHydrationWarning
       className={cn(
         nunito.variable,
@@ -80,7 +81,7 @@ export default function RootLayout({
     >
       <head>
         <meta name="color-scheme" content="light dark" />
-        <meta name="theme-color" content="#D95E8B" />
+        <meta name="theme-color" content="#b91c3c" />
         <link rel="icon" href="/icons/favicon.ico?v=2" sizes="any" />
         <link rel="icon" href="/icons/favicon-32x32.png?v=2" sizes="32x32" type="image/png" />
         <link rel="manifest" href="/manifest.json" />

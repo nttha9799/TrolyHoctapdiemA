@@ -28,6 +28,7 @@ import {
   Save,
   ShieldCheck,
   Smartphone,
+  Snowflake,
   Sparkles,
   Sun,
   Trash2,
@@ -153,7 +154,7 @@ function SettingsPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
-  const { theme, resolvedTheme, setTheme } = useTheme();
+  const { theme, resolvedTheme, setTheme, seasonalTheme, setSeasonalTheme } = useTheme();
   const {
     soundEnabled,
     setSoundEnabled,
@@ -1015,11 +1016,32 @@ function SettingsPageInner() {
                     <Icon className={cn("h-4 w-4", selected && "text-primary")} />
                     <div className="mt-2">
                       <p className="text-[15px] font-semibold text-foreground">{option.label}</p>
-                      <p className="text-[13px] text-muted-foreground">{option.description}</p>
+                      <p className="text-[13px] text-muted-foreground">
+                        {option.value === "light" && seasonalTheme === "noel"
+                          ? "Nền tuyết sáng dịu mắt"
+                          : option.description}
+                      </p>
                     </div>
                   </button>
                 );
               })}
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-background/60 p-3.5">
+              <div className="min-w-0 space-y-0.5">
+                <p className="flex items-center gap-2 font-heading text-[15px] font-bold text-foreground">
+                  <Snowflake className="h-4 w-4 shrink-0 text-primary" />
+                  Chủ đề Giáng sinh (Noel)
+                </p>
+                <p className="text-[13px] text-muted-foreground">
+                  Bảng màu Noel (Sáng &amp; Tối) kèm tuyết rơi nhẹ, tự ẩn trong Workspace và lúc đang thi.
+                </p>
+              </div>
+              <Switch
+                checked={seasonalTheme === "noel"}
+                onCheckedChange={(checked) => setSeasonalTheme(checked ? "noel" : "default")}
+                aria-label="Bật chủ đề Giáng sinh (Noel)"
+              />
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 pt-1">

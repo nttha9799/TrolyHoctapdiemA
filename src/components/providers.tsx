@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AlertTriangle, BookmarkCheck, Loader2, Play, Send } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { MascotProvider } from "@/components/mascot/MascotContext";
+import { NoelSnowfall } from "@/components/shared/NoelSnowfall";
 import { StudyTimerProvider } from "@/components/timer/StudyTimerContext";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,14 +34,18 @@ import {
 
 export type ThemeMode = "light" | "dark" | "system";
 export type ResolvedTheme = "light" | "dark";
+export type SeasonalTheme = "default" | "noel";
 
 const THEME_STORAGE_KEY = "studyos-theme";
+export const SEASONAL_THEME_STORAGE_KEY = "tha_seasonal_theme";
 
 interface ThemeContextValue {
   theme: ThemeMode;
   resolvedTheme: ResolvedTheme;
   setTheme: (next: ThemeMode) => void;
   toggleTheme: () => void;
+  seasonalTheme: SeasonalTheme;
+  setSeasonalTheme: (next: SeasonalTheme) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
@@ -83,6 +88,25 @@ const ExamGuardContext = createContext<ExamGuardContextValue | null>(null);
 function getSystemTheme(): ResolvedTheme {
   if (typeof window === "undefined") return "light";
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function applySeasonalThemeToDom(seasonal: SeasonalTheme, resolved: ResolvedTheme) {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  root.dataset.seasonalTheme = seasonal;
+
+  const themeColor =
+    seasonal === "noel"
+      ? resolved === "dark"
+        ? "#0f1915"
+        : "#b91c3c"
+      : resolved === "dark"
+        ? "#141519"
+        : "#D95E8B";
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) {
+    themeMeta.setAttribute("content", themeColor);
+  }
 }
 
 function applyThemeToDom(mode: ThemeMode, resolved: ResolvedTheme) {
@@ -309,6 +333,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   const [theme, setThemeState] = useState<ThemeMode>("system");
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>("light");
+  const [seasonalTheme, setSeasonalThemeState] = useState<SeasonalTheme>("noel");
   const [soundEnabled, setSoundEnabledState] = useState<boolean>(true);
   const [motionPreference, setMotionPreferenceState] = useState<MotionPreference>("auto");
   const [systemPrefersReducedMotion, setSystemPrefersReducedMotion] = useState<boolean>(false);
@@ -470,7 +495,23 @@ export function Providers({ children }: { children: React.ReactNode }) {
     setThemeState(initial);
     setResolvedTheme(nextResolved);
     applyThemeToDom(initial, nextResolved);
+
+    let initialSeasonal: SeasonalTheme = "noel";
+    try {
+      const storedSeasonal = window.localStorage.getItem(SEASONAL_THEME_STORAGE_KEY);
+      if (storedSeasonal === "default" || storedSeasonal === "noel") {
+        initialSeasonal = storedSeasonal;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    setSeasonalThemeState(initialSeasonal);
+    applySeasonalThemeToDom(initialSeasonal, nextResolved);
   }, []);
+
+  useEffect(() => {
+    applySeasonalThemeToDom(seasonalTheme, resolvedTheme);
+  }, [seasonalTheme, resolvedTheme]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -500,6 +541,19 @@ export function Providers({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const setSeasonalTheme = useCallback(
+    (next: SeasonalTheme) => {
+      setSeasonalThemeState(next);
+      applySeasonalThemeToDom(next, resolvedTheme);
+      try {
+        window.localStorage.setItem(SEASONAL_THEME_STORAGE_KEY, next);
+      } catch {
+        // Ignore storage write errors
+      }
+    },
+    [resolvedTheme]
+  );
+
   const toggleTheme = useCallback(() => {
     const next: ThemeMode = resolvedTheme === "dark" ? "light" : "dark";
     setTheme(next);
@@ -511,8 +565,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
       resolvedTheme,
       setTheme,
       toggleTheme,
+      seasonalTheme,
+      setSeasonalTheme,
     }),
-    [theme, resolvedTheme, setTheme, toggleTheme]
+    [theme, resolvedTheme, setTheme, toggleTheme, seasonalTheme, setSeasonalTheme]
   );
 
   return (
@@ -523,6 +579,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
             <MascotProvider>
               <StudyTimerProvider>
                 {children}
+                <NoelSnowfall />
                 <Toaster richColors position="top-right" theme={resolvedTheme} />
               </StudyTimerProvider>
             </MascotProvider>
