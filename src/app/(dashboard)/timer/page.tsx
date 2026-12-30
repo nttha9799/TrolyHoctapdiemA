@@ -115,11 +115,14 @@ export default function StudyTimerPage() {
     },
   });
 
+  const sessionsFromDate = goalDate < rangeFromDate ? goalDate : rangeFromDate;
+  const sessionsToDate = goalDate > todayDate ? goalDate : todayDate;
+
   const { data: sessions = [], isLoading: sessionsLoading } = useQuery<StudySession[]>({
-    queryKey: ["study-sessions", rangeFromDate, todayDate],
+    queryKey: ["study-sessions", sessionsFromDate, sessionsToDate],
     queryFn: async () => {
       const repo = await resolveClientRepository();
-      return repo.listStudySessions(rangeFromDate, todayDate);
+      return repo.listStudySessions(sessionsFromDate, sessionsToDate);
     },
   });
 
@@ -149,15 +152,15 @@ export default function StudyTimerPage() {
     [courses]
   );
 
-  const todaySecondsByCourse = useMemo(() => {
+  const goalDateSecondsByCourse = useMemo(() => {
     const map = new Map<string, number>();
     for (const s of sessions) {
-      if (s.study_date === todayDate && s.phase === "focus") {
+      if (s.study_date === goalDate && s.phase === "focus") {
         map.set(s.course_id, (map.get(s.course_id) ?? 0) + s.actual_seconds);
       }
     }
     return map;
-  }, [sessions, todayDate]);
+  }, [sessions, goalDate]);
 
   const todayTotalMinutes = useMemo(() => {
     let totalSec = 0;
@@ -681,10 +684,11 @@ export default function StudyTimerPage() {
 
                   <div className="grid grid-cols-3 gap-2">
                     <div className="space-y-1">
-                      <label className="text-xs font-semibold text-muted-foreground">
+                      <label htmlFor="pomo-focus-min" className="text-xs font-semibold text-muted-foreground">
                         Học (p)
                       </label>
                       <Input
+                        id="pomo-focus-min"
                         type="number"
                         min={1}
                         max={180}
@@ -700,10 +704,11 @@ export default function StudyTimerPage() {
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-xs font-semibold text-muted-foreground">
+                      <label htmlFor="pomo-short-break-min" className="text-xs font-semibold text-muted-foreground">
                         Nghỉ ngắn
                       </label>
                       <Input
+                        id="pomo-short-break-min"
                         type="number"
                         min={1}
                         max={60}
@@ -719,10 +724,11 @@ export default function StudyTimerPage() {
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-xs font-semibold text-muted-foreground">
+                      <label htmlFor="pomo-long-break-min" className="text-xs font-semibold text-muted-foreground">
                         Nghỉ dài
                       </label>
                       <Input
+                        id="pomo-long-break-min"
                         type="number"
                         min={1}
                         max={90}
@@ -758,10 +764,11 @@ export default function StudyTimerPage() {
                     ))}
                   </div>
                   <div className="space-y-1">
-                    <label className="text-xs font-semibold text-muted-foreground">
+                    <label htmlFor="countdown-custom-min" className="text-xs font-semibold text-muted-foreground">
                       Tự nhập số phút
                     </label>
                     <Input
+                      id="countdown-custom-min"
                       type="number"
                       min={1}
                       max={360}
@@ -822,7 +829,7 @@ export default function StudyTimerPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs font-semibold text-foreground">
+                  <label htmlFor="goal-target-minutes" className="text-xs font-semibold text-foreground">
                     Thời lượng mục tiêu (phút)
                   </label>
                   <div className="flex flex-wrap gap-1.5">
@@ -839,6 +846,7 @@ export default function StudyTimerPage() {
                     ))}
                   </div>
                   <Input
+                    id="goal-target-minutes"
                     type="number"
                     min={5}
                     max={1440}
@@ -884,7 +892,7 @@ export default function StudyTimerPage() {
                     const course = courseMap.get(g.course_id);
                     const token = getCourseColorToken(course?.color_token);
                     const studiedMinutes = Math.round(
-                      (todaySecondsByCourse.get(g.course_id) ?? 0) / 60
+                      (goalDateSecondsByCourse.get(g.course_id) ?? 0) / 60
                     );
                     const pct = Math.min(
                       100,
@@ -950,7 +958,7 @@ export default function StudyTimerPage() {
                             <span>
                               {goalDate === todayDate
                                 ? `Hôm nay: ${formatMinutesLabel(studiedMinutes)} / ${formatMinutesLabel(g.target_minutes)}`
-                                : `Mục tiêu: ${formatMinutesLabel(g.target_minutes)}`}
+                                : `Ngày ${goalDate}: ${formatMinutesLabel(studiedMinutes)} / ${formatMinutesLabel(g.target_minutes)}`}
                             </span>
                             <span>{pct}%</span>
                           </div>

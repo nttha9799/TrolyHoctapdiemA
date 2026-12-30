@@ -2,7 +2,7 @@
 
 import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -120,6 +120,7 @@ const CHAPTER_STATUS_OPTIONS: Array<{ value: ChapterStatus; label: string }> = [
 
 function CourseHubPageInner() {
   const params = useParams<{ courseId: string }>();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const courseId = params?.courseId ?? "";
   const queryClient = useQueryClient();
@@ -145,6 +146,11 @@ function CourseHubPageInner() {
     tabParam === "materials" ? "materials" : "overview"
   );
   const [openChapterMenuId, setOpenChapterMenuId] = useState<string | null>(null);
+
+  const selectHubTab = (nextTab: "overview" | "materials") => {
+    setActiveHubTab(nextTab);
+    router.replace(`/courses/${courseId}?tab=${nextTab}`, { scroll: false });
+  };
 
   useEffect(() => {
     if (tabParam === "materials") {
@@ -574,7 +580,7 @@ function CourseHubPageInner() {
             type="button"
             role="tab"
             aria-selected={activeHubTab === "overview"}
-            onClick={() => setActiveHubTab("overview")}
+            onClick={() => selectHubTab("overview")}
             className={cn(
               "inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-sm font-semibold transition-colors",
               activeHubTab === "overview"
@@ -589,7 +595,7 @@ function CourseHubPageInner() {
             type="button"
             role="tab"
             aria-selected={activeHubTab === "materials"}
-            onClick={() => setActiveHubTab("materials")}
+            onClick={() => selectHubTab("materials")}
             className={cn(
               "inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-sm font-semibold transition-colors",
               activeHubTab === "materials"

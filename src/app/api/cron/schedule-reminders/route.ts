@@ -264,14 +264,18 @@ export async function GET(request: Request) {
   }
 
   // 4. Deduplicate against push_notification_dispatches (tolerant if migration 0012 not applied yet)
+  // Filter by time window instead of passing a huge dispatch_key list on the GET query string (avoids HTTP 414).
   const sentKeySet = new Set<string>();
   let dispatchLogAvailable = true;
+  const dedupLookbackIso = new Date(
+    now.getTime() - 24 * 60 * 60 * 1000
+  ).toISOString();
 
   const { data: dispatchRows, error: dispatchError } = await supabase
     .from("push_notification_dispatches")
     .select("user_id, dispatch_key")
     .in("user_id", activeUserIds)
-    .in("dispatch_key", Array.from(new Set(allCandidateKeys)));
+    .gte("sent_at", dedupLookbackIso);
 
   if (dispatchError) {
     dispatchLogAvailable = false;
@@ -298,90 +302,105 @@ export async function GET(request: Request) {
   let skippedAlreadySent = 0;
   let expiredCleaned = 0;
   const expiredSubIds: string[] = [];
-  const newDispatchRecords: Array<{
-    user_id: string;
-    dispatch_key: string;
-    event_type: "class" | "milestone";
-    scheduled_for: string;
-  }> = [];
+  const candidateEntries = Array.from(candidatesByUser.entries());
+  const BATCH_SIZE = 10;
 
-  for (const [userId, userCandidates] of candidatesByUser.entries()) {
-    const userSubs = pushSubsByUser.get(userId) ?? [];
-    if (userSubs.length === 0) continue;
+  for (let i = 0; i < candidateEntries.length; i += BATCH_SIZE) {
+    const batch = candidateEntries.slice(i, i + BATCH_SIZE);
+    const batchDispatchRecords: Array<{
+      user_id: string;
+      dispatch_key: string;
+      event_type: "class" | "milestone";
+      scheduled_for: string;
+    }> = [];
 
-    for (const candidate of userCandidates) {
-      const compositeKey = `${userId}::${candidate.dispatchKey}`;
-      if (sentKeySet.has(compositeKey)) {
-        skippedAlreadySent += 1;
-        continue;
-      }
+    await Promise.all(
+      batch.map(async ([userId, userCandidates]) => {
+        const userSubs = pushSubsByUser.get(userId) ?? [];
+        if (userSubs.length === 0) return;
 
-      if (!canSendPush) continue;
-
-      const payload = JSON.stringify({
-        title: candidate.title,
-        body: candidate.body,
-        url: candidate.url,
-        tag: candidate.tag,
-      });
-
-      let deliveredToAnyDevice = false;
-
-      await Promise.all(
-        userSubs.map(async (sub) => {
-          try {
-            await webpush.sendNotification(
-              {
-                endpoint: sub.endpoint,
-                keys: {
-                  p256dh: sub.p256dh,
-                  auth: sub.auth,
-                },
-              },
-              payload
-            );
-            notificationsSent += 1;
-            deliveredToAnyDevice = true;
-          } catch (err) {
-            const statusCode =
-              typeof err === "object" &&
-              err !== null &&
-              "statusCode" in err &&
-              typeof (err as { statusCode: unknown }).statusCode === "number"
-                ? (err as { statusCode: number }).statusCode
-                : null;
-
-            if (statusCode === 410 || statusCode === 404) {
-              expiredSubIds.push(sub.id);
-              expiredCleaned += 1;
-            }
+        for (const candidate of userCandidates) {
+          const compositeKey = `${userId}::${candidate.dispatchKey}`;
+          if (sentKeySet.has(compositeKey)) {
+            skippedAlreadySent += 1;
+            continue;
           }
-        })
-      );
 
-      if (deliveredToAnyDevice) {
-        sentKeySet.add(compositeKey);
-        newDispatchRecords.push({
-          user_id: userId,
-          dispatch_key: candidate.dispatchKey,
-          event_type: candidate.eventType,
-          scheduled_for: candidate.scheduledForIso,
+          if (!canSendPush) continue;
+
+          const payload = JSON.stringify({
+            title: candidate.title,
+            body: candidate.body,
+            url: candidate.url,
+            tag: candidate.tag,
+          });
+
+          let deliveredToAnyDevice = false;
+
+          await Promise.all(
+            userSubs.map(async (sub) => {
+              try {
+                await webpush.sendNotification(
+                  {
+                    endpoint: sub.endpoint,
+                    keys: {
+                      p256dh: sub.p256dh,
+                      auth: sub.auth,
+                    },
+                  },
+                  payload
+                );
+                notificationsSent += 1;
+                deliveredToAnyDevice = true;
+              } catch (err) {
+                const statusCode =
+                  typeof err === "object" &&
+                  err !== null &&
+                  "statusCode" in err &&
+                  typeof (err as { statusCode: unknown }).statusCode === "number"
+                    ? (err as { statusCode: number }).statusCode
+                    : null;
+
+                if (statusCode === 410 || statusCode === 404) {
+                  expiredSubIds.push(sub.id);
+                  expiredCleaned += 1;
+                }
+              }
+            })
+          );
+
+          if (deliveredToAnyDevice) {
+            sentKeySet.add(compositeKey);
+            batchDispatchRecords.push({
+              user_id: userId,
+              dispatch_key: candidate.dispatchKey,
+              event_type: candidate.eventType,
+              scheduled_for: candidate.scheduledForIso,
+            });
+          }
+        }
+      })
+    );
+
+    // Persist dedup logs immediately after each batch so mid-run timeouts never double-send.
+    if (dispatchLogAvailable && batchDispatchRecords.length > 0) {
+      const { error: upsertErr } = await supabase
+        .from("push_notification_dispatches")
+        .upsert(batchDispatchRecords, {
+          onConflict: "user_id,dispatch_key",
+          ignoreDuplicates: true,
         });
+      if (upsertErr) {
+        console.error(
+          "[cron/schedule-reminders] Failed to persist dispatch logs:",
+          upsertErr.message
+        );
       }
     }
   }
 
   if (expiredSubIds.length > 0) {
     await supabase.from("push_subscriptions").delete().in("id", expiredSubIds);
-  }
-
-  if (dispatchLogAvailable && newDispatchRecords.length > 0) {
-    await supabase
-      .from("push_notification_dispatches")
-      .upsert(newDispatchRecords, {
-        onConflict: "user_id,dispatch_key",
-        ignoreDuplicates: true,
-      });
   }
 
   return NextResponse.json(

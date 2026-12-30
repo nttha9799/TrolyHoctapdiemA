@@ -717,11 +717,12 @@ export function ChapterAnalytics({
 
       {/* Bottom Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-        <Link href="/exams">
-          <Button variant="outline" className="min-h-[44px]">
-            <ArrowLeft className="h-4 w-4" />
-            Quay lại Phòng thi
-          </Button>
+        <Link
+          href="/exams"
+          className={cn(buttonVariants({ variant: "outline" }), "min-h-[44px]")}
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Quay lại Phòng thi
         </Link>
 
         <Button

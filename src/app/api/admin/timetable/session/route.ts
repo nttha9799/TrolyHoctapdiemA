@@ -2,10 +2,14 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
   ADMIN_VIEWER_COOKIE_NAME,
+  checkAdminLoginRateLimit,
+  clearAdminLoginFailures,
   createAdminViewerSessionToken,
+  getAdminClientIp,
   getAdminViewerCookieOptions,
   getAdminViewerSessionFromCookies,
   isAdminViewerConfigured,
+  recordAdminLoginFailure,
   verifyAdminViewerCredentials,
 } from "@/lib/admin-viewer-auth";
 
@@ -53,13 +57,32 @@ export async function POST(request: Request) {
     );
   }
 
+  const ip = getAdminClientIp(request);
+  const limit = checkAdminLoginRateLimit(ip);
+  if (limit.blocked) {
+    return NextResponse.json(
+      {
+        error: `Bạn đã nhập sai quá nhiều lần. Vui lòng thử lại sau ${Math.ceil(
+          limit.retryAfterSec / 60
+        )} phút.`,
+      },
+      {
+        status: 429,
+        headers: { "Retry-After": String(limit.retryAfterSec) },
+      }
+    );
+  }
+
   const { username, password } = parsed.data;
   if (!verifyAdminViewerCredentials(username, password)) {
+    recordAdminLoginFailure(ip);
     return NextResponse.json(
       { error: "Sai tài khoản hoặc mật khẩu quản trị." },
       { status: 401 }
     );
   }
+
+  clearAdminLoginFailures(ip);
 
   const token = createAdminViewerSessionToken(username);
   const response = NextResponse.json({

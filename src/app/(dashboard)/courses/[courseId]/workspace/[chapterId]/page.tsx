@@ -45,7 +45,7 @@ import {
 } from "@/components/pdf/DeleteDocumentDialog";
 import type { SnapshotInsertPayload } from "@/components/pdf/PDFViewerWorkspace";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog,
@@ -591,14 +591,15 @@ function ChapterWorkspaceInner() {
   );
 
   const handleSaveCanvas = useCallback(
-    async (payload: { title?: string; scene_json: Record<string, unknown> }) => {
-      if (!activeCanvas) return;
+    async (payload: { canvasId?: string; title?: string; scene_json: Record<string, unknown> }) => {
+      const targetCanvasId = payload.canvasId ?? activeCanvas?.id;
+      if (!targetCanvasId) return;
       setCanvasSyncBadge("saving");
       try {
         const repo = await resolveClientRepository();
         const { canvas: updated, syncState } = await repo.saveCanvasBoard(
-          activeCanvas.id,
-          payload
+          targetCanvasId,
+          { title: payload.title, scene_json: payload.scene_json }
         );
         setCanvasSyncBadge(mapSyncStateToBadge(syncState));
         setWorkspace((prev) =>
@@ -615,7 +616,7 @@ function ChapterWorkspaceInner() {
         setCanvasSyncBadge("error");
       }
     },
-    [activeCanvas]
+    [activeCanvas?.id]
   );
 
   const handleCreateNote = async () => {
@@ -840,11 +841,12 @@ function ChapterWorkspaceInner() {
             Chương học này chưa được tạo hoặc không thuộc môn học hiện tại. Vui lòng tạo chương
             trước trong trang chi tiết môn học.
           </p>
-          <Link href={`/courses/${courseId}?tab=materials`}>
-            <Button className="min-h-[44px]">
-              <ArrowLeft className="h-4 w-4" />
-              Quay lại Môn học
-            </Button>
+          <Link
+            href={`/courses/${courseId}?tab=materials`}
+            className={cn(buttonVariants(), "min-h-[44px]")}
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Quay lại Môn học
           </Link>
         </CardContent>
       </Card>
@@ -1244,6 +1246,7 @@ function ChapterWorkspaceInner() {
 
       {activeCanvas && (
         <ExcalidrawWrapper
+          key={activeCanvas.id}
           canvas={activeCanvas}
           syncState={canvasSyncBadge}
           pendingSnapshot={pendingCanvasSnapshot}
@@ -1686,7 +1689,19 @@ function ChapterWorkspaceInner() {
               )}
             >
               <FileText className="hidden h-3.5 w-3.5 shrink-0 min-[420px]:inline-block sm:h-4 sm:w-4" />
-              <span className="truncate">PDF</span>
+              <span className="truncate">
+                {activeDocument?.file_type === "pdf"
+                  ? "PDF"
+                  : activeDocument?.file_type === "video"
+                    ? "Video"
+                    : activeDocument?.file_type === "audio"
+                      ? "Audio"
+                      : activeDocument?.file_type === "link"
+                        ? "Link"
+                        : activeDocument?.file_type === "image"
+                          ? "Ảnh"
+                          : "Tài liệu"}
+              </span>
             </button>
             <button
               type="button"

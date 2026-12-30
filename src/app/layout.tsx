@@ -3,7 +3,6 @@ import { JetBrains_Mono, Nunito, Nunito_Sans } from "next/font/google";
 import { Providers } from "@/components/providers";
 import { cn } from "@/lib/utils";
 import "./globals.css";
-import "@excalidraw/excalidraw/index.css";
 
 const nunito = Nunito({
   subsets: ["vietnamese", "latin"],

@@ -43,7 +43,7 @@ import { QuickCaptureModal } from "@/components/academic/QuickCaptureModal";
 import { MascotBentoCard } from "@/components/mascot/MascotBentoCard";
 import { useMascot } from "@/components/mascot/MascotContext";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -671,11 +671,9 @@ export default function TodayDashboardPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <Link href="/timer">
-              <Button className="min-h-[44px]">
-                <Timer className="h-4 w-4" />
-                Bắt đầu học
-              </Button>
+            <Link href="/timer" className={cn(buttonVariants(), "min-h-[44px]")}>
+              <Timer className="h-4 w-4" />
+              Bắt đầu học
             </Link>
             <Button
               type="button"
@@ -860,11 +858,12 @@ export default function TodayDashboardPage() {
                     Lịch học hôm nay
                   </CardTitle>
                 </div>
-                <Link href="/timetable">
-                  <Button variant="ghost" size="sm" className="min-h-[40px]">
-                    Cả tuần
-                    <ArrowUpRight className="h-4 w-4" />
-                  </Button>
+                <Link
+                  href="/timetable"
+                  className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "min-h-[40px]")}
+                >
+                  Cả tuần
+                  <ArrowUpRight className="h-4 w-4" />
                 </Link>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -1169,11 +1168,12 @@ export default function TodayDashboardPage() {
                 )}
 
                 {secondaryTab === "clarify" && (
-                  <Link href="/clarify">
-                    <Button variant="ghost" size="sm">
-                      Mở trang Thắc mắc
-                      <ArrowUpRight className="h-4 w-4" />
-                    </Button>
+                  <Link
+                    href="/clarify"
+                    className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
+                  >
+                    Mở trang Thắc mắc
+                    <ArrowUpRight className="h-4 w-4" />
                   </Link>
                 )}
               </div>

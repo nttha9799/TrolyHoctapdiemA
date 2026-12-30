@@ -286,19 +286,18 @@ export async function POST(request: Request) {
 
         const reviewedMs = Date.parse(review.last_reviewed_at);
         const recentlyReviewed = !Number.isNaN(reviewedMs) && Date.now() - reviewedMs <= 15 * 60 * 1000;
-        const effectiveDue = body.dueDate || studyDate;
 
-        if (!recentlyReviewed || effectiveDue > studyDate) {
+        if (!recentlyReviewed || (body.dueDate && body.dueDate > studyDate)) {
           gateFailureMessage = "Bài ôn này chưa đến hạn hoặc không có lượt chấm mới.";
           break;
         }
 
         primaryParams = {
           actionType: "spaced_review_done",
-          sourceKey: `ebbinghaus:${review.id}:${effectiveDue}`,
+          sourceKey: `ebbinghaus:${review.id}:${studyDate}`,
           requestedBaseXp: 20,
           dailyLimit: 3,
-          metadata: { due_date: effectiveDue },
+          metadata: { due_date: studyDate },
         };
         break;
       }
@@ -384,18 +383,75 @@ export async function POST(request: Request) {
       }
 
       case "timer_goal_reached": {
-        const targetMin = body.targetMinutes ?? 0;
+        const [courseIdPart] = body.entityId.split(":");
+        const targetCourseId = courseIdPart?.trim();
+        if (!targetCourseId) {
+          gateFailureMessage = "Không tìm thấy mục tiêu giờ học hợp lệ.";
+          break;
+        }
+
+        const { data: goalsData, error: goalsErr } = await admin
+          .from("study_goals")
+          .select("id, course_id, target_minutes, goal_date, repeat_daily")
+          .eq("user_id", user.id)
+          .eq("course_id", targetCourseId);
+
+        const matchedGoal =
+          !goalsErr && Array.isArray(goalsData)
+            ? (
+                goalsData as Array<{
+                  id: string;
+                  course_id: string;
+                  target_minutes: number;
+                  goal_date: string | null;
+                  repeat_daily: boolean;
+                }>
+              ).find(
+                (g) => g.goal_date === studyDate || Boolean(g.repeat_daily)
+              )
+            : null;
+
+        if (!matchedGoal) {
+          gateFailureMessage = "Không tìm thấy mục tiêu giờ học đang áp dụng hôm nay.";
+          break;
+        }
+
+        const targetMin = matchedGoal.target_minutes;
         const baseXp = computeTimerGoalBaseXp(targetMin);
         if (baseXp <= 0) {
           gateFailureMessage = "Mục tiêu tối thiểu 30 phút mới được tính thưởng EXP.";
           break;
         }
+
+        const { data: sessionsData, error: sessionsErr } = await admin
+          .from("study_sessions")
+          .select("actual_seconds")
+          .eq("user_id", user.id)
+          .eq("course_id", targetCourseId)
+          .eq("study_date", studyDate)
+          .eq("phase", "focus");
+
+        if (sessionsErr) {
+          gateFailureMessage = "Không thể xác minh thời lượng học hôm nay.";
+          break;
+        }
+
+        const totalSec = (sessionsData ?? []).reduce(
+          (sum, row) => sum + Number((row as { actual_seconds?: number }).actual_seconds ?? 0),
+          0
+        );
+        const studiedMin = Math.round(totalSec / 60);
+        if (studiedMin < targetMin) {
+          gateFailureMessage = `Chưa đạt mục tiêu ${targetMin} phút hôm nay (hiện tại ${studiedMin} phút).`;
+          break;
+        }
+
         primaryParams = {
           actionType: "timer_goal_reached",
-          sourceKey: `timer_goal:${body.entityId}`,
+          sourceKey: `timer_goal:${targetCourseId}:${studyDate}`,
           requestedBaseXp: baseXp,
           dailyLimit: 10,
-          metadata: { target_minutes: targetMin },
+          metadata: { target_minutes: targetMin, studied_minutes: studiedMin },
         };
         break;
       }

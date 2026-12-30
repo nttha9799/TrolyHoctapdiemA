@@ -41,7 +41,7 @@ import { toast } from "sonner";
 import { usePreferences, useTheme, type ThemeMode } from "@/components/providers";
 import { playSfx, type MotionPreference } from "@/lib/sfx";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -978,11 +978,15 @@ function SettingsPageInner() {
                 </div>
               </div>
 
-              <Link href="/profile" className="shrink-0">
-                <Button type="button" variant="secondary" className="min-h-[44px] w-full sm:w-auto">
-                  <UserPen className="h-4 w-4" />
-                  Chỉnh sửa Hồ sơ cá nhân
-                </Button>
+              <Link
+                href="/profile"
+                className={cn(
+                  buttonVariants({ variant: "secondary" }),
+                  "min-h-[44px] w-full shrink-0 sm:w-auto"
+                )}
+              >
+                <UserPen className="h-4 w-4" />
+                Chỉnh sửa Hồ sơ cá nhân
               </Link>
             </div>
 
@@ -1019,11 +1023,12 @@ function SettingsPageInner() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
-              <Link href="/login">
-                <Button variant="outline" className="min-h-[44px]">
-                  <Sparkles className="h-4 w-4" />
-                  {userEmail ? "Quản lý tài khoản" : "Đăng nhập"}
-                </Button>
+              <Link
+                href="/login"
+                className={cn(buttonVariants({ variant: "outline" }), "min-h-[44px]")}
+              >
+                <Sparkles className="h-4 w-4" />
+                {userEmail ? "Quản lý tài khoản" : "Đăng nhập"}
               </Link>
 
               <Button variant="ghost" onClick={handleSignOut} className="min-h-[44px] text-destructive">
@@ -1072,11 +1077,12 @@ function SettingsPageInner() {
             <div className="flex flex-wrap items-center gap-2.5">
               {driveConnected ? (
                 <>
-                  <a href="/api/drive/auth">
-                    <Button variant="outline" className="min-h-[44px]">
-                      <RefreshCw className="h-4 w-4" />
-                      Kết nối lại Google Drive
-                    </Button>
+                  <a
+                    href="/api/drive/auth"
+                    className={cn(buttonVariants({ variant: "outline" }), "min-h-[44px]")}
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                    Kết nối lại Google Drive
                   </a>
                   <Button
                     type="button"
@@ -1090,11 +1096,12 @@ function SettingsPageInner() {
                   </Button>
                 </>
               ) : (
-                <a href="/api/drive/auth">
-                  <Button className="min-h-[44px]">
-                    <Cloud className="h-4 w-4" />
-                    Kết nối Google Drive
-                  </Button>
+                <a
+                  href="/api/drive/auth"
+                  className={cn(buttonVariants(), "min-h-[44px]")}
+                >
+                  <Cloud className="h-4 w-4" />
+                  Kết nối Google Drive
                 </a>
               )}
             </div>
@@ -1211,11 +1218,12 @@ function SettingsPageInner() {
                   </Button>
                 )}
 
-                <Link href="/exams/generate">
-                  <Button type="button" variant="secondary" className="min-h-[44px]">
-                    <Sparkles className="h-4 w-4" />
-                    Tạo đề ngay
-                  </Button>
+                <Link
+                  href="/exams/generate"
+                  className={cn(buttonVariants({ variant: "secondary" }), "min-h-[44px]")}
+                >
+                  <Sparkles className="h-4 w-4" />
+                  Tạo đề ngay
                 </Link>
               </div>
 

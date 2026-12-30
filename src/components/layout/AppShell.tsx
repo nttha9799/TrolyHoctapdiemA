@@ -391,6 +391,12 @@ export function AppShell({ children }: AppShellProps) {
 
   return (
     <div className="flex min-h-screen w-full bg-background text-foreground">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-xl focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground focus:shadow-lg"
+      >
+        Bỏ qua tới nội dung chính
+      </a>
       {/* Desktop Auto-Collapse Icon Rail with Hover Expand & Pin (>= 1024px) */}
       <div
         className={cn(
@@ -402,6 +408,12 @@ export function AppShell({ children }: AppShellProps) {
           aria-label="Điều hướng chính"
           onMouseEnter={() => setSidebarHovered(true)}
           onMouseLeave={() => setSidebarHovered(false)}
+          onFocus={() => setSidebarHovered(true)}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setSidebarHovered(false);
+            }
+          }}
           className={cn(
             "fixed left-0 top-0 z-40 hidden h-screen flex-col border-r border-border bg-card transition-[width,box-shadow] duration-200 lg:flex",
             isExpanded ? "w-[256px]" : "w-[68px]",
@@ -765,6 +777,7 @@ export function AppShell({ children }: AppShellProps) {
 
         {/* Main Bento Workspace */}
         <main
+          id="main-content"
           className={cn(
             "mx-auto w-full flex-1 px-4 pt-[4.5rem] sm:px-6 lg:py-7 lg:pb-10",
             workspaceFullWidth

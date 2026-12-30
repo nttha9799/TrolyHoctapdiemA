@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useMemo } from "react";
 import {
   CalendarClock,
   Clock,
@@ -40,17 +40,10 @@ export interface TimetableMilestoneEntry {
   timeLabel: string;
 }
 
-const AXIS_START_HOUR = 6;
-const AXIS_END_HOUR = 21;
-const AXIS_START_MIN = AXIS_START_HOUR * 60;
-const AXIS_END_MIN = AXIS_END_HOUR * 60;
+const DEFAULT_AXIS_START_HOUR = 6;
+const DEFAULT_AXIS_END_HOUR = 21;
 const HOUR_HEIGHT_PX = 56;
 const PX_PER_MIN = HOUR_HEIGHT_PX / 60;
-const TOTAL_AXIS_HEIGHT_PX = (AXIS_END_HOUR - AXIS_START_HOUR) * HOUR_HEIGHT_PX;
-const AXIS_HOURS = Array.from(
-  { length: AXIS_END_HOUR - AXIS_START_HOUR + 1 },
-  (_, i) => AXIS_START_HOUR + i
-);
 
 export function parseTimeMinutes(timeStr: string): number {
   const match = /^(\d{1,2}):(\d{2})/.exec(timeStr.trim());
@@ -108,15 +101,19 @@ interface PositionedSession {
 /**
  * Computes non-overlapping vertical & horizontal lane positions for sessions in a day column.
  */
-function layoutOverlappingSessions(items: DashboardScheduleItem[]): PositionedSession[] {
+function layoutOverlappingSessions(
+  items: DashboardScheduleItem[],
+  axisStartMin: number,
+  axisEndMin: number
+): PositionedSession[] {
   if (items.length === 0) return [];
 
   const sorted = items
     .map((item) => {
       const rawStart = parseTimeMinutes(item.effectiveStartTime);
       const rawEnd = parseTimeMinutes(item.effectiveEndTime);
-      const clampedStart = Math.max(AXIS_START_MIN, Math.min(AXIS_END_MIN - 30, rawStart));
-      const clampedEnd = Math.max(clampedStart + 30, Math.min(AXIS_END_MIN, rawEnd));
+      const clampedStart = Math.max(axisStartMin, Math.min(axisEndMin - 30, rawStart));
+      const clampedEnd = Math.max(clampedStart + 30, Math.min(axisEndMin, rawEnd));
       return { item, startMin: clampedStart, endMin: clampedEnd };
     })
     .sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
@@ -158,7 +155,7 @@ function layoutOverlappingSessions(items: DashboardScheduleItem[]): PositionedSe
 
     const totalLanes = Math.max(1, laneEndTimes.length);
     for (const { entry, lane } of assigned) {
-      const topPx = (entry.startMin - AXIS_START_MIN) * PX_PER_MIN;
+      const topPx = (entry.startMin - axisStartMin) * PX_PER_MIN;
       const heightPx = Math.max(46, (entry.endMin - entry.startMin) * PX_PER_MIN);
       positioned.push({
         item: entry.item,
@@ -404,9 +401,33 @@ export function TimetableCalendarView({
     ? (milestonesByDate.get(activeDayEntry.date) ?? [])
     : [];
 
+  const { axisStartHour, axisEndHour, axisStartMin, axisEndMin, totalAxisHeightPx, axisHours } =
+    useMemo(() => {
+      let minHour = DEFAULT_AXIS_START_HOUR;
+      let maxHour = DEFAULT_AXIS_END_HOUR;
+      for (const day of expandedWeek) {
+        for (const item of day.items) {
+          const s = Math.floor(parseTimeMinutes(item.effectiveStartTime) / 60);
+          const e = Math.ceil(parseTimeMinutes(item.effectiveEndTime) / 60);
+          if (Number.isFinite(s) && s < minHour) minHour = Math.max(5, s);
+          if (Number.isFinite(e) && e > maxHour) maxHour = Math.min(23, e);
+        }
+      }
+      return {
+        axisStartHour: minHour,
+        axisEndHour: maxHour,
+        axisStartMin: minHour * 60,
+        axisEndMin: maxHour * 60,
+        totalAxisHeightPx: (maxHour - minHour) * HOUR_HEIGHT_PX,
+        axisHours: Array.from({ length: maxHour - minHour + 1 }, (_, i) => minHour + i),
+      };
+    }, [expandedWeek]);
+  void axisStartHour;
+  void axisEndHour;
+
   const showLiveTimeLine =
-    vnNow.totalMinutes >= AXIS_START_MIN && vnNow.totalMinutes <= AXIS_END_MIN;
-  const liveTimeTopPx = (vnNow.totalMinutes - AXIS_START_MIN) * PX_PER_MIN;
+    vnNow.totalMinutes >= axisStartMin && vnNow.totalMinutes <= axisEndMin;
+  const liveTimeTopPx = (vnNow.totalMinutes - axisStartMin) * PX_PER_MIN;
 
   if (viewMode === "week") {
     return (
@@ -417,7 +438,7 @@ export function TimetableCalendarView({
         <div className="min-w-[880px]">
           {/* Sticky Day Column Headers */}
           <div className="flex border-b border-border bg-card/95">
-            <div className="flex w-16 shrink-0 items-center justify-center border-r border-border py-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <div className="sticky left-0 z-30 flex w-16 shrink-0 items-center justify-center border-r border-border bg-card py-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               Giờ
             </div>
             <div className="grid flex-1 grid-cols-7 divide-x divide-border">
@@ -458,7 +479,7 @@ export function TimetableCalendarView({
           {/* Pinned Exam / Milestone Strip */}
           {weekHasMilestones && (
             <div className="flex border-b border-border bg-rose-50/35 dark:bg-rose-950/15">
-              <div className="flex w-16 shrink-0 flex-col items-center justify-center gap-0.5 border-r border-border bg-rose-50/60 py-2 text-[11px] font-bold uppercase tracking-wide text-rose-700 dark:bg-rose-950/30 dark:text-rose-300">
+              <div className="sticky left-0 z-30 flex w-16 shrink-0 flex-col items-center justify-center gap-0.5 border-r border-border bg-card py-2 text-[11px] font-bold uppercase tracking-wide text-rose-700 dark:text-rose-300">
                 <CalendarClock className="h-3.5 w-3.5" />
                 Thi
               </div>
@@ -505,12 +526,12 @@ export function TimetableCalendarView({
           )}
 
           {/* Time Axis Body */}
-          <div className="relative flex" style={{ height: `${TOTAL_AXIS_HEIGHT_PX}px` }}>
+          <div className="relative flex" style={{ height: `${totalAxisHeightPx}px` }}>
             {/* Left Time Gutter */}
-            <div className="relative w-16 shrink-0 border-r border-border bg-muted/20">
-              {AXIS_HOURS.map((hour, idx) => {
+            <div className="sticky left-0 z-30 w-16 shrink-0 border-r border-border bg-card">
+              {axisHours.map((hour, idx) => {
                 const topPx = idx * HOUR_HEIGHT_PX;
-                const isLast = idx === AXIS_HOURS.length - 1;
+                const isLast = idx === axisHours.length - 1;
                 return (
                   <div
                     key={hour}
@@ -531,7 +552,7 @@ export function TimetableCalendarView({
             <div className="relative grid flex-1 grid-cols-7 divide-x divide-border">
               {/* Horizontal Hourly Gridlines */}
               <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-                {AXIS_HOURS.slice(0, -1).map((hour, idx) => (
+                {axisHours.slice(0, -1).map((hour, idx) => (
                   <div
                     key={hour}
                     style={{ top: `${idx * HOUR_HEIGHT_PX}px`, height: `${HOUR_HEIGHT_PX}px` }}
@@ -551,7 +572,7 @@ export function TimetableCalendarView({
 
               {expandedWeek.map((day) => {
                 const isToday = day.date === todayVn;
-                const positioned = layoutOverlappingSessions(day.items);
+                const positioned = layoutOverlappingSessions(day.items, axisStartMin, axisEndMin);
 
                 return (
                   <div

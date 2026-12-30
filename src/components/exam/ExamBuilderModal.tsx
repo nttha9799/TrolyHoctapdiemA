@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -296,10 +296,11 @@ export function ExamBuilderModal({
             <p className="text-sm font-medium text-foreground">
               Bạn chưa có môn học nào
             </p>
-            <Link href="/courses">
-              <Button type="button" size="sm">
-                Đi tới Học liệu để tạo môn
-              </Button>
+            <Link
+              href="/courses"
+              className={cn(buttonVariants({ size: "sm" }))}
+            >
+              Đi tới Học liệu để tạo môn
             </Link>
           </div>
         ) : (

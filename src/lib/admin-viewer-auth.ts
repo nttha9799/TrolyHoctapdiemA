@@ -132,3 +132,49 @@ export async function getAdminViewerSessionFromCookies(): Promise<AdminViewerSes
   const token = cookieStore.get(ADMIN_VIEWER_COOKIE_NAME)?.value;
   return verifyAdminViewerSessionToken(token);
 }
+
+const MAX_LOGIN_FAILURES = 5;
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const failedLoginMap = new Map<string, { count: number; resetAt: number }>();
+
+export function getAdminClientIp(request: Request): string {
+  const cfIp = request.headers.get("cf-connecting-ip")?.trim();
+  if (cfIp) return cfIp;
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  if (forwarded) return forwarded;
+  return "unknown";
+}
+
+export function checkAdminLoginRateLimit(
+  ip: string,
+  now = Date.now()
+): { blocked: boolean; retryAfterSec: number } {
+  if (failedLoginMap.size >= 200) {
+    for (const [key, entry] of failedLoginMap.entries()) {
+      if (entry.resetAt <= now) failedLoginMap.delete(key);
+    }
+  }
+  const entry = failedLoginMap.get(ip);
+  if (entry && entry.resetAt > now && entry.count >= MAX_LOGIN_FAILURES) {
+    return {
+      blocked: true,
+      retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
+    };
+  }
+  return { blocked: false, retryAfterSec: 0 };
+}
+
+export function recordAdminLoginFailure(ip: string, now = Date.now()): void {
+  const entry = failedLoginMap.get(ip);
+  const nextCount = entry && entry.resetAt > now ? entry.count + 1 : 1;
+  const nextResetAt = entry && entry.resetAt > now ? entry.resetAt : now + LOGIN_WINDOW_MS;
+  failedLoginMap.set(ip, { count: nextCount, resetAt: nextResetAt });
+}
+
+export function clearAdminLoginFailures(ip: string): void {
+  failedLoginMap.delete(ip);
+}
+
+export function resetAdminLoginRateLimitForTests(): void {
+  failedLoginMap.clear();
+}

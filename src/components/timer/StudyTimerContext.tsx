@@ -75,6 +75,20 @@ function readPersistedState(): StudyTimerState {
   }
 }
 
+const TIMER_CLAIMED_SESSION_KEY = "tha_timer_claimed_session";
+
+function claimTimerSessionCompletion(startedAtIso: string | null): boolean {
+  if (typeof window === "undefined" || !startedAtIso) return true;
+  try {
+    const existing = window.localStorage.getItem(TIMER_CLAIMED_SESSION_KEY);
+    if (existing === startedAtIso) return false;
+    window.localStorage.setItem(TIMER_CLAIMED_SESSION_KEY, startedAtIso);
+    return true;
+  } catch {
+    return true;
+  }
+}
+
 function writePersistedState(state: StudyTimerState): void {
   if (typeof window === "undefined") return;
   try {
@@ -151,6 +165,25 @@ export function StudyTimerProvider({ children }: { children: React.ReactNode }) 
     }
   }, [state]);
 
+  // Sync timer state across sibling browser tabs so only one tab claims completion
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== TIMER_STORAGE_KEY || !event.newValue) return;
+      try {
+        const parsed = JSON.parse(event.newValue) as Partial<StudyTimerState>;
+        setState((prev) => ({
+          ...prev,
+          ...parsed,
+        }));
+      } catch {
+        // Ignore malformed cross-tab state
+      }
+    };
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
+  }, []);
+
   const recordFocusSession = useCallback(
     async (params: {
       courseId: string;
@@ -161,8 +194,8 @@ export function StudyTimerProvider({ children }: { children: React.ReactNode }) 
       actualSeconds: number;
       startedAtIso: string | null;
       completed: boolean;
-    }) => {
-      if (!params.courseId || params.actualSeconds < 60) return;
+    }): Promise<boolean> => {
+      if (!params.courseId || params.actualSeconds < 60) return false;
 
       const endedAtIso = new Date().toISOString();
       const startedAtIso =
@@ -216,8 +249,10 @@ export function StudyTimerProvider({ children }: { children: React.ReactNode }) 
             );
           }
         }
+        return true;
       } catch {
         toast.error("Không thể lưu phiên học vào thống kê.");
+        return false;
       }
     },
     [awardAction]
@@ -268,7 +303,7 @@ export function StudyTimerProvider({ children }: { children: React.ReactNode }) 
         playSfx(isFocus ? "bell_break" : "bell_resume");
       }
 
-      if (isFocus) {
+      if (isFocus && claimTimerSessionCompletion(curr.startedAtIso)) {
         sendTimerNotification(
           "Hết giờ học rồi!",
           `Bạn vừa hoàn thành phiên học${curr.courseName ? ` môn ${curr.courseName}` : ""}. Hãy nghỉ giải lao nhé!`
@@ -283,7 +318,7 @@ export function StudyTimerProvider({ children }: { children: React.ReactNode }) 
           startedAtIso: curr.startedAtIso,
           completed: true,
         });
-      } else {
+      } else if (!isFocus) {
         sendTimerNotification(
           "Hết giờ nghỉ giải lao!",
           "Đã đến lúc bắt đầu phiên học mới."
@@ -538,7 +573,7 @@ export function StudyTimerProvider({ children }: { children: React.ReactNode }) 
       }
 
       if (savePartial && curr.phase === "focus" && actualSec >= 60) {
-        await recordFocusSession({
+        const saved = await recordFocusSession({
           courseId: curr.courseId,
           courseName: curr.courseName,
           mode: curr.mode,
@@ -548,7 +583,9 @@ export function StudyTimerProvider({ children }: { children: React.ReactNode }) 
           startedAtIso: curr.startedAtIso,
           completed: curr.mode === "stopwatch",
         });
-        toast.success(`Đã lưu ${Math.max(1, Math.round(actualSec / 60))} phút học vào thống kê.`);
+        if (saved) {
+          toast.success(`Đã lưu ${Math.max(1, Math.round(actualSec / 60))} phút học vào thống kê.`);
+        }
       }
 
       setState((prev) => {

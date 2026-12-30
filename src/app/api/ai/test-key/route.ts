@@ -7,6 +7,8 @@ import {
   isAuthKeyError,
   resolveServerGeminiKey,
 } from "@/lib/ai/gemini-helpers";
+import { isSupabaseConfigured } from "@/lib/supabase/client";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 
@@ -15,6 +17,24 @@ const testKeySchema = z.object({
 });
 
 export async function POST(request: Request) {
+  if (isSupabaseConfigured()) {
+    const supabase = await createSupabaseServerClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+    if (authError || !user) {
+      return NextResponse.json(
+        {
+          ok: false,
+          code: "UNAUTHORIZED",
+          error: "Vui lòng đăng nhập để sử dụng tính năng AI.",
+        },
+        { status: 401 }
+      );
+    }
+  }
+
   let requestedModel: string | undefined;
   try {
     const raw = (await request.json().catch(() => ({}))) as unknown;

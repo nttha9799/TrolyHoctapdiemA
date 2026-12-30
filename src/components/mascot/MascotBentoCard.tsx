@@ -16,7 +16,7 @@ import {
 import { useMascot } from "@/components/mascot/MascotContext";
 import { usePreferences } from "@/components/providers";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   computeLevelAndStage,
   GAMIFICATION_RULES,
@@ -391,15 +391,14 @@ export function MascotBentoCard({
                     Ôn bài
                   </Button>
                 ) : (
-                  <Link href="/exams">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="h-7 rounded-full px-2.5 text-xs"
-                    >
-                      Luyện tập
-                    </Button>
+                  <Link
+                    href="/exams"
+                    className={cn(
+                      buttonVariants({ size: "sm", variant: "outline" }),
+                      "h-7 rounded-full px-2.5 text-xs"
+                    )}
+                  >
+                    Luyện tập
                   </Link>
                 )
               )}

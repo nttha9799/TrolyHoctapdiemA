@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import {
+  createSupabaseAdminClient,
+  createSupabaseServerClient,
+} from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 
@@ -59,7 +62,13 @@ export async function POST(request: Request) {
 
   const { subscription, deviceLabel } = parsed.data;
 
-  const { error: subError } = await supabase.from("push_subscriptions").upsert(
+  // Use service role (after verifying user.id) so switching accounts on a shared browser
+  // can reassign the globally UNIQUE push endpoint without hitting RLS 42501.
+  const subClient = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
+    ? createSupabaseAdminClient()
+    : supabase;
+
+  const { error: subError } = await subClient.from("push_subscriptions").upsert(
     {
       user_id: user.id,
       endpoint: subscription.endpoint,

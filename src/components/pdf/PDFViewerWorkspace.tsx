@@ -747,50 +747,78 @@ export function PDFViewerWorkspace({
     [pageAnnotations]
   );
 
+  // Per-page annotation ID cache & promise queue prevent duplicate ink_layer rows on rapid strokes.
+  const inkAnnIdByPageRef = useRef<Map<string, string>>(new Map());
+  const inkSaveQueueRef = useRef<Map<string, Promise<void>>>(new Map());
+
+  useEffect(() => {
+    const map = inkAnnIdByPageRef.current;
+    for (const ann of annotations) {
+      if (isInkLayerPosition(ann.position_data)) {
+        map.set(`${ann.document_id}:${ann.page_number}`, ann.id);
+      }
+    }
+  }, [annotations]);
+
   const persistInkNow = useCallback(
-    async (pending: {
+    (pending: {
       docId: string;
       pageNumber: number;
       strokes: PdfInkStroke[];
       existingAnnId: string | null;
     }) => {
-      setInkSaveState("saving");
-      try {
-        const repo = await resolveClientRepository();
-        const payload: PdfInkLayerPosition = {
-          kind: "ink_layer",
-          version: 1,
-          strokes: pending.strokes,
-        };
+      const pageKey = `${pending.docId}:${pending.pageNumber}`;
+      const previous = inkSaveQueueRef.current.get(pageKey) ?? Promise.resolve();
 
-        if (pending.strokes.length === 0) {
-          if (pending.existingAnnId) {
-            await repo.deletePdfAnnotation(pending.existingAnnId);
-            setAnnotations((prev) => prev.filter((a) => a.id !== pending.existingAnnId));
+      const nextTask = previous
+        .catch(() => undefined)
+        .then(async () => {
+          setInkSaveState("saving");
+          try {
+            const repo = await resolveClientRepository();
+            const resolvedAnnId =
+              inkAnnIdByPageRef.current.get(pageKey) ?? pending.existingAnnId;
+            const payload: PdfInkLayerPosition = {
+              kind: "ink_layer",
+              version: 1,
+              strokes: pending.strokes,
+            };
+
+            if (pending.strokes.length === 0) {
+              if (resolvedAnnId) {
+                await repo.deletePdfAnnotation(resolvedAnnId);
+                inkAnnIdByPageRef.current.delete(pageKey);
+                setAnnotations((prev) => prev.filter((a) => a.id !== resolvedAnnId));
+              }
+            } else if (resolvedAnnId) {
+              const updated = await repo.updatePdfAnnotation(resolvedAnnId, {
+                position_data: payload,
+              });
+              inkAnnIdByPageRef.current.set(pageKey, updated.id);
+              setAnnotations((prev) =>
+                prev.map((a) => (a.id === updated.id ? updated : a))
+              );
+            } else {
+              const created = await repo.createPdfAnnotation({
+                document_id: pending.docId,
+                page_number: pending.pageNumber,
+                annotation_type: "highlight",
+                color: "#ink",
+                selected_text: null,
+                note_content: "ink_layer",
+                position_data: payload,
+              });
+              inkAnnIdByPageRef.current.set(pageKey, created.id);
+              setAnnotations((prev) => [...prev, created]);
+            }
+            setInkSaveState("saved");
+          } catch {
+            setInkSaveState("idle");
           }
-        } else if (pending.existingAnnId) {
-          const updated = await repo.updatePdfAnnotation(pending.existingAnnId, {
-            position_data: payload,
-          });
-          setAnnotations((prev) =>
-            prev.map((a) => (a.id === updated.id ? updated : a))
-          );
-        } else {
-          const created = await repo.createPdfAnnotation({
-            document_id: pending.docId,
-            page_number: pending.pageNumber,
-            annotation_type: "highlight",
-            color: "#ink",
-            selected_text: null,
-            note_content: "ink_layer",
-            position_data: payload,
-          });
-          setAnnotations((prev) => [...prev, created]);
-        }
-        setInkSaveState("saved");
-      } catch {
-        setInkSaveState("idle");
-      }
+        });
+
+      inkSaveQueueRef.current.set(pageKey, nextTask);
+      return nextTask;
     },
     []
   );
@@ -812,6 +840,10 @@ export function PDFViewerWorkspace({
       flushPendingInkSave();
     };
   }, [flushPendingInkSave]);
+
+  useEffect(() => {
+    setMountedPages(new Set([1, 2, 3]));
+  }, [doc.id]);
 
   // Sync ink strokes when switching documents/pages or when initial page annotations arrive
   useEffect(() => {
@@ -995,20 +1027,24 @@ export function PDFViewerWorkspace({
       }
 
       if (pagesToMount.length > 0) {
+        // Keep a sliding window around visible pages + current page ±3 to prevent iPadOS RAM exhaustion.
+        const keepSet = new Set<number>(pagesToMount);
+        const anchor = pageNumberRef.current || 1;
+        for (let p = Math.max(1, anchor - 3); p <= Math.min(numPages, anchor + 3); p += 1) {
+          keepSet.add(p);
+        }
         setMountedPages((prev) => {
-          let changed = false;
-          for (const p of pagesToMount) {
-            if (!prev.has(p)) {
-              changed = true;
-              break;
+          if (prev.size === keepSet.size) {
+            let identical = true;
+            for (const p of keepSet) {
+              if (!prev.has(p)) {
+                identical = false;
+                break;
+              }
             }
+            if (identical) return prev;
           }
-          if (!changed) return prev;
-          const next = new Set(prev);
-          for (const p of pagesToMount) {
-            next.add(p);
-          }
-          return next;
+          return keepSet;
         });
       }
 

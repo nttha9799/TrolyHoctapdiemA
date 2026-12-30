@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { MarkdownKatexText } from "@/components/academic/MarkdownKatexText";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -235,19 +235,21 @@ export function EbbinghausMiniQuizDialog({
               </div>
               <div className="flex flex-wrap justify-center gap-2 pt-1">
                 {course && chapter && (
-                  <Link href={`/courses/${course.id}/workspace/${chapter.id}`}>
-                    <Button variant="outline" className="min-h-[44px]">
-                      <FileText className="h-4 w-4" />
-                      Vào học
-                      <ArrowUpRight className="h-4 w-4" />
-                    </Button>
+                  <Link
+                    href={`/courses/${course.id}/workspace/${chapter.id}`}
+                    className={cn(buttonVariants({ variant: "outline" }), "min-h-[44px]")}
+                  >
+                    <FileText className="h-4 w-4" />
+                    Vào học
+                    <ArrowUpRight className="h-4 w-4" />
                   </Link>
                 )}
-                <Link href="/exams">
-                  <Button variant="secondary" className="min-h-[44px]">
-                    <GraduationCap className="h-4 w-4" />
-                    Vào Phòng thi
-                  </Button>
+                <Link
+                  href="/exams"
+                  className={cn(buttonVariants({ variant: "secondary" }), "min-h-[44px]")}
+                >
+                  <GraduationCap className="h-4 w-4" />
+                  Vào Phòng thi
                 </Link>
               </div>
             </div>

@@ -166,10 +166,16 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
         const firstEnabledIdx = resolvedOptions.findIndex((opt) => !opt.disabled);
         setHighlightedIndex(selectedIdx >= 0 ? selectedIdx : Math.max(0, firstEnabledIdx));
 
-        const rafId = window.requestAnimationFrame(() => {
-          searchInputRef.current?.focus();
-        });
-        return () => window.cancelAnimationFrame(rafId);
+        const showSearch = resolvedOptions.length >= 8;
+        const isFinePointer =
+          typeof window.matchMedia === "function" &&
+          window.matchMedia("(pointer: fine)").matches;
+        if (showSearch && isFinePointer) {
+          const rafId = window.requestAnimationFrame(() => {
+            searchInputRef.current?.focus();
+          });
+          return () => window.cancelAnimationFrame(rafId);
+        }
       }
     }, [open, resolvedOptions, effectiveValue]);
 
@@ -304,7 +310,8 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
           <div
             className="absolute left-0 right-0 top-full z-50 mt-1.5 w-full min-w-[220px] overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-xl"
           >
-            {/* Search Input */}
+            {/* Search Input (shown only for longer lists to avoid popping mobile keyboard unnecessarily) */}
+            {resolvedOptions.length >= 8 && (
             <div className="border-b border-border p-2">
               <div className="relative flex items-center">
                 <Search
@@ -335,6 +342,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
                 )}
               </div>
             </div>
+            )}
 
             {/* Option List */}
             <div

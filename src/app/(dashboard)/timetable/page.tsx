@@ -39,7 +39,8 @@ import {
   type TimetableMilestoneEntry,
   type TimetableViewMode,
 } from "@/components/academic/TimetableBoard";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Card, CardContent } from "@/components/ui/card";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -391,14 +392,14 @@ export default function TimetablePage() {
           <div
             role="group"
             aria-label="Điều hướng tuần học"
-            className="inline-flex h-9 items-center rounded-[10px] border border-border bg-background p-0.5 shadow-xs"
+            className="inline-flex h-11 items-center rounded-[10px] border border-border bg-background p-0.5 shadow-xs"
           >
             <button
               type="button"
               aria-label="Tuần trước"
               title="Tuần trước"
               onClick={() => shiftWeek(-7)}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-[7px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[7px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -407,7 +408,7 @@ export default function TimetablePage() {
               type="button"
               onClick={jumpToCurrentWeek}
               title="Về tuần hiện tại"
-              className="inline-flex h-8 items-center rounded-[7px] px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-[44px] items-center rounded-[7px] px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               Tuần này
             </button>
@@ -417,7 +418,7 @@ export default function TimetablePage() {
               aria-label="Tuần sau"
               title="Tuần sau"
               onClick={() => shiftWeek(7)}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-[7px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[7px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
@@ -438,7 +439,7 @@ export default function TimetablePage() {
                 ? "Xem theo tuần · Bấm để chuyển sang ngày"
                 : "Xem theo ngày · Bấm để chuyển sang tuần"
             }
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-border bg-background text-foreground shadow-xs transition-colors hover:border-primary/45 hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[10px] border border-border bg-background text-foreground shadow-xs transition-colors hover:border-primary/45 hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {viewMode === "week" ? (
               <LayoutGrid className="h-4 w-4 text-primary" />
@@ -459,8 +460,11 @@ export default function TimetablePage() {
             <p className="text-sm text-muted-foreground">
               Hãy tạo môn học ở trang Học liệu trước khi xếp lịch học.
             </p>
-            <Link href="/courses">
-              <Button className="min-h-[44px]">Đi tới trang Học liệu</Button>
+            <Link
+              href="/courses"
+              className={cn(buttonVariants(), "min-h-[44px]")}
+            >
+              Đi tới trang Học liệu
             </Link>
           </CardContent>
         </Card>

@@ -23,6 +23,7 @@ const PUBLIC_PREFIXES = [
   "/mascots/",
   "/_next/",
   "/mathlive/",
+  "/api/cron/",
   "/admin/timetable/",
   "/api/admin/timetable/",
 ];

@@ -3,7 +3,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MotionConfig } from "framer-motion";
 import { AlertTriangle, BookmarkCheck, Loader2, Play, Send } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { MascotProvider } from "@/components/mascot/MascotContext";
@@ -330,6 +329,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
       ) {
         queryClient.clear();
         clearLastWorkspace();
+        if (typeof caches !== "undefined") {
+          void caches
+            .keys()
+            .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+            .catch(() => undefined);
+        }
       }
       lastAuthUserIdRef.current = nextUserId;
     });
@@ -513,18 +518,16 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
       <PreferencesContext.Provider value={preferencesValue}>
-        <MotionConfig reducedMotion={reduceMotion ? "always" : "never"}>
-          <ThemeContext.Provider value={value}>
-            <ExamGuardProvider>
-              <MascotProvider>
-                <StudyTimerProvider>
-                  {children}
-                  <Toaster richColors position="top-right" theme={resolvedTheme} />
-                </StudyTimerProvider>
-              </MascotProvider>
-            </ExamGuardProvider>
-          </ThemeContext.Provider>
-        </MotionConfig>
+        <ThemeContext.Provider value={value}>
+          <ExamGuardProvider>
+            <MascotProvider>
+              <StudyTimerProvider>
+                {children}
+                <Toaster richColors position="top-right" theme={resolvedTheme} />
+              </StudyTimerProvider>
+            </MascotProvider>
+          </ExamGuardProvider>
+        </ThemeContext.Provider>
       </PreferencesContext.Provider>
     </QueryClientProvider>
   );

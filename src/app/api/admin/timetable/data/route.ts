@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { getAdminViewerSessionFromCookies } from "@/lib/admin-viewer-auth";
 import { buildTimetableDataFromData } from "@/lib/data/repository";
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
@@ -17,12 +18,17 @@ export async function GET(request: Request) {
   }
 
   const { searchParams } = new URL(request.url);
-  const userId = searchParams.get("userId")?.trim();
+  const rawUserId = searchParams.get("userId")?.trim() ?? "";
   const semesterId = searchParams.get("semesterId")?.trim() || undefined;
 
-  if (!userId) {
-    return NextResponse.json({ error: "Thiếu tham số userId." }, { status: 400 });
+  const userIdParsed = z.string().uuid("userId không hợp lệ.").safeParse(rawUserId);
+  if (!userIdParsed.success) {
+    return NextResponse.json(
+      { error: userIdParsed.error.issues[0]?.message ?? "Thiếu hoặc sai tham số userId." },
+      { status: 400 }
+    );
   }
+  const userId = userIdParsed.data;
 
   if (
     !process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ||

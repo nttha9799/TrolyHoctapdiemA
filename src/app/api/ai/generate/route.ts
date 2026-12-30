@@ -18,6 +18,8 @@ import {
   buildSmartPrompt,
   sanitizeAndParseAiJson,
 } from "@/lib/schemas/ai-import";
+import { isSupabaseConfigured } from "@/lib/supabase/client";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 
@@ -124,6 +126,23 @@ function getDecodedBase64Bytes(cleanBase64: string): number {
 }
 
 export async function POST(request: Request) {
+  if (isSupabaseConfigured()) {
+    const supabase = await createSupabaseServerClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+    if (authError || !user) {
+      return NextResponse.json(
+        {
+          code: "UNAUTHORIZED",
+          error: "Vui lòng đăng nhập để sử dụng tính năng AI.",
+        },
+        { status: 401 }
+      );
+    }
+  }
+
   let rawBody: unknown;
   try {
     rawBody = await request.json();

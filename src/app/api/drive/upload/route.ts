@@ -11,51 +11,7 @@ import {
 import { isSupabaseConfigured } from "@/lib/supabase/client";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
-import type { DocumentFileType } from "@/types/database";
-
 export const runtime = "nodejs";
-
-function inferMimeType(
-  fileName: string,
-  rawMime: string,
-  fileType: DocumentFileType
-): string {
-  const normalized = rawMime.split(";")[0]?.trim().toLowerCase();
-  if (normalized && normalized !== "application/octet-stream") {
-    return normalized;
-  }
-  const lower = fileName.toLowerCase();
-  if (lower.endsWith(".pdf") || fileType === "pdf") return "application/pdf";
-  if (lower.endsWith(".webp")) return "image/webp";
-  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
-  if (lower.endsWith(".docx")) {
-    return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-  }
-  if (lower.endsWith(".doc") || fileType === "word") return "application/msword";
-  if (lower.endsWith(".pptx")) {
-    return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
-  }
-  if (lower.endsWith(".ppt") || fileType === "powerpoint") {
-    return "application/vnd.ms-powerpoint";
-  }
-  if (lower.endsWith(".xlsx")) {
-    return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-  }
-  if (lower.endsWith(".xls") || fileType === "excel") return "application/vnd.ms-excel";
-  if (lower.endsWith(".mov")) return "video/quicktime";
-  if (lower.endsWith(".webm")) return "video/webm";
-  if (lower.endsWith(".m4v")) return "video/x-m4v";
-  if (lower.endsWith(".mp4") || fileType === "video") return "video/mp4";
-  if (lower.endsWith(".m4a")) return "audio/mp4";
-  if (lower.endsWith(".wav")) return "audio/wav";
-  if (lower.endsWith(".mp3") || fileType === "audio") return "audio/mpeg";
-  if (lower.endsWith(".md")) return "text/markdown";
-  if (lower.endsWith(".csv")) return "text/csv";
-  if (lower.endsWith(".txt") || fileType === "text") return "text/plain";
-  if (lower.endsWith(".rar")) return "application/vnd.rar";
-  if (lower.endsWith(".zip") || fileType === "archive") return "application/zip";
-  return "image/png";
-}
 
 export async function POST(request: NextRequest) {
   if (!isSupabaseConfigured()) {
@@ -162,9 +118,7 @@ export async function POST(request: NextRequest) {
         .eq("user_id", user.id);
     }
 
-    const effectiveMime =
-      validation.normalizedMime ||
-      inferMimeType(fileEntry.name || title, fileEntry.type, validation.fileType);
+    const effectiveMime = validation.normalizedMime || "application/octet-stream";
     const bytes = new Uint8Array(await fileEntry.arrayBuffer());
 
     const uploaded = await uploadSmallFileToDrive(accessToken, {

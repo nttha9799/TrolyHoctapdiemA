@@ -94,7 +94,30 @@ export async function GET(request: Request) {
   const todayVn = getVnDateString(0, now);
   const tomorrowVn = getVnDateString(1, now);
 
-  // 2. Load academic, schedule, review, checklist, settings & push subscription data
+  // 2. Load academic, schedule, review, checklist, settings & push subscription data (paginated beyond PostgREST 1,000-row cap)
+  const PAGE_SIZE = 1000;
+  async function fetchAllRows<T>(
+    table: string,
+    select: string,
+    applyFilter?: (q: ReturnType<ReturnType<typeof supabase.from>["select"]>) => typeof q
+  ): Promise<{ data: T[]; error: { message: string } | null }> {
+    const rows: T[] = [];
+    for (let from = 0; ; from += PAGE_SIZE) {
+      let query = supabase.from(table).select(select);
+      if (applyFilter) {
+        query = applyFilter(query as never) as typeof query;
+      }
+      const { data, error } = await query.range(from, from + PAGE_SIZE - 1);
+      if (error) {
+        return { data: [], error };
+      }
+      const batch = (data ?? []) as T[];
+      rows.push(...batch);
+      if (batch.length < PAGE_SIZE) break;
+    }
+    return { data: rows, error: null };
+  }
+
   const [
     userSettingsRes,
     semestersRes,
@@ -108,30 +131,61 @@ export async function GET(request: Request) {
     prepChecklistsRes,
     pushSubsRes,
     milestonesRes,
+    dailyDispatchRes,
   ] = await Promise.all([
-    supabase.from("user_settings").select("user_id, push_enabled"),
-    supabase.from("semesters").select("*"),
-    supabase.from("courses").select("*"),
-    supabase.from("chapters").select("*"),
-    supabase.from("documents").select("*").eq("is_snapshot", false),
-    supabase.from("clarify_items").select("*"),
-    supabase.from("class_schedules").select("*"),
-    supabase.from("schedule_exceptions").select("*"),
+    fetchAllRows<{ user_id: string; push_enabled: boolean | null }>(
+      "user_settings",
+      "user_id, push_enabled"
+    ),
+    fetchAllRows<Semester>("semesters", "*"),
+    fetchAllRows<Course>("courses", "*"),
+    fetchAllRows<Chapter>("chapters", "*"),
+    fetchAllRows<StudyDocument>("documents", "*", (q) => q.eq("is_snapshot", false)),
+    fetchAllRows<ClarifyItem>("clarify_items", "*"),
+    fetchAllRows<ClassSchedule>("class_schedules", "*"),
+    fetchAllRows<ScheduleException>("schedule_exceptions", "*"),
+    fetchAllRows<ReviewSchedule>("review_schedules", "*", (q) =>
+      q.eq("is_mastered", false).lte("next_review_date", todayVn)
+    ),
+    fetchAllRows<PrepChecklist>("prep_checklists", "*", (q) =>
+      q.eq("target_date", tomorrowVn)
+    ),
+    fetchAllRows<{
+      id: string;
+      user_id: string;
+      endpoint: string;
+      p256dh: string;
+      auth: string;
+    }>("push_subscriptions", "*"),
+    fetchAllRows<CourseMilestone>("course_milestones", "*", (q) =>
+      q.eq("is_done", false)
+    ),
     supabase
-      .from("review_schedules")
-      .select("*")
-      .eq("is_mastered", false)
-      .lte("next_review_date", todayVn),
-    supabase
-      .from("prep_checklists")
-      .select("*")
-      .eq("target_date", tomorrowVn),
-    supabase.from("push_subscriptions").select("*"),
-    supabase
-      .from("course_milestones")
-      .select("*")
-      .eq("is_done", false),
+      .from("push_notification_dispatches")
+      .select("user_id, dispatch_key")
+      .eq("dispatch_key", `daily_review:${todayVn}`),
   ]);
+
+  const dailyDispatchAvailable = !dailyDispatchRes.error;
+  const dailySentUserIds = new Set<string>(
+    dailyDispatchAvailable
+      ? ((dailyDispatchRes.data ?? []) as Array<{ user_id: string }>).map(
+          (r) => r.user_id
+        )
+      : []
+  );
+  const prepUpsertBatch: Array<{
+    user_id: string;
+    course_id: string;
+    target_date: string;
+    items: unknown;
+  }> = [];
+  const dailyDispatchBatch: Array<{
+    user_id: string;
+    dispatch_key: string;
+    event_type: string;
+    scheduled_for: string;
+  }> = [];
 
   const queryErrors = [
     userSettingsRes.error,
@@ -277,31 +331,22 @@ export async function GET(request: Request) {
           generated
         );
         if (merged.changed) {
-          const { error: updateErr } = await supabase
-            .from("prep_checklists")
-            .update({ items: merged.items })
-            .eq("id", existing.id);
-          if (!updateErr) {
-            checklistsEnsured += 1;
-          }
-        } else {
-          checklistsEnsured += 1;
+          prepUpsertBatch.push({
+            user_id: userId,
+            course_id: courseId,
+            target_date: tomorrowVn,
+            items: merged.items,
+          });
         }
+        checklistsEnsured += 1;
       } else {
-        const { error: upsertErr } = await supabase
-          .from("prep_checklists")
-          .upsert(
-            {
-              user_id: userId,
-              course_id: courseId,
-              target_date: tomorrowVn,
-              items: generated,
-            },
-            { onConflict: "user_id,course_id,target_date" }
-          );
-        if (!upsertErr) {
-          checklistsEnsured += 1;
-        }
+        prepUpsertBatch.push({
+          user_id: userId,
+          course_id: courseId,
+          target_date: tomorrowVn,
+          items: generated,
+        });
+        checklistsEnsured += 1;
       }
     }
 
@@ -309,8 +354,9 @@ export async function GET(request: Request) {
     const userSubs = pushSubsByUser.get(userId) ?? [];
     const isPushEnabled = pushEnabledByUser.get(userId) !== false;
     const hasDueReviews = userDueReviews.length > 0;
+    const alreadySentDaily = dailySentUserIds.has(userId);
 
-    if (canSendPush && isPushEnabled && hasDueReviews && userSubs.length > 0) {
+    if (canSendPush && isPushEnabled && hasDueReviews && userSubs.length > 0 && !alreadySentDaily) {
       const { title, body } = buildDailyEbbinghausMessage(userDueReviews.length);
 
       const payload = JSON.stringify({
@@ -320,6 +366,7 @@ export async function GET(request: Request) {
         tag: `studyos-daily-ebbinghaus-${todayVn}`,
       });
 
+      let deliveredAny = false;
       await Promise.all(
         userSubs.map(async (sub) => {
           try {
@@ -334,6 +381,7 @@ export async function GET(request: Request) {
               payload
             );
             notificationsSent += 1;
+            deliveredAny = true;
           } catch (err) {
             const statusCode =
               typeof err === "object" &&
@@ -350,6 +398,39 @@ export async function GET(request: Request) {
           }
         })
       );
+
+      if (deliveredAny && dailyDispatchAvailable) {
+        dailySentUserIds.add(userId);
+        dailyDispatchBatch.push({
+          user_id: userId,
+          dispatch_key: `daily_review:${todayVn}`,
+          event_type: "daily_review",
+          scheduled_for: now.toISOString(),
+        });
+      }
+    }
+  }
+
+  // Batch upsert changed prep checklists in chunks of 100
+  for (let i = 0; i < prepUpsertBatch.length; i += 100) {
+    const chunk = prepUpsertBatch.slice(i, i + 100);
+    const { error: prepErr } = await supabase
+      .from("prep_checklists")
+      .upsert(chunk, { onConflict: "user_id,course_id,target_date" });
+    if (prepErr) {
+      console.error("[cron/daily-notify] Failed to batch upsert prep_checklists:", prepErr.message);
+    }
+  }
+
+  if (dailyDispatchAvailable && dailyDispatchBatch.length > 0) {
+    const { error: dailyLogErr } = await supabase
+      .from("push_notification_dispatches")
+      .upsert(dailyDispatchBatch, {
+        onConflict: "user_id,dispatch_key",
+        ignoreDuplicates: true,
+      });
+    if (dailyLogErr) {
+      console.error("[cron/daily-notify] Failed to record daily_review dispatches:", dailyLogErr.message);
     }
   }
 

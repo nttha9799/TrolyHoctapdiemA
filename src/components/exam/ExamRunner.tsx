@@ -25,7 +25,7 @@ import { useMascot } from "@/components/mascot/MascotContext";
 import { useExamGuard } from "@/components/providers";
 import { MarkdownLatex } from "@/components/shared/MarkdownLatex";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
@@ -688,8 +688,11 @@ export function ExamRunner({ sessionId }: ExamRunnerProps) {
             <Button variant="outline" onClick={() => void loadSession()}>
               Thử lại
             </Button>
-            <Link href="/exams">
-              <Button variant="ghost">Về Phòng thi</Button>
+            <Link
+              href="/exams"
+              className={cn(buttonVariants({ variant: "ghost" }))}
+            >
+              Về Phòng thi
             </Link>
           </div>
         </CardContent>
@@ -708,11 +711,12 @@ export function ExamRunner({ sessionId }: ExamRunnerProps) {
           <p className="text-sm text-muted-foreground">
             Phiên làm bài này không tồn tại hoặc đã bị xóa.
           </p>
-          <Link href="/exams">
-            <Button className="mt-2 min-h-[44px]">
-              <ArrowLeft className="h-4 w-4" />
-              Quay lại Phòng thi
-            </Button>
+          <Link
+            href="/exams"
+            className={cn(buttonVariants(), "mt-2 min-h-[44px]")}
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Quay lại Phòng thi
           </Link>
         </CardContent>
       </Card>

@@ -6,6 +6,7 @@ import {
   convertToExcalidrawElements,
   restoreElements,
 } from "@excalidraw/excalidraw";
+import "@excalidraw/excalidraw/index.css";
 import {
   AlertTriangle,
   Cloud,
@@ -198,6 +199,7 @@ export interface ExcalidrawWrapperProps {
   pendingSnapshot?: SnapshotInsertPayload | null;
   onSnapshotInserted?: () => void;
   onSave: (payload: {
+    canvasId?: string;
     title?: string;
     scene_json: Record<string, unknown>;
   }) => Promise<void> | void;
@@ -390,6 +392,7 @@ export function ExcalidrawWrapper({
           localDirtyRef.current = false;
           setMissingImagesCount(0);
           hydratedFilesRef.current = {};
+          filePointerMetaRef.current = {};
           const nextPattern = readInitialPaperPattern(canvas.id, rawScene);
           setPaperPattern(nextPattern);
           paperPatternRef.current = nextPattern;
@@ -789,6 +792,12 @@ export function ExcalidrawWrapper({
         viewBackgroundColor: appState.viewBackgroundColor,
         gridSize: appState.gridSize,
         currentItemFontFamily: appState.currentItemFontFamily,
+        ...(typeof appState.scrollX === "number" && Number.isFinite(appState.scrollX)
+          ? { scrollX: appState.scrollX }
+          : {}),
+        ...(typeof appState.scrollY === "number" && Number.isFinite(appState.scrollY)
+          ? { scrollY: appState.scrollY }
+          : {}),
       };
 
       const { cleanedScene, extractedFiles } = stripDataUrlsFromScene({
@@ -815,19 +824,29 @@ export function ExcalidrawWrapper({
         })
       );
 
-      lastCommittedSignatureRef.current = computeSceneSignature(elements, mergedFiles);
+      const targetCanvasId = canvas.id;
+      const savedSignature = computeSceneSignature(elements, mergedFiles);
+      lastCommittedSignatureRef.current = savedSignature;
       await onSave({
+        canvasId: targetCanvasId,
         scene_json: {
           ...cleanedScene,
           paperPattern: paperPatternRef.current,
         },
       });
-      setLocalDirty(false);
-      localDirtyRef.current = false;
+      // Only clear dirty flag if user did not draw further while autosave was in flight.
+      const currentSnapshot = latestSceneRef.current;
+      const currentSignature = currentSnapshot
+        ? computeSceneSignature(currentSnapshot.elements, mergedFiles)
+        : savedSignature;
+      if (currentSignature === savedSignature && lastCanvasIdRef.current === targetCanvasId) {
+        setLocalDirty(false);
+        localDirtyRef.current = false;
+      }
     } catch {
       // Parent handles offline / error state
     }
-  }, [onSave, excalidrawAPI]);
+  }, [onSave, excalidrawAPI, canvas.id]);
   persistSceneNowRef.current = persistSceneNow;
 
   // Flush pending debounced save on unmount so recent edits or pasted snapshots are not lost

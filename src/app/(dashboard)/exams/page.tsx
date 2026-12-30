@@ -2,7 +2,7 @@
 
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   AlertTriangle,
@@ -293,6 +293,8 @@ function QuestionCard({
 }
 
 function ExamsPageInner() {
+  const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
 
   const [loading, setLoading] = useState(true);
@@ -305,6 +307,26 @@ function ExamsPageInner() {
 
   const [activeTab, setActiveTab] = useState<ExamsTabKey>("guides");
   const [selectedCourseId, setSelectedCourseId] = useState<string>("");
+  const [pendingDelete, setPendingDelete] = useState<
+    | { kind: "guide"; item: StudyGuide }
+    | { kind: "question"; item: Question }
+    | null
+  >(null);
+  const [deletingTarget, setDeletingTarget] = useState(false);
+
+  const syncExamsUrl = useCallback(
+    (nextTab: ExamsTabKey, nextCourseId: string) => {
+      const params = new URLSearchParams(searchParams.toString());
+      params.set("tab", nextTab);
+      if (nextCourseId) {
+        params.set("courseId", nextCourseId);
+      } else {
+        params.delete("courseId");
+      }
+      router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+    },
+    [pathname, router, searchParams]
+  );
   const [filterChapterId, setFilterChapterId] = useState<string>("");
   const [filterDifficulty, setFilterDifficulty] = useState<Difficulty | "all">("all");
   const [filterQuestionType, setFilterQuestionType] = useState<QuestionType | "all">("all");
@@ -560,16 +582,8 @@ function ExamsPageInner() {
     }
   };
 
-  const handleDeleteGuide = async (guide: StudyGuide) => {
-    if (!window.confirm(`Xóa đề cương "${guide.title}"?`)) return;
-    try {
-      const repo = await resolveClientRepository();
-      await repo.deleteStudyGuide(guide.id);
-      toast.success("Đã xóa đề cương.");
-      await loadAllData();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Không thể xóa đề cương.");
-    }
+  const handleDeleteGuide = (guide: StudyGuide) => {
+    setPendingDelete({ kind: "guide", item: guide });
   };
 
   // Question Modal handlers
@@ -714,15 +728,34 @@ function ExamsPageInner() {
     }
   };
 
-  const handleDeleteQuestion = async (q: Question) => {
-    if (!window.confirm("Xóa câu hỏi này khỏi Ngân hàng?")) return;
+  const handleDeleteQuestion = (q: Question) => {
+    setPendingDelete({ kind: "question", item: q });
+  };
+
+  const confirmPendingDelete = async () => {
+    if (!pendingDelete) return;
+    setDeletingTarget(true);
     try {
       const repo = await resolveClientRepository();
-      await repo.deleteQuestion(q.id);
-      toast.success("Đã xóa câu hỏi.");
+      if (pendingDelete.kind === "guide") {
+        await repo.deleteStudyGuide(pendingDelete.item.id);
+        toast.success("Đã xóa đề cương.");
+      } else {
+        await repo.deleteQuestion(pendingDelete.item.id);
+        toast.success("Đã xóa câu hỏi.");
+      }
+      setPendingDelete(null);
       await loadAllData();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Không thể xóa câu hỏi.");
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : pendingDelete.kind === "guide"
+            ? "Không thể xóa đề cương."
+            : "Không thể xóa câu hỏi."
+      );
+    } finally {
+      setDeletingTarget(false);
     }
   };
 
@@ -841,6 +874,7 @@ function ExamsPageInner() {
                 onValueChange={(val) => {
                   setSelectedCourseId(val);
                   setFilterChapterId("");
+                  syncExamsUrl(activeTab, val);
                 }}
                 options={[
                   { value: "", label: "Tất cả môn học" },
@@ -888,7 +922,11 @@ function ExamsPageInner() {
       {/* Main 4 Tabs */}
       <Tabs
         value={activeTab}
-        onValueChange={(val) => setActiveTab(val as ExamsTabKey)}
+        onValueChange={(val) => {
+          const next = val as ExamsTabKey;
+          setActiveTab(next);
+          syncExamsUrl(next, selectedCourseId);
+        }}
       >
         <TabsList className="grid h-auto grid-cols-2 gap-1 md:grid-cols-4">
           <TabsTrigger value="guides" className="gap-1.5 whitespace-normal py-2.5 text-center leading-snug">
@@ -1991,6 +2029,48 @@ function ExamsPageInner() {
               onClick={handleParseCsvToStaging}
             >
               Duyệt bản nháp
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Shared Delete Confirmation Dialog (replaces native window.confirm) */}
+      <Dialog
+        open={Boolean(pendingDelete)}
+        onOpenChange={(open) => {
+          if (!open && !deletingTarget) setPendingDelete(null);
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {pendingDelete?.kind === "guide"
+                ? "Xóa đề cương?"
+                : "Xóa câu hỏi khỏi Ngân hàng?"}
+            </DialogTitle>
+            <DialogDescription>
+              {pendingDelete?.kind === "guide"
+                ? `Đề cương "${pendingDelete.item.title}" sẽ bị xóa vĩnh viễn.`
+                : "Câu hỏi này sẽ bị xóa vĩnh viễn khỏi Ngân hàng câu hỏi."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="mt-4 gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={deletingTarget}
+              onClick={() => setPendingDelete(null)}
+            >
+              Hủy
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deletingTarget}
+              onClick={() => void confirmPendingDelete()}
+            >
+              {deletingTarget && <Loader2 className="h-4 w-4 animate-spin" />}
+              Xóa
             </Button>
           </DialogFooter>
         </DialogContent>

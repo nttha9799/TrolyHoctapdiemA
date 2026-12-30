@@ -416,7 +416,8 @@ export class SupabaseRepository implements StudyOSRepository {
       });
     }
 
-    await this.ensureTomorrowPrepChecklists();
+    const todayDate = getVnDateString(0);
+    const tomorrowDate = getVnDateString(1);
 
     const [
       semestersRes,
@@ -451,23 +452,134 @@ export class SupabaseRepository implements StudyOSRepository {
       supabase.from("course_milestones").select("*").eq("user_id", user.id),
     ]);
 
+    const criticalErr =
+      semestersRes.error ||
+      coursesRes.error ||
+      chaptersRes.error ||
+      schedulesRes.error ||
+      exceptionsRes.error ||
+      prepRes.error ||
+      clarifyRes.error ||
+      reviewsRes.error ||
+      questionsRes.error ||
+      documentsRes.error;
+    if (criticalErr) {
+      throw new Error(`Không thể tải dữ liệu Trang chủ: ${criticalErr.message}`);
+    }
+
+    const semesters = (semestersRes.data ?? []) as Semester[];
+    const courses = (coursesRes.data ?? []) as Course[];
+    const chapters = (chaptersRes.data ?? []) as Chapter[];
+    const classSchedules = (schedulesRes.data ?? []) as ClassSchedule[];
+    const scheduleExceptions = (exceptionsRes.data ?? []) as ScheduleException[];
+    const prepChecklists = ((prepRes.data ?? []) as PrepChecklist[]).slice();
+    const clarifyItems = (clarifyRes.data ?? []) as ClarifyItem[];
+    const reviewSchedules = (reviewsRes.data ?? []) as ReviewSchedule[];
+    const questions = (questionsRes.data ?? []) as Pick<
+      Question,
+      "id" | "wrong_count" | "consecutive_correct"
+    >[];
+    const documents = (documentsRes.data ?? []) as StudyDocument[];
+    const milestones = milestonesRes.error
+      ? []
+      : ((milestonesRes.data ?? []) as CourseMilestone[]);
+
+    // Ensure tomorrow prep checklists in-place using the already-fetched data (saves 9 duplicate DB queries).
+    const activeSemester =
+      semesters.find((s) => s.is_active) ?? semesters[0] ?? null;
+    const courseMap = new Map<string, Course>(courses.map((c) => [c.id, c]));
+    const tomorrowClasses = expandClassesForDate(
+      tomorrowDate,
+      activeSemester,
+      classSchedules,
+      scheduleExceptions,
+      courseMap
+    );
+
+    const tomorrowCourseIds: string[] = [];
+    const tomorrowSessionTypesByCourse = new Map<string, SessionType[]>();
+    for (const cls of tomorrowClasses) {
+      if (cls.isCancelled) continue;
+      if (!tomorrowCourseIds.includes(cls.course.id)) {
+        tomorrowCourseIds.push(cls.course.id);
+      }
+      const types = tomorrowSessionTypesByCourse.get(cls.course.id) ?? [];
+      if (!types.includes(cls.schedule.session_type)) {
+        types.push(cls.schedule.session_type);
+        tomorrowSessionTypesByCourse.set(cls.course.id, types);
+      }
+    }
+
+    const existingTomorrowByCourse = new Map<string, PrepChecklist>();
+    for (const pc of prepChecklists) {
+      if (pc.target_date === tomorrowDate) {
+        existingTomorrowByCourse.set(pc.course_id, pc);
+      }
+    }
+
+    for (const courseId of tomorrowCourseIds) {
+      const generated = buildTomorrowPrepItems(
+        courseId,
+        chapters,
+        documents,
+        clarifyItems,
+        {
+          sessionTypes: tomorrowSessionTypesByCourse.get(courseId),
+          milestones,
+          todayVnDate: todayDate,
+        }
+      );
+      const existing = existingTomorrowByCourse.get(courseId);
+      if (existing) {
+        const merged = syncPrepChecklistItemsWithGenerated(
+          existing.items,
+          generated
+        );
+        if (merged.changed) {
+          const { data: updatedRow, error: updateErr } = await supabase
+            .from("prep_checklists")
+            .update({ items: merged.items })
+            .eq("id", existing.id)
+            .eq("user_id", user.id)
+            .select("*")
+            .single();
+          if (!updateErr && updatedRow) {
+            const idx = prepChecklists.findIndex((p) => p.id === existing.id);
+            if (idx >= 0) prepChecklists[idx] = updatedRow as PrepChecklist;
+          }
+        }
+      } else {
+        const { data: createdRow, error: upsertErr } = await supabase
+          .from("prep_checklists")
+          .upsert(
+            {
+              user_id: user.id,
+              course_id: courseId,
+              target_date: tomorrowDate,
+              items: generated,
+            },
+            { onConflict: "user_id,course_id,target_date" }
+          )
+          .select("*")
+          .single();
+        if (!upsertErr && createdRow) {
+          prepChecklists.push(createdRow as PrepChecklist);
+        }
+      }
+    }
+
     return buildDashboardSummaryFromData({
-      semesters: (semestersRes.data ?? []) as Semester[],
-      courses: (coursesRes.data ?? []) as Course[],
-      chapters: (chaptersRes.data ?? []) as Chapter[],
-      classSchedules: (schedulesRes.data ?? []) as ClassSchedule[],
-      scheduleExceptions: (exceptionsRes.data ?? []) as ScheduleException[],
-      prepChecklists: (prepRes.data ?? []) as PrepChecklist[],
-      clarifyItems: (clarifyRes.data ?? []) as ClarifyItem[],
-      reviewSchedules: (reviewsRes.data ?? []) as ReviewSchedule[],
-      questions: (questionsRes.data ?? []) as Pick<
-        Question,
-        "id" | "wrong_count" | "consecutive_correct"
-      >[],
-      documents: (documentsRes.data ?? []) as StudyDocument[],
-      milestones: milestonesRes.error
-        ? []
-        : ((milestonesRes.data ?? []) as CourseMilestone[]),
+      semesters,
+      courses,
+      chapters,
+      classSchedules,
+      scheduleExceptions,
+      prepChecklists,
+      clarifyItems,
+      reviewSchedules,
+      questions,
+      documents,
+      milestones,
     });
   }
 
