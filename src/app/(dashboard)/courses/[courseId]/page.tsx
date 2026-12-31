@@ -358,6 +358,15 @@ function CourseHubPageInner() {
     return hub.chapters.slice().sort((a, b) => a.order_index - b.order_index);
   }, [hub]);
 
+  const singleCourseList = useMemo(
+    () => (hub?.course ? [hub.course] : []),
+    [hub?.course]
+  );
+  const singleCourseChaptersMap = useMemo(
+    () => (hub?.course ? { [hub.course.id]: orderedChapters } : {}),
+    [hub?.course, orderedChapters]
+  );
+
   const handleMoveChapter = (index: number, direction: -1 | 1) => {
     const targetIndex = index + direction;
     if (targetIndex < 0 || targetIndex >= orderedChapters.length) return;
@@ -1302,15 +1311,15 @@ function CourseHubPageInner() {
         open={examBuilderOpen}
         onOpenChange={setExamBuilderOpen}
         defaultCourseId={courseId}
-        courses={[course]}
-        chaptersByCourse={{ [course.id]: orderedChapters }}
+        courses={singleCourseList}
+        chaptersByCourse={singleCourseChaptersMap}
       />
 
       {/* Course Milestone Modal */}
       <MilestoneModal
         open={milestoneModalOpen}
         onOpenChange={setMilestoneModalOpen}
-        courses={[course]}
+        courses={singleCourseList}
         defaultCourseId={courseId}
         initialMilestone={editingMilestone}
         onSaved={invalidateHub}

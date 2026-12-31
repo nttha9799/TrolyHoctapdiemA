@@ -3,6 +3,7 @@ import {
   createDemoRepository,
   resetDemoData,
 } from "@/lib/data/demo-repository";
+import { createExamSessionSchema } from "@/lib/data/repository";
 import {
   gradeExamSession,
   isAnswerCorrect,
@@ -396,5 +397,36 @@ describe("Phase 6: Exam Simulator Engine", () => {
     const graduatedQ2 = allQuestions.find((q) => q.id === q2.id)!;
     expect(graduatedQ2.wrong_count).toBe(1);
     expect(graduatedQ2.consecutive_correct).toBe(2);
+  });
+
+  it("allows up to 1000 questions per exam session and rejects 0 or 1001", () => {
+    expect(
+      createExamSessionSchema.safeParse({
+        course_id: "c1",
+        mode: "exam",
+        count: 250,
+      }).success
+    ).toBe(true);
+    expect(
+      createExamSessionSchema.safeParse({
+        course_id: "c1",
+        mode: "practice",
+        count: 1000,
+      }).success
+    ).toBe(true);
+    expect(
+      createExamSessionSchema.safeParse({
+        course_id: "c1",
+        mode: "exam",
+        count: 0,
+      }).success
+    ).toBe(false);
+    expect(
+      createExamSessionSchema.safeParse({
+        course_id: "c1",
+        mode: "exam",
+        count: 1001,
+      }).success
+    ).toBe(false);
   });
 });

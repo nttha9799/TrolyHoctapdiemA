@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -89,6 +89,7 @@ export function ExamBuilderModal({
   const [courseQuestions, setCourseQuestions] = useState<Question[]>([]);
   const [loadingQuestions, setLoadingQuestions] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const wasOpenRef = useRef(false);
 
   // Load courses when opened if parent didn't supply them
   useEffect(() => {
@@ -123,9 +124,12 @@ export function ExamBuilderModal({
     };
   }, [open, propCourses]);
 
-  // Reset form defaults when modal opens
+  // Reset form defaults only when modal transitions from closed -> open
+  // (avoids wiping user selections when parent passes a fresh array identity)
   useEffect(() => {
-    if (!open) return;
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!justOpened) return;
     const initialCourseId = defaultCourseId || courses[0]?.id || "";
     setCourseId(initialCourseId);
     setScope(defaultMistakesOnly ? "mistakes" : "all");
@@ -306,7 +310,7 @@ export function ExamBuilderModal({
             </Link>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="mt-4 space-y-5">
+          <form onSubmit={handleSubmit} noValidate className="mt-4 space-y-5">
             {/* 1. Course Select */}
             <div className="space-y-1.5">
               <label
@@ -532,29 +536,42 @@ export function ExamBuilderModal({
                   </span>
                 </label>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {QUESTION_COUNT_PRESETS.map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setQuestionCount(preset)}
-                      className={cn(
-                        "min-h-[34px] rounded-lg border px-2.5 font-mono text-xs font-semibold tabular-nums transition-colors",
-                        questionCount === preset
-                          ? "border-primary bg-primary text-primary-foreground"
-                          : "border-border bg-background text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      {preset}
-                    </button>
-                  ))}
+                  {QUESTION_COUNT_PRESETS.map((preset) => {
+                    const exceedsAvailable = availableCount > 0 && preset > availableCount;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        disabled={exceedsAvailable}
+                        onClick={() =>
+                          setQuestionCount(
+                            availableCount > 0 ? Math.min(preset, availableCount) : preset
+                          )
+                        }
+                        className={cn(
+                          "min-h-[34px] rounded-lg border px-2.5 font-mono text-xs font-semibold tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+                          questionCount === preset
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-background text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        {preset}
+                      </button>
+                    );
+                  })}
                   <Input
                     id="exam-builder-count"
                     type="number"
                     min={1}
-                    max={Math.max(1, availableCount || 200)}
+                    max={Math.max(1, availableCount || 1000)}
                     value={questionCount}
                     onChange={(e) =>
-                      setQuestionCount(Math.max(1, Number(e.target.value) || 1))
+                      setQuestionCount(
+                        Math.max(
+                          1,
+                          Math.min(availableCount || 1000, Number(e.target.value) || 1)
+                        )
+                      )
                     }
                     className="h-9 w-20 font-mono text-xs tabular-nums"
                   />

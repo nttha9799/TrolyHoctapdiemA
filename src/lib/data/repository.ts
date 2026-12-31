@@ -1368,7 +1368,7 @@ export const createExamSessionSchema = z.object({
   mode: z.enum(["exam", "practice"]),
   chapter_ids: z.array(z.string().trim().min(1)).optional(),
   mistakes_only: z.boolean().optional(),
-  count: z.number().int().min(1, "Số lượng câu hỏi phải >= 1").max(200),
+  count: z.number().int().min(1, "Số lượng câu hỏi phải >= 1").max(1000),
   difficulty: z.enum(["easy", "medium", "hard", "all"]).optional(),
   shuffle_questions: z.boolean().optional(),
   shuffle_options: z.boolean().optional(),

@@ -386,8 +386,7 @@ export function AppShell({ children }: AppShellProps) {
     pathname.startsWith("/exams/generate");
 
   const showPausedBanner =
-    Boolean(pausedExam) &&
-    pathname !== `/exams/session/${pausedExam?.sessionId}`;
+    Boolean(pausedExam) && !pathname.startsWith("/exams/session/");
 
   return (
     <div className="flex min-h-screen w-full bg-background text-foreground">
