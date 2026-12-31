@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
@@ -375,6 +375,26 @@ function ExamsPageInner() {
   const [qPreviewMode, setQPreviewMode] = useState(false);
   const [qMathTarget, setQMathTarget] = useState<"prompt" | "explanation" | null>(null);
   const [savingQuestion, setSavingQuestion] = useState(false);
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const addMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!addMenuOpen) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (target && addMenuRef.current?.contains(target)) return;
+      setAddMenuOpen(false);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAddMenuOpen(false);
+    };
+    window.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [addMenuOpen]);
 
   // CSV Import Modal
   const [csvModalOpen, setCsvModalOpen] = useState(false);
@@ -870,24 +890,75 @@ function ExamsPageInner() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Top CTA Header */}
-      <div className="relative flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 shadow-sm lg:flex-row lg:items-center lg:justify-between sm:pr-14">
-        <NoelWreath className="absolute right-3 top-3 hidden h-9 w-9 opacity-90 sm:block" />
-        <div className="space-y-1">
-          <h1 className="font-heading text-[26px] font-extrabold tracking-tight text-foreground sm:text-[32px]">
+    <div className="space-y-4">
+      {/* Compact Header + Course Filter + Primary Actions */}
+      <div className="relative flex flex-col gap-2.5 rounded-2xl border border-border bg-card px-4 py-3 shadow-sm lg:flex-row lg:items-center lg:justify-between">
+        <NoelWreath className="pointer-events-none absolute right-2.5 top-2.5 hidden h-7 w-7 opacity-90 sm:block" />
+
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+          <h1 className="font-heading text-xl font-extrabold tracking-tight text-foreground sm:text-2xl">
             Phòng thi
           </h1>
+
+          <div className="w-full sm:w-56 md:w-64">
+            <Select
+              id="exams-course-filter"
+              aria-label="Lọc theo môn học"
+              value={selectedCourseId}
+              onValueChange={(val) => {
+                setSelectedCourseId(val);
+                setFilterChapterId("");
+                syncExamsUrl(activeTab, val);
+              }}
+              className="h-9 min-h-[36px] text-sm"
+              options={[
+                { value: "", label: "Tất cả môn học" },
+                ...visibleCourses.map((c) => ({
+                  value: c.id,
+                  label: c.archived_at
+                    ? `${c.emoji} ${c.name} (Đã kết thúc)`
+                    : `${c.emoji} ${c.name}`,
+                })),
+              ]}
+            />
+          </div>
+
+          {hasArchivedCourses && (
+            <label className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-secondary/40 px-2.5 text-xs font-medium text-foreground">
+              <input
+                type="checkbox"
+                checked={showArchivedCourses}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setShowArchivedCourses(checked);
+                  if (
+                    !checked &&
+                    selectedCourseId &&
+                    courseMap.get(selectedCourseId)?.archived_at
+                  ) {
+                    setSelectedCourseId("");
+                    setFilterChapterId("");
+                    syncExamsUrl(activeTab, "");
+                  }
+                }}
+                className="h-3.5 w-3.5 rounded border-input accent-primary"
+              />
+              <span>Môn đã kết thúc</span>
+            </label>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 sm:pr-8">
           <Link
             href={
               selectedCourseId
                 ? `/exams/generate?courseId=${encodeURIComponent(selectedCourseId)}`
                 : "/exams/generate"
             }
-            className={cn(buttonVariants({ variant: "outline" }), "min-h-[44px]")}
+            className={cn(
+              buttonVariants({ variant: "outline", size: "sm" }),
+              "h-9 min-h-[36px] px-3 text-sm"
+            )}
           >
             <Sparkles className="h-4 w-4 text-primary" />
             Tạo đề AI
@@ -895,84 +966,15 @@ function ExamsPageInner() {
 
           <Button
             type="button"
+            size="sm"
             onClick={() => openExamLauncher(false)}
-            className="min-h-[44px]"
+            className="h-9 min-h-[36px] px-3.5 text-sm"
           >
             <Play className="h-4 w-4" />
             Bắt đầu Thi thử
           </Button>
         </div>
       </div>
-
-      {/* Course Filter Bar */}
-      <Card>
-        <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:items-center">
-            <label
-              htmlFor="exams-course-filter"
-              className="shrink-0 text-sm font-medium text-foreground"
-            >
-              Lọc theo Môn học:
-            </label>
-            <div className="w-full sm:max-w-xs">
-              <Select
-                id="exams-course-filter"
-                value={selectedCourseId}
-                onValueChange={(val) => {
-                  setSelectedCourseId(val);
-                  setFilterChapterId("");
-                  syncExamsUrl(activeTab, val);
-                }}
-                options={[
-                  { value: "", label: "Tất cả môn học" },
-                  ...visibleCourses.map((c) => ({
-                    value: c.id,
-                    label: c.archived_at
-                      ? `${c.emoji} ${c.name} (Đã kết thúc)`
-                      : `${c.emoji} ${c.name}`,
-                  })),
-                ]}
-              />
-            </div>
-
-            {hasArchivedCourses && (
-              <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-xl border border-border bg-secondary/40 px-3 text-xs font-medium text-foreground">
-                <input
-                  type="checkbox"
-                  checked={showArchivedCourses}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    setShowArchivedCourses(checked);
-                    if (
-                      !checked &&
-                      selectedCourseId &&
-                      courseMap.get(selectedCourseId)?.archived_at
-                    ) {
-                      setSelectedCourseId("");
-                      setFilterChapterId("");
-                      syncExamsUrl(activeTab, "");
-                    }
-                  }}
-                  className="h-4 w-4 rounded border-input accent-primary"
-                />
-                <span>Hiện môn đã kết thúc</span>
-              </label>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <Badge variant="outline" className="font-mono">
-              {visibleQuestions.length} câu hỏi
-            </Badge>
-            <Badge variant={visibleMistakeQuestions.length > 0 ? "destructive" : "outline"} className="font-mono">
-              {visibleMistakeQuestions.length} câu sai
-            </Badge>
-            <Badge variant="outline" className="font-mono">
-              {visibleExamSessions.length} lượt thi
-            </Badge>
-          </div>
-        </CardContent>
-      </Card>
 
       {/* CSV Staging Reviewer Banner (when imported via Mode 3) */}
       {csvDraftPayload && (
@@ -1002,17 +1004,17 @@ function ExamsPageInner() {
         }}
       >
         <TabsList className="grid h-auto grid-cols-3 gap-1">
-          <TabsTrigger value="questions" className="gap-1.5 whitespace-normal py-2.5 text-center leading-snug">
+          <TabsTrigger value="questions" className="gap-1.5 whitespace-normal py-2 text-center text-xs leading-snug sm:text-sm">
             <HelpCircle className="h-4 w-4 shrink-0" />
-            <span>Ngân hàng Câu hỏi</span>
+            <span>Ngân hàng ({visibleQuestions.length})</span>
           </TabsTrigger>
-          <TabsTrigger value="mistakes" className="gap-1.5 whitespace-normal py-2.5 text-center leading-snug">
+          <TabsTrigger value="mistakes" className="gap-1.5 whitespace-normal py-2 text-center text-xs leading-snug sm:text-sm">
             <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span>Sổ tay Câu sai ({visibleMistakeQuestions.length})</span>
+            <span>Câu sai ({visibleMistakeQuestions.length})</span>
           </TabsTrigger>
-          <TabsTrigger value="history" className="gap-1.5 whitespace-normal py-2.5 text-center leading-snug">
+          <TabsTrigger value="history" className="gap-1.5 whitespace-normal py-2 text-center text-xs leading-snug sm:text-sm">
             <History className="h-4 w-4 shrink-0" />
-            <span>Lịch sử Thi thử</span>
+            <span>Lịch sử ({visibleExamSessions.length})</span>
           </TabsTrigger>
         </TabsList>
 
@@ -1219,105 +1221,122 @@ function ExamsPageInner() {
         </TabsContent>
 
         {/* TAB 2: QUESTION BANK */}
-        <TabsContent value="questions" className="space-y-4">
-          {/* Sub-filters & Actions */}
-          <Card>
-            <CardContent className="space-y-3 p-4">
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                <div className="space-y-1">
-                  <label
-                    htmlFor="q-filter-chapter"
-                    className="text-xs font-medium text-muted-foreground"
-                  >
-                    Chương
-                  </label>
-                  <Select
-                    id="q-filter-chapter"
-                    value={filterChapterId}
-                    disabled={!selectedCourseId}
-                    onValueChange={setFilterChapterId}
-                    options={[
-                      {
-                        value: "",
-                        label: selectedCourseId
-                          ? "Tất cả chương"
-                          : "Chọn 1 môn ở trên để lọc chương",
-                      },
-                      ...availableChapters.map((ch) => ({
-                        value: ch.id,
-                        label: ch.title,
-                      })),
-                    ]}
-                  />
-                </div>
+        <TabsContent value="questions" className="space-y-3">
+          {/* Single-row Compact Sub-filters & + Thêm Popover */}
+          <div className="flex flex-col gap-2 rounded-xl border border-border bg-card px-3 py-2.5 shadow-xs sm:flex-row sm:flex-wrap sm:items-center lg:flex-nowrap">
+            <div className="w-full sm:min-w-[170px] sm:flex-1">
+              <Select
+                id="q-filter-chapter"
+                aria-label="Lọc theo chương"
+                value={filterChapterId}
+                disabled={!selectedCourseId}
+                onValueChange={setFilterChapterId}
+                className="h-9 min-h-[36px] text-sm"
+                options={[
+                  {
+                    value: "",
+                    label: selectedCourseId
+                      ? "Tất cả chương"
+                      : "Chọn môn để lọc chương",
+                  },
+                  ...availableChapters.map((ch) => ({
+                    value: ch.id,
+                    label: ch.title,
+                  })),
+                ]}
+              />
+            </div>
 
-                <div className="space-y-1">
-                  <label
-                    htmlFor="q-filter-difficulty"
-                    className="text-xs font-medium text-muted-foreground"
-                  >
-                    Độ khó
-                  </label>
-                  <Select
-                    id="q-filter-difficulty"
-                    value={filterDifficulty}
-                    onValueChange={(val) =>
-                      setFilterDifficulty(val as Difficulty | "all")
-                    }
-                    options={[
-                      { value: "all", label: "Mọi độ khó" },
-                      { value: "easy", label: "Dễ" },
-                      { value: "medium", label: "Trung bình" },
-                      { value: "hard", label: "Khó" },
-                    ]}
-                  />
-                </div>
+            <div className="w-full sm:w-40">
+              <Select
+                id="q-filter-difficulty"
+                aria-label="Lọc theo độ khó"
+                value={filterDifficulty}
+                onValueChange={(val) =>
+                  setFilterDifficulty(val as Difficulty | "all")
+                }
+                className="h-9 min-h-[36px] text-sm"
+                options={[
+                  { value: "all", label: "Mọi độ khó" },
+                  { value: "easy", label: "Độ khó: Dễ" },
+                  { value: "medium", label: "Độ khó: Trung bình" },
+                  { value: "hard", label: "Độ khó: Khó" },
+                ]}
+              />
+            </div>
 
-                <div className="space-y-1">
-                  <label
-                    htmlFor="q-filter-type"
-                    className="text-xs font-medium text-muted-foreground"
-                  >
-                    Loại câu hỏi
-                  </label>
-                  <Select
-                    id="q-filter-type"
-                    value={filterQuestionType}
-                    onValueChange={(val) =>
-                      setFilterQuestionType(val as QuestionType | "all")
-                    }
-                    options={[
-                      { value: "all", label: "Mọi loại câu hỏi" },
-                      { value: "single_choice", label: "1 đáp án đúng" },
-                      { value: "multi_choice", label: "Nhiều đáp án đúng" },
-                      { value: "true_false", label: "Đúng / Sai" },
-                      { value: "open_ended", label: "Tình huống / Tự luận" },
-                    ]}
-                  />
-                </div>
-              </div>
+            <div className="w-full sm:w-44">
+              <Select
+                id="q-filter-type"
+                aria-label="Lọc theo loại câu hỏi"
+                value={filterQuestionType}
+                onValueChange={(val) =>
+                  setFilterQuestionType(val as QuestionType | "all")
+                }
+                className="h-9 min-h-[36px] text-sm"
+                options={[
+                  { value: "all", label: "Mọi loại câu hỏi" },
+                  { value: "single_choice", label: "1 đáp án đúng" },
+                  { value: "multi_choice", label: "Nhiều đáp án đúng" },
+                  { value: "true_false", label: "Đúng / Sai" },
+                  { value: "open_ended", label: "Tình huống / Tự luận" },
+                ]}
+              />
+            </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={openCsvModal}
-                  className="min-h-[42px]"
+            <div ref={addMenuRef} className="relative shrink-0">
+              <Button
+                type="button"
+                size="sm"
+                aria-haspopup="menu"
+                aria-expanded={addMenuOpen}
+                onClick={() => setAddMenuOpen((prev) => !prev)}
+                className="h-9 min-h-[36px] w-full gap-1.5 px-3 text-sm sm:w-auto"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Thêm</span>
+                <ChevronDown
+                  className={cn(
+                    "h-3.5 w-3.5 transition-transform",
+                    addMenuOpen && "rotate-180"
+                  )}
+                />
+              </Button>
+
+              {addMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Thêm câu hỏi"
+                  className="absolute right-0 top-full z-30 mt-1.5 w-52 space-y-0.5 rounded-xl border border-border bg-popover p-1 shadow-xl"
                 >
-                  <FileSpreadsheet className="h-4 w-4" />
-                  Nhập từ file CSV
-                </Button>
-                <Button
-                  type="button"
-                  onClick={openCreateQuestionModal}
-                  className="min-h-[42px]"
-                >
-                  <Plus className="h-4 w-4" />
-                  Tạo câu hỏi thủ công
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAddMenuOpen(false);
+                      openCreateQuestionModal();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-muted"
+                  >
+                    <Plus className="h-4 w-4 shrink-0 text-primary" />
+                    <span>Tạo câu hỏi thủ công</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAddMenuOpen(false);
+                      openCsvModal();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground hover:bg-muted"
+                  >
+                    <FileSpreadsheet className="h-4 w-4 shrink-0 text-primary" />
+                    <span>Nhập từ file CSV</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
 
           {loading ? (
             <div className="space-y-3">
