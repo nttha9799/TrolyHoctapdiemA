@@ -613,7 +613,7 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
           : `Đã lưu ${photos.length} ảnh vào mục Thắc mắc!`
       );
       resetQueueAndClose();
-      router.push("/clarify");
+      router.push(`/courses/${selectedCourseId}?tab=clarify`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Không thể lưu vào Thắc mắc.");
     } finally {

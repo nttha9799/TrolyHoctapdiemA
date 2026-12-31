@@ -239,7 +239,7 @@ export function MascotProfileDrawer({
             )}
 
             <div className="border-t border-border/70 pt-2.5 text-xs leading-relaxed text-muted-foreground">
-              <strong>Cách kiếm EXP học thật:</strong> Nộp bài Phòng thi (+40 Base, ≥ 8.0 thêm +15),
+              <strong>Cách kiếm EXP học thật:</strong> Nộp bài Ôn thi (+40 Base, ≥ 8.0 thêm +15),
               Ôn luyện (+20), Sổ tay câu sai (+15), Ôn lại Ebbinghaus (+20), Giải đáp Thắc mắc (+20),
               Chuẩn bị bài trước giờ học (+10). Đạt 15 Base XP/ngày tự động điểm danh (+5 Base).
             </div>

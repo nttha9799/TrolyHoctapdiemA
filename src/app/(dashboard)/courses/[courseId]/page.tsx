@@ -52,6 +52,7 @@ import {
   CourseFormModal,
   type CourseFormValues,
 } from "@/components/academic/CourseFormModal";
+import { CourseClarifyTab } from "@/components/academic/CourseClarifyTab";
 import { CourseMaterialsExplorer } from "@/components/academic/CourseMaterialsExplorer";
 import {
   MILESTONE_TYPE_BADGE_CLASS,
@@ -144,12 +145,12 @@ function CourseHubPageInner() {
   const [pendingAttach, setPendingAttach] = useState<PendingCompanionAttach | null>(null);
   const [deleteDocGroup, setDeleteDocGroup] = useState<GroupedCourseDocument | null>(null);
   const [deleteDocDefaultScope, setDeleteDocDefaultScope] = useState<DeleteDocumentScope>("all");
-  const [activeHubTab, setActiveHubTab] = useState<"overview" | "materials">(
-    tabParam === "materials" ? "materials" : "overview"
+  const [activeHubTab, setActiveHubTab] = useState<"overview" | "materials" | "clarify">(
+    tabParam === "materials" ? "materials" : tabParam === "clarify" ? "clarify" : "overview"
   );
   const [openChapterMenuId, setOpenChapterMenuId] = useState<string | null>(null);
 
-  const selectHubTab = (nextTab: "overview" | "materials") => {
+  const selectHubTab = (nextTab: "overview" | "materials" | "clarify") => {
     setActiveHubTab(nextTab);
     router.replace(`/courses/${courseId}?tab=${nextTab}`, { scroll: false });
   };
@@ -157,6 +158,8 @@ function CourseHubPageInner() {
   useEffect(() => {
     if (tabParam === "materials") {
       setActiveHubTab("materials");
+    } else if (tabParam === "clarify") {
+      setActiveHubTab("clarify");
     } else if (tabParam === "overview") {
       setActiveHubTab("overview");
     }
@@ -213,6 +216,7 @@ function CourseHubPageInner() {
     queryClient.invalidateQueries({ queryKey: ["timetable"] });
     queryClient.invalidateQueries({ queryKey: ["timer-courses"] });
     queryClient.invalidateQueries({ queryKey: ["clarify-items"] });
+    queryClient.invalidateQueries({ queryKey: ["course-clarify-items", courseId] });
     queryClient.invalidateQueries({ queryKey: ["tomorrow-prep-checklists"] });
     queryClient.invalidateQueries({ queryKey: ["openClarifyCount"] });
   };
@@ -460,7 +464,7 @@ function CourseHubPageInner() {
             </Button>
             <Link href="/courses">
               <Button variant="ghost" size="sm">
-                Về Học liệu
+                Về Phòng học
               </Button>
             </Link>
           </div>
@@ -641,7 +645,7 @@ function CourseHubPageInner() {
         </section>
       </div>
 
-      {/* Clean 2-Tab Switcher: Tổng quan & Tài liệu */}
+      {/* Clean 3-Tab Switcher: Tổng quan, Tài liệu & Thắc mắc */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div
           role="tablist"
@@ -677,6 +681,21 @@ function CourseHubPageInner() {
           >
             <FileText className="h-4 w-4" />
             Tài liệu ({groupedDocuments.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeHubTab === "clarify"}
+            onClick={() => selectHubTab("clarify")}
+            className={cn(
+              "inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-sm font-semibold transition-colors",
+              activeHubTab === "clarify"
+                ? "bg-primary text-primary-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <HelpCircle className="h-4 w-4" />
+            Thắc mắc ({stats.openClarifyCount})
           </button>
         </div>
       </div>
@@ -1082,56 +1101,6 @@ function CourseHubPageInner() {
                 )}
               </CardContent>
             </Card>
-
-            <Card>
-              <CardHeader className="pb-3">
-                <div className="flex items-center justify-between gap-2">
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <HelpCircle className="h-4 w-4 text-primary" />
-                    Thắc mắc ({stats.openClarifyCount})
-                  </CardTitle>
-                  <Link
-                    href={`/clarify?courseId=${encodeURIComponent(courseId)}`}
-                    className="text-xs font-semibold text-primary hover:underline"
-                  >
-                    Mở trang Thắc mắc
-                  </Link>
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                {clarifyItems.length === 0 ? (
-                  <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-                    Chưa có câu hỏi nào cho môn này.
-                  </p>
-                ) : (
-                  clarifyItems.slice(0, 4).map((item) => (
-                    <div key={item.id} className="rounded-xl border border-border bg-background/60 p-3 space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <Badge
-                          variant={
-                            item.status === "resolved"
-                              ? "success"
-                              : item.priority === "urgent"
-                                ? "destructive"
-                                : "warning"
-                          }
-                        >
-                          {item.status === "resolved"
-                            ? CLARIFY_STATUS_LABELS.resolved
-                            : CLARIFY_PRIORITY_LABELS[item.priority]}
-                        </Badge>
-                        {item.page_number && (
-                          <span className="font-mono text-xs text-muted-foreground">
-                            Trang {item.page_number}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-sm font-medium text-foreground">{item.title}</p>
-                    </div>
-                  ))
-                )}
-              </CardContent>
-            </Card>
           </div>
         </div>
       )}
@@ -1171,6 +1140,16 @@ function CourseHubPageInner() {
             setDeleteDocDefaultScope(scope);
             setDeleteDocGroup(group);
           }}
+          onMutated={() => invalidateHub()}
+        />
+      )}
+
+      {/* Tab 3: Clarify / Thắc mắc của môn */}
+      {activeHubTab === "clarify" && (
+        <CourseClarifyTab
+          course={course}
+          chapters={orderedChapters}
+          documents={documents}
           onMutated={() => invalidateHub()}
         />
       )}

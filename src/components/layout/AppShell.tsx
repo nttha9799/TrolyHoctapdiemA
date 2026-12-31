@@ -64,17 +64,17 @@ interface NavItem {
 
 const PRIMARY_NAV_ITEMS: NavItem[] = [
   { href: "/", label: "Hôm nay", icon: LayoutDashboard, matchPrefix: false },
-  { href: "/courses", label: "Học liệu", icon: BookOpen, matchPrefix: true },
-  { href: "/timer", label: "Hẹn giờ học", icon: Timer, matchPrefix: true },
   { href: "/timetable", label: "Lịch học", icon: CalendarDays, matchPrefix: true },
-  { href: "/exams", label: "Phòng thi", icon: GraduationCap, matchPrefix: true },
+  { href: "/courses", label: "Phòng học", icon: BookOpen, matchPrefix: true },
+  { href: "/exams", label: "Ôn thi", icon: GraduationCap, matchPrefix: true },
 ];
 
-const SIDEBAR_NAV_ITEMS: NavItem[] = [
-  ...PRIMARY_NAV_ITEMS,
-  { href: "/clarify", label: "Thắc mắc", icon: HelpCircle, matchPrefix: true },
-  { href: "/settings", label: "Cài đặt", icon: Settings, matchPrefix: true },
-];
+const TIMER_NAV_ITEM: NavItem = {
+  href: "/timer",
+  label: "Hẹn giờ học",
+  icon: Timer,
+  matchPrefix: true,
+};
 
 export interface AppShellProps {
   children: React.ReactNode;
@@ -103,7 +103,7 @@ export function AppShell({ children }: AppShellProps) {
   const lastScrollYRef = useRef(0);
   const scrollAccumRef = useRef(0);
 
-  const ROOT_TAB_PATHS = new Set(["/", "/courses", "/timer", "/timetable", "/exams", "/clarify"]);
+  const ROOT_TAB_PATHS = new Set(["/", "/timetable", "/courses", "/exams", "/timer"]);
   const showMobileBack = !ROOT_TAB_PATHS.has(pathname);
 
   const handleLinkClick = (
@@ -383,7 +383,6 @@ export function AppShell({ children }: AppShellProps) {
     moreMenuOpen ||
     pathname.startsWith("/profile") ||
     pathname.startsWith("/settings") ||
-    pathname.startsWith("/clarify") ||
     pathname.startsWith("/exams/generate");
 
   const showPausedBanner =
@@ -562,9 +561,9 @@ export function AppShell({ children }: AppShellProps) {
             </div>
           )}
 
-          {/* Sidebar Links */}
+          {/* Sidebar Links: 4 Primary Routes Only */}
           <nav className="flex-1 space-y-1 overflow-y-auto px-2.5 py-3">
-            {SIDEBAR_NAV_ITEMS.map((item) => {
+            {PRIMARY_NAV_ITEMS.map((item) => {
               const active = isRouteActive(item);
               const Icon = item.icon;
               return (
@@ -587,48 +586,88 @@ export function AppShell({ children }: AppShellProps) {
                 </Link>
               );
             })}
-
-            <button
-              type="button"
-              onClick={() => setMoreMenuOpen(true)}
-              title={collapsed ? "Thêm chức năng" : undefined}
-              aria-label="Thêm chức năng"
-              aria-expanded={moreMenuOpen}
-              className={cn(
-                "flex min-h-[46px] w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[15px] font-medium text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                collapsed && "justify-center px-2",
-                moreMenuOpen && "bg-primary/12 text-primary font-bold dark:bg-primary/20"
-              )}
-            >
-              <Menu className="h-5 w-5 shrink-0" />
-              {!collapsed && <span className="flex-1 truncate text-left">Thêm chức năng</span>}
-            </button>
           </nav>
 
-          {/* Sidebar Footer: Mascot Pill, Theme & Clickable Profile Account */}
-          <div className="relative space-y-2 border-t border-border p-2.5">
+          {/* Sidebar Footer: Mascot Pill, Hẹn giờ học, Compact 3-Icon Row & Account */}
+          <div className="relative space-y-1.5 border-t border-border p-2">
             {!collapsed && (
               <NoelMiniTree className="absolute -top-8 right-2 h-8 w-7 opacity-90" />
             )}
             <MiniMascotPill variant="sidebar" collapsed={collapsed} />
 
-            <button
-              type="button"
-              onClick={toggleTheme}
-              title={collapsed ? themeActionLabel : undefined}
-              aria-label={themeActionLabel}
+            {/* Hẹn giờ học pinned directly below mascot */}
+            {(() => {
+              const timerActive = isRouteActive(TIMER_NAV_ITEM);
+              const TimerIcon = TIMER_NAV_ITEM.icon;
+              return (
+                <Link
+                  href={TIMER_NAV_ITEM.href}
+                  onClick={(e) => handleLinkClick(e, TIMER_NAV_ITEM.href)}
+                  title={collapsed ? TIMER_NAV_ITEM.label : undefined}
+                  aria-label={TIMER_NAV_ITEM.label}
+                  aria-current={timerActive ? "page" : undefined}
+                  className={cn(
+                    "flex min-h-[42px] w-full items-center gap-3 rounded-xl px-3 py-2 text-[14px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    collapsed && "justify-center px-2",
+                    timerActive
+                      ? "bg-primary/12 text-primary font-bold dark:bg-primary/20"
+                      : "text-muted-foreground hover:bg-muted/80 hover:text-foreground"
+                  )}
+                >
+                  <TimerIcon className="h-5 w-5 shrink-0" />
+                  {!collapsed && <span className="flex-1 truncate">{TIMER_NAV_ITEM.label}</span>}
+                </Link>
+              );
+            })()}
+
+            {/* Minimalist icon-only utility row: Dark/Light · Settings · More */}
+            <div
               className={cn(
-                "flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-[15px] font-medium text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                collapsed && "justify-center px-2"
+                collapsed ? "flex flex-col items-center gap-1" : "grid grid-cols-3 gap-1"
               )}
             >
-              <ThemeIcon className="h-5 w-5 shrink-0" />
-              {!collapsed && (
-                <span className="truncate">
-                  {resolvedTheme === "dark" ? "Chế độ sáng" : "Chế độ tối"}
-                </span>
-              )}
-            </button>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                title={themeActionLabel}
+                aria-label={themeActionLabel}
+                className="flex h-10 w-full items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ThemeIcon className="h-5 w-5 shrink-0" />
+              </button>
+
+              <Link
+                href="/settings"
+                onClick={(e) => handleLinkClick(e, "/settings")}
+                title="Cài đặt"
+                aria-label="Cài đặt"
+                aria-current={pathname.startsWith("/settings") ? "page" : undefined}
+                className={cn(
+                  "flex h-10 w-full items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  pathname.startsWith("/settings")
+                    ? "bg-primary/12 text-primary dark:bg-primary/20"
+                    : "text-muted-foreground hover:bg-muted/80 hover:text-foreground"
+                )}
+              >
+                <Settings className="h-5 w-5 shrink-0" />
+              </Link>
+
+              <button
+                type="button"
+                onClick={() => setMoreMenuOpen(true)}
+                title="Thêm chức năng"
+                aria-label="Thêm chức năng"
+                aria-expanded={moreMenuOpen}
+                className={cn(
+                  "flex h-10 w-full items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  moreMenuOpen
+                    ? "bg-primary/12 text-primary dark:bg-primary/20"
+                    : "text-muted-foreground hover:bg-muted/80 hover:text-foreground"
+                )}
+              >
+                <Menu className="h-5 w-5 shrink-0" />
+              </button>
+            </div>
 
             {collapsed ? (
               <Link
@@ -849,13 +888,8 @@ export function AppShell({ children }: AppShellProps) {
 
       {/* iOS 26 Split Liquid Glass Bottom Dock (< 1024px) */}
       {(() => {
-        const splitPillItems = [
-          PRIMARY_NAV_ITEMS[0],
-          PRIMARY_NAV_ITEMS[1],
-          PRIMARY_NAV_ITEMS[3],
-          PRIMARY_NAV_ITEMS[4],
-        ];
-        const timerOrbItem = PRIMARY_NAV_ITEMS[2];
+        const splitPillItems = PRIMARY_NAV_ITEMS;
+        const timerOrbItem = TIMER_NAV_ITEM;
         const activePillIndex = splitPillItems.findIndex((item) =>
           isRouteActive(item)
         );
@@ -1045,21 +1079,6 @@ export function AppShell({ children }: AppShellProps) {
                   <span className="flex items-center gap-3">
                     <Camera className="h-5 w-5 text-primary" />
                     Chụp nhanh
-                  </span>
-                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleMoreMenuNavigate("/clarify")}
-                  className={cn(
-                    "flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl border border-border bg-card px-3.5 py-2.5 text-left text-[15px] font-semibold transition-colors hover:border-primary/40 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    pathname.startsWith("/clarify") && "border-primary/50 bg-primary/10 text-primary"
-                  )}
-                >
-                  <span className="flex items-center gap-3">
-                    <HelpCircle className="h-5 w-5 text-primary" />
-                    Thắc mắc
                   </span>
                   <ChevronRight className="h-4 w-4 text-muted-foreground" />
                 </button>

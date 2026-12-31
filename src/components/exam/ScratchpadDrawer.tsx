@@ -100,7 +100,7 @@ export function ScratchpadDrawer({
       user_id: "scratchpad",
       course_id: courseId,
       chapter_id: null,
-      title: "Bảng nháp Phòng thi",
+      title: "Bảng nháp Ôn thi",
       scene_json: stored,
       created_at: now,
       updated_at: now,
@@ -169,7 +169,7 @@ export function ScratchpadDrawer({
                 Giấy nháp viết tay
               </h2>
               <p className="truncate text-[13px] text-muted-foreground">
-                Viết nháp, phác thảo sơ đồ hoặc tính liều thuốc ngay trong phòng thi.
+                Viết nháp, phác thảo sơ đồ hoặc tính liều thuốc ngay khi ôn thi.
               </p>
             </div>
           </div>

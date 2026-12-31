@@ -316,9 +316,9 @@ export function WorkspaceClarifyPanel({
           </Button>
 
           <Link
-            href={`/clarify?courseId=${encodeURIComponent(courseId)}`}
-            title="Mở trang Thắc mắc đầy đủ"
-            aria-label="Mở trang Thắc mắc đầy đủ"
+            href={`/courses/${encodeURIComponent(courseId)}?tab=clarify`}
+            title="Xem tất cả thắc mắc của môn"
+            aria-label="Xem tất cả thắc mắc của môn"
             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground transition-colors hover:border-primary/45 hover:text-foreground"
           >
             <ArrowUpRight className="h-4 w-4" />

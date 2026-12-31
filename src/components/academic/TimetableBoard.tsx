@@ -646,7 +646,7 @@ export function TimetableCalendarView({
                             width: `calc(${widthPct}% - 6px)`,
                           }}
                           className={cn(
-                            "absolute z-10 flex flex-col justify-between overflow-hidden rounded-xl border p-1.5 pl-2.5 shadow-sm ring-1 ring-black/10 transition-shadow hover:z-20 hover:shadow-md dark:ring-white/15",
+                            "absolute z-10 flex flex-col justify-between overflow-hidden rounded-xl border py-1.5 pr-2 pl-3 shadow-xs ring-1 ring-black/5 transition-shadow hover:z-20 hover:shadow-md dark:ring-white/10",
                             item.isCancelled
                               ? "border-border/80 bg-muted/75 opacity-75"
                               : cn(token.bg, token.border)
@@ -655,13 +655,13 @@ export function TimetableCalendarView({
                           {!item.isCancelled && (
                             <span
                               aria-hidden="true"
-                              className={cn("absolute inset-y-0 left-0 w-1", token.dot)}
+                              className={cn("absolute inset-y-1.5 left-1 w-1 rounded-full", token.dot)}
                             />
                           )}
                           <button
                             type="button"
                             onClick={() => onSelectSession(toSelectedSession(item, day.date))}
-                            className="flex min-h-0 flex-1 flex-col items-start overflow-hidden rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            className="flex min-h-0 w-full flex-1 flex-col items-start text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                           >
                             <div className="flex w-full items-center justify-between gap-1">
                               <span className="truncate font-mono text-[12px] font-semibold text-foreground/85 tabular-nums">

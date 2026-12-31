@@ -840,7 +840,7 @@ function GenerateAiPageInner() {
             className="hidden items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground lg:inline-flex"
           >
             <ArrowLeft className="h-4 w-4" />
-            Quay lại Phòng thi
+            Quay lại Ôn thi
           </Link>
           <h1 className="font-heading text-[24px] font-extrabold tracking-tight text-foreground sm:text-[30px]">
             Tạo Ngân hàng Câu hỏi AI

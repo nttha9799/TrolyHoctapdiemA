@@ -259,7 +259,7 @@ export function ExamBuilderModal({
 
       toast.success(
         mode === "exam"
-          ? "Đã khởi tạo phòng thi! Chúc bạn làm bài tốt."
+          ? "Đã khởi tạo bài thi! Chúc bạn làm bài tốt."
           : "Đã mở phiên ôn luyện!"
       );
       suppressNextOverlayHistoryBack();
@@ -302,7 +302,7 @@ export function ExamBuilderModal({
               href="/courses"
               className={cn(buttonVariants({ size: "sm" }))}
             >
-              Đi tới Học liệu để tạo môn
+              Đi tới Phòng học để tạo môn
             </Link>
           </div>
         ) : (

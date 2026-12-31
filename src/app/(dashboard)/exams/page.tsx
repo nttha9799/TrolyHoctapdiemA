@@ -462,7 +462,7 @@ function ExamsPageInner() {
       });
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Không thể tải dữ liệu Phòng thi."
+        err instanceof Error ? err.message : "Không thể tải dữ liệu Ôn thi."
       );
     } finally {
       setLoading(false);
@@ -897,7 +897,7 @@ function ExamsPageInner() {
 
         <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
           <h1 className="font-heading text-xl font-extrabold tracking-tight text-foreground sm:text-2xl">
-            Phòng thi
+            Ôn thi
           </h1>
 
           <div className="w-full sm:w-56 md:w-64">

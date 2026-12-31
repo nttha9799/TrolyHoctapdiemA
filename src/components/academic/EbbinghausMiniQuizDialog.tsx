@@ -249,7 +249,7 @@ export function EbbinghausMiniQuizDialog({
                   className={cn(buttonVariants({ variant: "secondary" }), "min-h-[44px]")}
                 >
                   <GraduationCap className="h-4 w-4" />
-                  Vào Phòng thi
+                  Vào Ôn thi
                 </Link>
               </div>
             </div>

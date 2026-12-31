@@ -199,7 +199,7 @@ export function ExamRunner({ sessionId }: ExamRunnerProps) {
       autoSubmittedRef.current = Boolean(loaded.session.submitted_at);
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : "Không thể tải phòng thi."
+        err instanceof Error ? err.message : "Không thể tải bài thi."
       );
     } finally {
       setLoading(false);
@@ -692,7 +692,7 @@ export function ExamRunner({ sessionId }: ExamRunnerProps) {
               href="/exams"
               className={cn(buttonVariants({ variant: "ghost" }))}
             >
-              Về Phòng thi
+              Về Ôn thi
             </Link>
           </div>
         </CardContent>
@@ -716,7 +716,7 @@ export function ExamRunner({ sessionId }: ExamRunnerProps) {
             className={cn(buttonVariants(), "mt-2 min-h-[44px]")}
           >
             <ArrowLeft className="h-4 w-4" />
-            Quay lại Phòng thi
+            Quay lại Ôn thi
           </Link>
         </CardContent>
       </Card>

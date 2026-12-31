@@ -472,13 +472,13 @@ export default function TimetablePage() {
               Học kỳ này chưa có môn học nào
             </p>
             <p className="text-sm text-muted-foreground">
-              Hãy tạo môn học ở trang Học liệu trước khi xếp lịch học.
+              Hãy tạo môn học ở trang Phòng học trước khi xếp lịch học.
             </p>
             <Link
               href="/courses"
               className={cn(buttonVariants(), "min-h-[44px]")}
             >
-              Đi tới trang Học liệu
+              Đi tới trang Phòng học
             </Link>
           </CardContent>
         </Card>

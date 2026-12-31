@@ -639,7 +639,7 @@ export default function StudyTimerPage() {
                   <Skeleton className="h-11 w-full rounded-xl" />
                 ) : activeCourses.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">
-                    Bạn chưa có môn học đang mở nào. Hãy tạo ít nhất 1 môn trong mục Học liệu.
+                    Bạn chưa có môn học đang mở nào. Hãy tạo ít nhất 1 môn trong mục Phòng học.
                   </p>
                 ) : (
                   <Select

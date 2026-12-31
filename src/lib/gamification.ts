@@ -148,7 +148,7 @@ const MASCOT_STAGES: MascotStageMeta[] = mascotConfigJson.stages.map((s) => ({
 }));
 
 export const ACTION_LABELS_VI: Record<GamificationActionType, string> = {
-  exam_mode_submit: "Nộp bài Phòng thi",
+  exam_mode_submit: "Nộp bài Ôn thi",
   exam_high_score_bonus: "Thưởng điểm giỏi (≥ 8.0)",
   practice_mode_complete: "Hoàn thành phiên Ôn luyện",
   spaced_review_done: "Ôn tập nhắc lại Ebbinghaus",

@@ -810,7 +810,7 @@ export default function TodayDashboardPage() {
                 </p>
               </div>
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary">
-                Vào Học liệu <ArrowUpRight className="h-3.5 w-3.5" />
+                Vào Phòng học <ArrowUpRight className="h-3.5 w-3.5" />
               </span>
             </Link>
 
@@ -1177,15 +1177,7 @@ export default function TodayDashboardPage() {
                   </Button>
                 )}
 
-                {secondaryTab === "clarify" && (
-                  <Link
-                    href="/clarify"
-                    className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
-                  >
-                    Mở trang Thắc mắc
-                    <ArrowUpRight className="h-4 w-4" />
-                  </Link>
-                )}
+                {secondaryTab === "clarify" && null}
               </div>
             </CardHeader>
 
@@ -1364,9 +1356,13 @@ export default function TodayDashboardPage() {
                                 </span>
                               )}
                             </div>
-                            <div className="text-sm font-medium text-foreground">
+                            <Link
+                              href={`/courses/${item.course_id}?tab=clarify`}
+                              className="inline-flex items-center gap-1 text-sm font-medium text-foreground transition-colors hover:text-primary hover:underline"
+                            >
                               <MarkdownKatexText text={item.title} inline />
-                            </div>
+                              <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                            </Link>
                           </li>
                         );
                       })}

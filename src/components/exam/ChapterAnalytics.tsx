@@ -294,7 +294,7 @@ export function ChapterAnalytics({
           )}
         >
           <ArrowLeft className="h-4 w-4" />
-          Quay lại Phòng thi
+          Quay lại Ôn thi
         </Link>
 
         <Button
@@ -722,7 +722,7 @@ export function ChapterAnalytics({
           className={cn(buttonVariants({ variant: "outline" }), "min-h-[44px]")}
         >
           <ArrowLeft className="h-4 w-4" />
-          Quay lại Phòng thi
+          Quay lại Ôn thi
         </Link>
 
         <Button

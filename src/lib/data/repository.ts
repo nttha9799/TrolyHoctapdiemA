@@ -2089,7 +2089,7 @@ export function buildGlobalSearchResult(params: {
           chapter_id: clarify.chapter_id,
           document_id: clarify.document_id,
           page_number: clarify.page_number,
-          href: `/clarify?courseId=${clarify.course_id}`,
+          href: `/courses/${clarify.course_id}?tab=clarify`,
           updated_at: clarify.created_at,
         },
       });

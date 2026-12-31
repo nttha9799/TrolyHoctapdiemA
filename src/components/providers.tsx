@@ -247,7 +247,7 @@ export function ExamGuardProvider({ children }: { children: React.ReactNode }) {
               Bạn đang làm bài chưa nộp
             </DialogTitle>
             <DialogDescription>
-              Để tránh mất bài làm hoặc bị tính thoát phòng thi, hãy chọn cách xử lý trước khi chuyển trang.
+              Để tránh mất bài làm hoặc bị tính thoát bài thi, hãy chọn cách xử lý trước khi chuyển trang.
             </DialogDescription>
           </DialogHeader>
 
