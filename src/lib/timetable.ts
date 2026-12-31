@@ -768,3 +768,208 @@ export function mergePrepChecklistItems(
 
   return { items: merged, changed };
 }
+
+export const COMPACT_HOUR_HEIGHT_PX = 46;
+export const COMPACT_GAP_BAND_HEIGHT_PX = 26;
+export const MIN_COLLAPSE_GAP_MINUTES = 60;
+
+export type CompactAxisSegment =
+  | {
+      kind: "active";
+      startMin: number;
+      endMin: number;
+      topPx: number;
+      heightPx: number;
+    }
+  | {
+      kind: "gap";
+      startMin: number;
+      endMin: number;
+      topPx: number;
+      heightPx: number;
+    };
+
+export interface CompactWeekAxisTick {
+  minute: number;
+  label: string;
+  topPx: number;
+}
+
+export interface CompactWeekAxis {
+  segments: CompactAxisSegment[];
+  axisStartMin: number;
+  axisEndMin: number;
+  totalHeightPx: number;
+  hourTicks: CompactWeekAxisTick[];
+  mapMinutesToPx: (minute: number) => number;
+}
+
+export function formatMinutesAsHHMM(totalMinutes: number): string {
+  const clamped = Math.max(0, Math.min(24 * 60, Math.round(totalMinutes)));
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+/**
+ * Builds a piecewise vertical time axis for the Week Timetable view that:
+ * 1) trims unused early morning and evening hours across all 7 days, and
+ * 2) collapses consecutive empty gaps >= `minCollapseGapMinutes` into slim divider bands.
+ */
+export function buildCompactWeekAxis(
+  expandedWeek: TimetableWeekDay[],
+  options?: {
+    hourHeightPx?: number;
+    gapBandHeightPx?: number;
+    minCollapseGapMinutes?: number;
+  }
+): CompactWeekAxis {
+  const hourHeightPx = options?.hourHeightPx ?? COMPACT_HOUR_HEIGHT_PX;
+  const gapBandHeightPx = options?.gapBandHeightPx ?? COMPACT_GAP_BAND_HEIGHT_PX;
+  const minCollapseGapMinutes =
+    options?.minCollapseGapMinutes ?? MIN_COLLAPSE_GAP_MINUTES;
+  const minClamp = 5 * 60;
+  const maxClamp = 23 * 60;
+
+  const rawIntervals: Array<{ startMin: number; endMin: number }> = [];
+  for (const day of expandedWeek) {
+    for (const item of day.items) {
+      const rawStart = parseTimeToMinutes(item.effectiveStartTime);
+      const rawEnd = parseTimeToMinutes(item.effectiveEndTime);
+      if (!Number.isFinite(rawStart) || !Number.isFinite(rawEnd)) continue;
+      const safeStart = Math.max(minClamp, Math.min(maxClamp - 15, rawStart));
+      const safeEnd = Math.max(safeStart + 15, Math.min(maxClamp, rawEnd));
+      const snappedStart = Math.max(minClamp, Math.floor(safeStart / 30) * 30);
+      const snappedEnd = Math.min(maxClamp, Math.ceil(safeEnd / 30) * 30);
+      rawIntervals.push({ startMin: snappedStart, endMin: snappedEnd });
+    }
+  }
+
+  let activeIntervals: Array<{ startMin: number; endMin: number }>;
+  if (rawIntervals.length === 0) {
+    activeIntervals = [{ startMin: 7 * 60, endMin: 15 * 60 }];
+  } else {
+    rawIntervals.sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
+    activeIntervals = [{ ...rawIntervals[0] }];
+    for (let i = 1; i < rawIntervals.length; i += 1) {
+      const next = rawIntervals[i];
+      const current = activeIntervals[activeIntervals.length - 1];
+      if (next.startMin - current.endMin < minCollapseGapMinutes) {
+        current.endMin = Math.max(current.endMin, next.endMin);
+      } else {
+        activeIntervals.push({ ...next });
+      }
+    }
+  }
+
+  const segments: CompactAxisSegment[] = [];
+  let cursorTop = 0;
+
+  for (let i = 0; i < activeIntervals.length; i += 1) {
+    const interval = activeIntervals[i];
+    if (i > 0) {
+      const prev = activeIntervals[i - 1];
+      if (interval.startMin > prev.endMin) {
+        segments.push({
+          kind: "gap",
+          startMin: prev.endMin,
+          endMin: interval.startMin,
+          topPx: cursorTop,
+          heightPx: gapBandHeightPx,
+        });
+        cursorTop += gapBandHeightPx;
+      }
+    }
+
+    const activeHeight = ((interval.endMin - interval.startMin) / 60) * hourHeightPx;
+    segments.push({
+      kind: "active",
+      startMin: interval.startMin,
+      endMin: interval.endMin,
+      topPx: cursorTop,
+      heightPx: activeHeight,
+    });
+    cursorTop += activeHeight;
+  }
+
+  const axisStartMin = activeIntervals[0].startMin;
+  const axisEndMin = activeIntervals[activeIntervals.length - 1].endMin;
+  const totalHeightPx = cursorTop;
+
+  const mapMinutesToPx = (minute: number): number => {
+    const clamped = Math.max(axisStartMin, Math.min(axisEndMin, minute));
+    for (let i = 0; i < segments.length; i += 1) {
+      const seg = segments[i];
+      const isLast = i === segments.length - 1;
+      if (clamped >= seg.startMin && (clamped < seg.endMin || isLast)) {
+        if (seg.kind === "active") {
+          return seg.topPx + ((clamped - seg.startMin) / 60) * hourHeightPx;
+        }
+        const span = Math.max(1, seg.endMin - seg.startMin);
+        return seg.topPx + ((clamped - seg.startMin) / span) * seg.heightPx;
+      }
+    }
+    return totalHeightPx;
+  };
+
+  const gapEdges: number[] = [];
+  for (const seg of segments) {
+    if (seg.kind === "gap") {
+      gapEdges.push(seg.topPx, seg.topPx + seg.heightPx);
+    }
+  }
+  const nearGapEdge = (topPx: number) =>
+    gapEdges.some((edge) => Math.abs(topPx - edge) < 14);
+
+  const hourTicks: CompactWeekAxisTick[] = [];
+  const seenMinutes = new Set<number>();
+  const addTick = (minute: number, topPx: number) => {
+    if (seenMinutes.has(minute)) return;
+    seenMinutes.add(minute);
+    hourTicks.push({
+      minute,
+      label: formatMinutesAsHHMM(minute),
+      topPx,
+    });
+  };
+
+  for (const seg of segments) {
+    if (seg.kind !== "active") continue;
+    const firstWholeHour = Math.ceil(seg.startMin / 60) * 60;
+    const lastWholeHour = Math.floor(seg.endMin / 60) * 60;
+
+    for (let m = firstWholeHour; m <= lastWholeHour; m += 60) {
+      const topPx = seg.topPx + ((m - seg.startMin) / 60) * hourHeightPx;
+      if (!nearGapEdge(topPx)) {
+        addTick(m, topPx);
+      }
+    }
+
+    // Preserve :30 start/end labels when no whole-hour tick sits close by
+    if (seg.startMin % 60 !== 0) {
+      const topPx = seg.topPx;
+      const hasClose = hourTicks.some((t) => Math.abs(t.topPx - topPx) < 28);
+      if (!nearGapEdge(topPx) && !hasClose) {
+        addTick(seg.startMin, topPx);
+      }
+    }
+    if (seg.endMin % 60 !== 0) {
+      const topPx = seg.topPx + seg.heightPx;
+      const hasClose = hourTicks.some((t) => Math.abs(t.topPx - topPx) < 28);
+      if (!nearGapEdge(topPx) && !hasClose) {
+        addTick(seg.endMin, topPx);
+      }
+    }
+  }
+
+  hourTicks.sort((a, b) => a.minute - b.minute);
+
+  return {
+    segments,
+    axisStartMin,
+    axisEndMin,
+    totalHeightPx,
+    hourTicks,
+    mapMinutesToPx,
+  };
+}

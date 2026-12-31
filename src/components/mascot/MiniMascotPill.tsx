@@ -3,7 +3,12 @@
 import React from "react";
 import { Flame } from "lucide-react";
 import { useMascot } from "@/components/mascot/MascotContext";
-import { computeLevelAndStage, getStageMeta } from "@/lib/gamification";
+import { useTheme } from "@/components/providers";
+import {
+  computeLevelAndStage,
+  getMascotAssetForTheme,
+  getStageMeta,
+} from "@/lib/gamification";
 import { cn } from "@/lib/utils";
 
 interface MiniMascotPillProps {
@@ -16,9 +21,11 @@ export function MiniMascotPill({
   collapsed = false,
 }: MiniMascotPillProps) {
   const { snapshot, setDrawerOpen } = useMascot();
+  const { seasonalTheme } = useTheme();
   const { profile, checkedInToday } = snapshot;
   const calc = computeLevelAndStage(profile.total_xp);
   const stageMeta = getStageMeta(profile.current_stage);
+  const mascotAsset = getMascotAssetForTheme(stageMeta, seasonalTheme);
 
   // SVG progress ring geometry (40x40 viewBox)
   const radius = 17;
@@ -56,7 +63,7 @@ export function MiniMascotPill({
       </svg>
       <div className="absolute inset-[4px] flex items-center justify-center overflow-hidden rounded-full bg-background">
         <img
-          src={stageMeta.asset}
+          src={mascotAsset}
           alt={stageMeta.name}
           width={30}
           height={30}

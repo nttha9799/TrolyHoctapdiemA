@@ -517,3 +517,138 @@ html[data-seasonal-theme="noel"].dark .tha-liquid-orb-active {
 html[data-reduce-motion="true"] .tha-snowfall-layer {
   display: none;
 }
+
+/* ============================================================================
+ * Seasonal Tết Nguyên Đán Theme — Toggleable on top of Light / Dark mode
+ * ============================================================================ */
+
+html[data-seasonal-theme="tet"] {
+  --bg-canvas: #fffbf5;
+  --bg-card: #ffffff;
+  --border-subtle: #eddcc2;
+  --text-primary: #261614;
+  --text-secondary: #6b4f43;
+  --accent-primary: #c41e2e;
+
+  --background: 36 100% 98%;
+  --foreground: 7 31% 11%;
+  --card: 0 0% 100%;
+  --card-foreground: 7 31% 11%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 7 31% 11%;
+  --primary: 354 74% 44%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 38 56% 93%;
+  --secondary-foreground: 18 34% 18%;
+  --muted: 36 40% 94%;
+  --muted-foreground: 18 22% 34%;
+  --accent: 40 72% 89%;
+  --accent-foreground: 32 76% 28%;
+  --destructive: 10 82% 45%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 36 42% 84%;
+  --input: 36 38% 82%;
+  --ring: 354 74% 44%;
+  accent-color: #c41e2e;
+}
+
+html[data-seasonal-theme="tet"].dark {
+  --bg-canvas: #191112;
+  --bg-card: #241719;
+  --border-subtle: #47302a;
+  --text-primary: #fdf7f0;
+  --text-secondary: #c9b2a4;
+  --accent-primary: #f2646d;
+
+  --background: 352 19% 8%;
+  --foreground: 32 68% 97%;
+  --card: 351 22% 12%;
+  --card-foreground: 32 68% 97%;
+  --popover: 351 22% 12%;
+  --popover-foreground: 32 68% 97%;
+  --primary: 356 84% 67%;
+  --primary-foreground: 352 28% 8%;
+  --secondary: 14 26% 18%;
+  --secondary-foreground: 32 68% 97%;
+  --muted: 14 22% 16%;
+  --muted-foreground: 22 24% 72%;
+  --accent: 34 44% 22%;
+  --accent-foreground: 43 88% 74%;
+  --destructive: 8 78% 58%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 18 26% 25%;
+  --input: 18 24% 28%;
+  --ring: 356 84% 67%;
+  accent-color: #f2646d;
+}
+
+html[data-seasonal-theme="tet"] .tha-liquid-dock-scrim {
+  background: linear-gradient(
+    to top,
+    rgba(255, 251, 245, 0.92) 0%,
+    rgba(255, 251, 245, 0) 100%
+  );
+}
+
+html[data-seasonal-theme="tet"].dark .tha-liquid-dock-scrim {
+  background: linear-gradient(
+    to top,
+    rgba(25, 17, 18, 0.92) 0%,
+    rgba(25, 17, 18, 0) 100%
+  );
+}
+
+html[data-seasonal-theme="tet"] .tha-liquid-glass-surface {
+  background: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.84),
+    rgba(253, 239, 214, 0.72)
+  );
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 0 rgba(212, 148, 30, 0.16),
+    0 0 0 1px rgba(212, 148, 30, 0.24),
+    0 12px 30px rgba(38, 22, 20, 0.12),
+    0 3px 10px rgba(196, 30, 46, 0.08);
+}
+
+html[data-seasonal-theme="tet"].dark .tha-liquid-glass-surface {
+  background: linear-gradient(
+    155deg,
+    rgba(52, 30, 28, 0.8),
+    rgba(28, 17, 18, 0.74)
+  );
+  border: 1px solid rgba(245, 196, 81, 0.22);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.35),
+    0 0 0 1px rgba(242, 100, 109, 0.24),
+    0 12px 30px rgba(0, 0, 0, 0.6);
+}
+
+html[data-seasonal-theme="tet"] .tha-liquid-droplet,
+html[data-seasonal-theme="tet"] .tha-liquid-orb-active {
+  background: linear-gradient(180deg, #dc2636 0%, #a91625 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 200, 0.45),
+    0 0 0 1px rgba(196, 30, 46, 0.26),
+    0 6px 16px rgba(196, 30, 46, 0.32);
+}
+
+html[data-seasonal-theme="tet"].dark .tha-liquid-droplet,
+html[data-seasonal-theme="tet"].dark .tha-liquid-orb-active {
+  background: linear-gradient(180deg, #f8858b 0%, #df4b57 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 200, 0.5),
+    0 0 0 1px rgba(242, 100, 109, 0.32),
+    0 8px 20px rgba(242, 100, 109, 0.36);
+}
+
+.tha-tet-petal {
+  filter: drop-shadow(0 1px 2px rgba(180, 83, 9, 0.18));
+}
+
+.dark .tha-tet-petal {
+  filter: drop-shadow(0 0 4px rgba(245, 196, 81, 0.32));
+}

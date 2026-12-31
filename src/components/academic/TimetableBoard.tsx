@@ -24,10 +24,13 @@ import {
 import type { SelectedTimetableSession } from "@/components/academic/ScheduleExceptionModal";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import type {
-  CurrentVnTimeInfo,
-  DashboardScheduleItem,
-  TimetableWeekDay,
+import {
+  buildCompactWeekAxis,
+  formatMinutesAsHHMM,
+  type CompactWeekAxis,
+  type CurrentVnTimeInfo,
+  type DashboardScheduleItem,
+  type TimetableWeekDay,
 } from "@/lib/timetable";
 import { cn, getCourseColorToken } from "@/lib/utils";
 import type { Course, CourseMilestone } from "@/types/database";
@@ -39,11 +42,6 @@ export interface TimetableMilestoneEntry {
   course: Course;
   timeLabel: string;
 }
-
-const DEFAULT_AXIS_START_HOUR = 6;
-const DEFAULT_AXIS_END_HOUR = 21;
-const HOUR_HEIGHT_PX = 56;
-const PX_PER_MIN = HOUR_HEIGHT_PX / 60;
 
 export function parseTimeMinutes(timeStr: string): number {
   const match = /^(\d{1,2}):(\d{2})/.exec(timeStr.trim());
@@ -99,12 +97,11 @@ interface PositionedSession {
 }
 
 /**
- * Computes non-overlapping vertical & horizontal lane positions for sessions in a day column.
+ * Computes non-overlapping vertical & horizontal lane positions for sessions on a compact week axis.
  */
 function layoutOverlappingSessions(
   items: DashboardScheduleItem[],
-  axisStartMin: number,
-  axisEndMin: number
+  axis: CompactWeekAxis
 ): PositionedSession[] {
   if (items.length === 0) return [];
 
@@ -112,8 +109,14 @@ function layoutOverlappingSessions(
     .map((item) => {
       const rawStart = parseTimeMinutes(item.effectiveStartTime);
       const rawEnd = parseTimeMinutes(item.effectiveEndTime);
-      const clampedStart = Math.max(axisStartMin, Math.min(axisEndMin - 30, rawStart));
-      const clampedEnd = Math.max(clampedStart + 30, Math.min(axisEndMin, rawEnd));
+      const clampedStart = Math.max(
+        axis.axisStartMin,
+        Math.min(axis.axisEndMin - 15, rawStart)
+      );
+      const clampedEnd = Math.max(
+        clampedStart + 15,
+        Math.min(axis.axisEndMin, rawEnd)
+      );
       return { item, startMin: clampedStart, endMin: clampedEnd };
     })
     .sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
@@ -155,8 +158,11 @@ function layoutOverlappingSessions(
 
     const totalLanes = Math.max(1, laneEndTimes.length);
     for (const { entry, lane } of assigned) {
-      const topPx = (entry.startMin - axisStartMin) * PX_PER_MIN;
-      const heightPx = Math.max(46, (entry.endMin - entry.startMin) * PX_PER_MIN);
+      const topPx = axis.mapMinutesToPx(entry.startMin);
+      const heightPx = Math.max(
+        42,
+        axis.mapMinutesToPx(entry.endMin) - topPx
+      );
       positioned.push({
         item: entry.item,
         startMin: entry.startMin,
@@ -401,33 +407,15 @@ export function TimetableCalendarView({
     ? (milestonesByDate.get(activeDayEntry.date) ?? [])
     : [];
 
-  const { axisStartHour, axisEndHour, axisStartMin, axisEndMin, totalAxisHeightPx, axisHours } =
-    useMemo(() => {
-      let minHour = DEFAULT_AXIS_START_HOUR;
-      let maxHour = DEFAULT_AXIS_END_HOUR;
-      for (const day of expandedWeek) {
-        for (const item of day.items) {
-          const s = Math.floor(parseTimeMinutes(item.effectiveStartTime) / 60);
-          const e = Math.ceil(parseTimeMinutes(item.effectiveEndTime) / 60);
-          if (Number.isFinite(s) && s < minHour) minHour = Math.max(5, s);
-          if (Number.isFinite(e) && e > maxHour) maxHour = Math.min(23, e);
-        }
-      }
-      return {
-        axisStartHour: minHour,
-        axisEndHour: maxHour,
-        axisStartMin: minHour * 60,
-        axisEndMin: maxHour * 60,
-        totalAxisHeightPx: (maxHour - minHour) * HOUR_HEIGHT_PX,
-        axisHours: Array.from({ length: maxHour - minHour + 1 }, (_, i) => minHour + i),
-      };
-    }, [expandedWeek]);
-  void axisStartHour;
-  void axisEndHour;
+  const compactAxis = useMemo(
+    () => buildCompactWeekAxis(expandedWeek),
+    [expandedWeek]
+  );
 
   const showLiveTimeLine =
-    vnNow.totalMinutes >= axisStartMin && vnNow.totalMinutes <= axisEndMin;
-  const liveTimeTopPx = (vnNow.totalMinutes - axisStartMin) * PX_PER_MIN;
+    vnNow.totalMinutes >= compactAxis.axisStartMin &&
+    vnNow.totalMinutes <= compactAxis.axisEndMin;
+  const liveTimeTopPx = compactAxis.mapMinutesToPx(vnNow.totalMinutes);
 
   if (viewMode === "week") {
     return (
@@ -525,41 +513,84 @@ export function TimetableCalendarView({
             </div>
           )}
 
-          {/* Time Axis Body */}
-          <div className="relative flex" style={{ height: `${totalAxisHeightPx}px` }}>
+          {/* Time Axis Body (Smart Compact Piecewise Axis) */}
+          <div className="relative flex" style={{ height: `${compactAxis.totalHeightPx}px` }}>
             {/* Left Time Gutter */}
             <div className="sticky left-0 z-30 w-16 shrink-0 border-r border-border bg-card">
-              {axisHours.map((hour, idx) => {
-                const topPx = idx * HOUR_HEIGHT_PX;
-                const isLast = idx === axisHours.length - 1;
+              {compactAxis.segments
+                .filter((seg) => seg.kind === "gap")
+                .map((seg) => (
+                  <div
+                    key={`gutter-gap-${seg.startMin}-${seg.endMin}`}
+                    style={{ top: `${seg.topPx}px`, height: `${seg.heightPx}px` }}
+                    aria-hidden="true"
+                    className="absolute inset-x-0 flex items-center justify-center border-y border-dashed border-border/80 bg-muted/35 font-mono text-[11px] font-semibold text-muted-foreground"
+                  >
+                    ···
+                  </div>
+                ))}
+
+              {compactAxis.hourTicks.map((tick) => {
+                const isAtTop = tick.topPx <= 2;
+                const isAtBottom = tick.topPx >= compactAxis.totalHeightPx - 2;
                 return (
                   <div
-                    key={hour}
-                    style={{ top: `${topPx}px` }}
+                    key={tick.minute}
+                    style={{ top: `${tick.topPx}px` }}
                     className={cn(
-                      "absolute right-2 -translate-y-1/2 font-mono text-xs font-medium text-muted-foreground tabular-nums",
-                      idx === 0 && "translate-y-1",
-                      isLast && "-translate-y-full pb-1"
+                      "absolute right-2 font-mono text-[11px] font-medium text-muted-foreground tabular-nums",
+                      isAtTop
+                        ? "translate-y-0.5"
+                        : isAtBottom
+                          ? "-translate-y-full pb-0.5"
+                          : "-translate-y-1/2"
                     )}
                   >
-                    {String(hour).padStart(2, "0")}:00
+                    {tick.label}
                   </div>
                 );
               })}
+
+              {/* Current-time badge pinned neatly in the left gutter */}
+              {showLiveTimeLine && (
+                <div
+                  aria-label={`Giờ hiện tại ${vnNow.timeLabel}`}
+                  style={{ top: `${liveTimeTopPx}px` }}
+                  className="pointer-events-none absolute right-1 z-40 -translate-y-1/2 rounded-full bg-rose-600 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white shadow-sm tabular-nums"
+                >
+                  {vnNow.timeLabel}
+                </div>
+              )}
             </div>
 
             {/* 7 Day Columns Grid */}
             <div className="relative grid flex-1 grid-cols-7 divide-x divide-border">
-              {/* Horizontal Hourly Gridlines */}
+              {/* Active Horizontal Gridlines */}
               <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-                {axisHours.slice(0, -1).map((hour, idx) => (
+                {compactAxis.hourTicks.map((tick) => (
                   <div
-                    key={hour}
-                    style={{ top: `${idx * HOUR_HEIGHT_PX}px`, height: `${HOUR_HEIGHT_PX}px` }}
-                    className="absolute left-0 right-0 border-b border-border/55"
+                    key={`line-${tick.minute}`}
+                    style={{ top: `${tick.topPx}px` }}
+                    className="absolute left-0 right-0 border-t border-border/50"
                   />
                 ))}
               </div>
+
+              {/* Collapsed Empty Gap Divider Bands */}
+              {compactAxis.segments
+                .filter((seg) => seg.kind === "gap")
+                .map((seg) => (
+                  <div
+                    key={`grid-gap-${seg.startMin}-${seg.endMin}`}
+                    data-testid="timetable-collapsed-gap"
+                    style={{ top: `${seg.topPx}px`, height: `${seg.heightPx}px` }}
+                    className="pointer-events-none absolute left-0 right-0 z-10 flex items-center justify-center border-y border-dashed border-border/80 bg-muted/35"
+                  >
+                    <span className="rounded-full border border-border/70 bg-card/90 px-2.5 py-0.5 font-mono text-[11px] font-medium text-muted-foreground tabular-nums shadow-xs">
+                      {formatMinutesAsHHMM(seg.startMin)} – {formatMinutesAsHHMM(seg.endMin)} · Trống
+                    </span>
+                  </div>
+                ))}
 
               {/* Faint Full-Width Current Time Line */}
               {showLiveTimeLine && (
@@ -572,28 +603,25 @@ export function TimetableCalendarView({
 
               {expandedWeek.map((day) => {
                 const isToday = day.date === todayVn;
-                const positioned = layoutOverlappingSessions(day.items, axisStartMin, axisEndMin);
+                const positioned = layoutOverlappingSessions(day.items, compactAxis);
 
                 return (
                   <div
                     key={day.date}
                     className={cn("relative h-full", isToday && "bg-primary/[0.03]")}
                   >
-                    {/* Bold Current Time Indicator inside Today's column */}
+                    {/* Clean Current Time Line inside Today's column (pill lives in left gutter to avoid covering cards) */}
                     {isToday && showLiveTimeLine && (
                       <div
-                        aria-label={`Giờ hiện tại ${vnNow.timeLabel}`}
+                        aria-hidden="true"
                         style={{ top: `${liveTimeTopPx}px` }}
-                        className="pointer-events-none absolute left-0 right-0 z-30 flex items-center"
+                        className="pointer-events-none absolute left-0 right-0 z-20 flex items-center"
                       >
-                        <span className="relative -ml-1.5 flex h-3 w-3 shrink-0 items-center justify-center">
+                        <span className="relative -ml-1 flex h-2.5 w-2.5 shrink-0 items-center justify-center">
                           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-500 opacity-75" />
-                          <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-rose-600" />
+                          <span className="relative inline-flex h-2 w-2 rounded-full bg-rose-600" />
                         </span>
-                        <div className="h-[2px] flex-1 bg-rose-600" />
-                        <span className="mr-1 rounded-full bg-rose-600 px-1.5 py-0.5 font-mono text-[12px] font-bold text-white shadow-sm tabular-nums">
-                          {vnNow.timeLabel}
-                        </span>
+                        <div className="h-[2px] flex-1 bg-rose-600/85" />
                       </div>
                     )}
 
@@ -606,7 +634,7 @@ export function TimetableCalendarView({
                         : null;
                       const widthPct = 100 / totalLanes;
                       const leftPct = lane * widthPct;
-                      const isCompact = heightPx < 76;
+                      const isCompact = heightPx < 66;
 
                       return (
                         <div

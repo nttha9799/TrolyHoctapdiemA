@@ -39,6 +39,7 @@ import {
   type TimetableMilestoneEntry,
   type TimetableViewMode,
 } from "@/components/academic/TimetableBoard";
+import { NoelMiniTree } from "@/components/shared/NoelDecorations";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Card, CardContent } from "@/components/ui/card";
@@ -295,8 +296,9 @@ export default function TimetablePage() {
   return (
     <div className="space-y-6">
       {/* Top Controls Header */}
-      <section className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+      <section className="relative overflow-hidden rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
+        <NoelMiniTree className="absolute right-3 top-2.5 hidden h-9 w-8 opacity-90 sm:block" />
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between sm:pr-10">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-[13px] font-medium text-muted-foreground tabular-nums">

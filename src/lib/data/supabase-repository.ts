@@ -3482,16 +3482,22 @@ export class SupabaseRepository implements StudyOSRepository {
       };
     });
 
-    const { data, error } = await supabase
-      .from("questions")
-      .insert(rows)
-      .select("*");
+    const BATCH_SIZE = 100;
+    const saved: Question[] = [];
+    for (let i = 0; i < rows.length; i += BATCH_SIZE) {
+      const chunk = rows.slice(i, i + BATCH_SIZE);
+      const { data, error } = await supabase
+        .from("questions")
+        .insert(chunk)
+        .select("*");
 
-    if (error) {
-      throw new Error(`Failed to create questions: ${error.message}`);
+      if (error) {
+        throw new Error(`Failed to create questions: ${error.message}`);
+      }
+      saved.push(...((data ?? []) as Question[]));
     }
 
-    return (data ?? []) as Question[];
+    return saved;
   }
 
   async updateQuestion(

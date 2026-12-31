@@ -33,6 +33,7 @@ import {
   type ClarifyFormValues,
 } from "@/components/academic/ClarifyFormModal";
 import { ClarifySnapshotPreview } from "@/components/academic/ClarifySnapshotPreview";
+import { NoelWreath } from "@/components/shared/NoelDecorations";
 import { MarkdownKatexText } from "@/components/academic/MarkdownKatexText";
 import { useMascot } from "@/components/mascot/MascotContext";
 import { Badge } from "@/components/ui/badge";
@@ -451,8 +452,9 @@ function ClarifyTrackerInner() {
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <section className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <section className="relative overflow-hidden rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
+        <NoelWreath className="absolute right-3 top-3 hidden h-9 w-9 opacity-90 sm:block" />
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between sm:pr-12">
           <div className="space-y-1.5">
             <h1 className="font-heading text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
               Thắc mắc

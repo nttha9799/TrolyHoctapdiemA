@@ -103,12 +103,15 @@ export function JsonDraftReviewer({
   const [previewIds, setPreviewIds] = useState<Record<string, boolean>>({});
   const [saving, setSaving] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [pageIndex, setPageIndex] = useState(0);
+  const PAGE_SIZE = 30;
 
   // Quiz state
   const [questions, setQuestions] = useState<EditableQuestion[]>(() => {
     if (payload.type !== "quiz_batch") return [];
     return payload.questions.map((q) => ({
       ...q,
+      chapter_title: q.chapter_title ?? "",
       localId: generateUuid(),
       options: q.options.map((o) => ({ ...o })),
       correct_option_ids: [...q.correct_option_ids],
@@ -346,26 +349,61 @@ export function JsonDraftReviewer({
       setSaving(true);
       try {
         const repo = await resolveClientRepository();
-        const inputs = questions.map((q) => ({
-          course_id: selectedCourseId,
-          chapter_id: resolvedChapterId,
-          question_type: q.question_type,
-          difficulty: q.difficulty,
-          prompt_md: q.prompt_md.trim(),
-          options:
-            q.question_type === "open_ended"
-              ? []
-              : q.options.map((o) => ({
-                  id: o.id.trim(),
-                  text_md: o.text_md.trim(),
-                })),
-          correct_option_ids:
-            q.question_type === "open_ended" ? [] : q.correct_option_ids,
-          explanation_md: q.explanation_md?.trim() ? q.explanation_md.trim() : null,
-          source_page: q.source_page?.trim() ? q.source_page.trim() : null,
-        }));
+
+        // Auto-match or create chapters from `chapter_title` when no single chapter is pinned
+        const chapterIdByTitle = new Map<string, string>();
+        for (const ch of courseChapters) {
+          chapterIdByTitle.set(ch.title.trim().toLowerCase(), ch.id);
+        }
+        let createdChaptersCount = 0;
+
+        const resolveQuestionChapterId = async (
+          rawChapterTitle?: string | null
+        ): Promise<string | null> => {
+          if (resolvedChapterId) return resolvedChapterId;
+          const cleanTitle = (rawChapterTitle ?? "").trim();
+          if (!cleanTitle) return null;
+          const key = cleanTitle.toLowerCase();
+          const existing = chapterIdByTitle.get(key);
+          if (existing) return existing;
+          const createdChapter = await repo.createChapter({
+            course_id: selectedCourseId,
+            title: cleanTitle,
+          });
+          chapterIdByTitle.set(key, createdChapter.id);
+          createdChaptersCount += 1;
+          return createdChapter.id;
+        };
+
+        const inputs = [];
+        for (const q of questions) {
+          const targetChapterId = await resolveQuestionChapterId(q.chapter_title);
+          inputs.push({
+            course_id: selectedCourseId,
+            chapter_id: targetChapterId,
+            question_type: q.question_type,
+            difficulty: q.difficulty,
+            prompt_md: q.prompt_md.trim(),
+            options:
+              q.question_type === "open_ended"
+                ? []
+                : q.options.map((o) => ({
+                    id: o.id.trim(),
+                    text_md: o.text_md.trim(),
+                  })),
+            correct_option_ids:
+              q.question_type === "open_ended" ? [] : q.correct_option_ids,
+            explanation_md: q.explanation_md?.trim() ? q.explanation_md.trim() : null,
+            source_page: q.source_page?.trim() ? q.source_page.trim() : null,
+          });
+        }
+
         await repo.createQuestionsBatch(inputs);
-        toast.success(`Đã lưu ${inputs.length} câu hỏi vào Ngân hàng câu hỏi!`);
+        toast.success(
+          createdChaptersCount > 0
+            ? `Đã lưu ${inputs.length} câu hỏi và tự tạo ${createdChaptersCount} chương mới!`
+            : `Đã lưu ${inputs.length} câu hỏi vào Ngân hàng câu hỏi!`
+        );
         onSaved({
           type: "quiz_batch",
           count: inputs.length,
@@ -527,7 +565,7 @@ export function JsonDraftReviewer({
                 value={selectedChapterId}
                 onValueChange={setSelectedChapterId}
                 options={[
-                  { value: "", label: "Toàn môn / Không gắn chương" },
+                  { value: "", label: "Tự phân loại theo chương/chủ đề (nếu có)" },
                   ...courseChapters.map((ch) => ({
                     value: ch.id,
                     label: ch.title,
@@ -558,25 +596,73 @@ export function JsonDraftReviewer({
                 Bạn đã xóa hết câu hỏi trong bản nháp. Hãy hủy hoặc tạo lại bản mới.
               </div>
             ) : (
-              questions.map((q, qIdx) => {
-                const previewOn = isItemPreview(q.localId);
-                return (
-                  <div
-                    key={q.localId}
-                    className="space-y-3 rounded-2xl border border-border bg-background/60 p-4"
-                  >
-                    {/* Header bar */}
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <Badge variant="secondary" className="font-mono">
-                          Câu {qIdx + 1}
-                        </Badge>
-                        {q.source_page && (
-                          <Badge variant="outline" className="text-xs">
-                            {q.source_page}
-                          </Badge>
-                        )}
-                      </div>
+              <>
+                {questions.length > PAGE_SIZE && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-secondary/35 px-3 py-2 text-xs">
+                    <span className="font-medium text-muted-foreground">
+                      Hiển thị {pageIndex * PAGE_SIZE + 1}–
+                      {Math.min((pageIndex + 1) * PAGE_SIZE, questions.length)} /{" "}
+                      {questions.length} câu
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={pageIndex === 0}
+                        onClick={() => setPageIndex((p) => Math.max(0, p - 1))}
+                        className="h-8 px-2.5 text-xs"
+                      >
+                        Trước
+                      </Button>
+                      <span className="px-1.5 font-mono font-semibold tabular-nums">
+                        {pageIndex + 1}/{Math.ceil(questions.length / PAGE_SIZE)}
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={(pageIndex + 1) * PAGE_SIZE >= questions.length}
+                        onClick={() =>
+                          setPageIndex((p) =>
+                            Math.min(Math.ceil(questions.length / PAGE_SIZE) - 1, p + 1)
+                          )
+                        }
+                        className="h-8 px-2.5 text-xs"
+                      >
+                        Sau
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {questions
+                  .slice(pageIndex * PAGE_SIZE, (pageIndex + 1) * PAGE_SIZE)
+                  .map((q, sliceIdx) => {
+                    const qIdx = pageIndex * PAGE_SIZE + sliceIdx;
+                    const previewOn = isItemPreview(q.localId);
+                    return (
+                      <div
+                        key={q.localId}
+                        className="space-y-3 rounded-2xl border border-border bg-background/60 p-4"
+                      >
+                        {/* Header bar */}
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge variant="secondary" className="font-mono">
+                              Câu {qIdx + 1}
+                            </Badge>
+                            {!selectedChapterId && q.chapter_title && (
+                              <Badge variant="outline" className="text-xs">
+                                {q.chapter_title}
+                              </Badge>
+                            )}
+                            {q.source_page && (
+                              <Badge variant="outline" className="text-xs">
+                                {q.source_page}
+                              </Badge>
+                            )}
+                          </div>
 
                       <div className="flex flex-wrap items-center gap-1.5">
                         <Button
@@ -612,7 +698,25 @@ export function JsonDraftReviewer({
                     </div>
 
                     {/* Metadata row */}
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4">
+                      <div className="space-y-1">
+                        <label
+                          htmlFor={`q-chapter-${q.localId}`}
+                          className="text-xs font-medium text-muted-foreground"
+                        >
+                          Chương / Chủ đề
+                        </label>
+                        <Input
+                          id={`q-chapter-${q.localId}`}
+                          value={q.chapter_title ?? ""}
+                          disabled={Boolean(selectedChapterId)}
+                          onChange={(e) =>
+                            updateQuestion(q.localId, { chapter_title: e.target.value })
+                          }
+                          placeholder={selectedChapterId ? "Theo chương đã chọn" : "VD: Chương 1"}
+                        />
+                      </div>
+
                       <div className="space-y-1">
                         <label
                           htmlFor={`q-type-${q.localId}`}
@@ -789,7 +893,8 @@ export function JsonDraftReviewer({
                     </div>
                   </div>
                 );
-              })
+              })}
+              </>
             )}
           </div>
         ) : (

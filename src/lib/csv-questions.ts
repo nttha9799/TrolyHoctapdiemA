@@ -1,11 +1,13 @@
 import {
   QuizImportQuestionSchema,
+  sanitizeAndParseAiJson,
   type QuizImportQuestion,
 } from "@/lib/schemas/ai-import";
 
 const CSV_BOM = "\uFEFF";
 
 const CSV_HEADERS = [
+  "chapter_title",
   "question_type",
   "difficulty",
   "prompt_md",
@@ -23,6 +25,34 @@ const REQUIRED_CSV_HEADERS = [
   "difficulty",
   "prompt_md",
 ] as const;
+
+export function stripMarkdownCodeFences(raw: string): string {
+  const trimmed = raw.trim();
+  const fenced = /^```(?:csv|json|tsv|text)?\s*\r?\n([\s\S]*?)\r?\n?```$/i.exec(
+    trimmed
+  );
+  if (fenced?.[1] !== undefined) {
+    return fenced[1].trim();
+  }
+  return trimmed;
+}
+
+function normalizeQuestionTypeAlias(raw: string): string {
+  const lower = raw.trim().toLowerCase();
+  if (lower === "mcq" || lower === "trac_nghiem" || lower === "single") {
+    return "single_choice";
+  }
+  if (lower === "multiple" || lower === "multi" || lower === "multiple_choice") {
+    return "multi_choice";
+  }
+  if (lower === "tf" || lower === "dung_sai" || lower === "true/false") {
+    return "true_false";
+  }
+  if (lower === "essay" || lower === "tu_luan" || lower === "short_answer") {
+    return "open_ended";
+  }
+  return lower;
+}
 
 export interface CsvParseError {
   row: number;
@@ -47,6 +77,7 @@ function escapeCsvCell(value: string): string {
 export function generateQuestionCsvTemplate(): string {
   const sampleRows: string[][] = [
     [
+      "Chương 1: Truyền dịch",
       "single_choice",
       "medium",
       "Bệnh nhân được chỉ định truyền tĩnh mạch $500\\text{ mL}$ NaCl $0.9\\%$ trong $4$ giờ bằng dây truyền thường ($20$ giọt/mL). Tốc độ truyền đúng là:",
@@ -59,6 +90,7 @@ export function generateQuestionCsvTemplate(): string {
       "Trang 18",
     ],
     [
+      "Chương 2: Thực hiện thuốc",
       "multi_choice",
       "hard",
       'Chọn các nguyên tắc "5 đúng" khi thực hiện thuốc cho người bệnh (chú ý dấu "," trong câu):',
@@ -71,6 +103,7 @@ export function generateQuestionCsvTemplate(): string {
       "Trang 24",
     ],
     [
+      "Chương 3: Xử trí lâm sàng",
       "open_ended",
       "hard",
       "Tình huống lâm sàng: Bệnh nhân nam 60 tuổi sốt $39.2^\\circ\\text{C}$, mạch $112$ lần/phút, HA $95/60\\text{ mmHg}$, SpO2 $93\\%$. Hãy nêu các nhận định điều dưỡng ưu tiên và can thiệp ban đầu.",
@@ -219,7 +252,8 @@ export function parseQuestionsCsv(csvText: string): ParseQuestionsCsvResult {
     };
   }
 
-  const { records, syntaxErrors } = parseRfc4180Csv(csvText);
+  const cleaned = stripMarkdownCodeFences(csvText);
+  const { records, syntaxErrors } = parseRfc4180Csv(cleaned);
   if (syntaxErrors.length > 0) {
     return { ok: false, errors: syntaxErrors };
   }
@@ -278,13 +312,22 @@ export function parseQuestionsCsv(csvText: string): ParseQuestionsCsvResult {
   const errors: CsvParseError[] = [];
 
   for (const record of dataRecords) {
-    const questionType = getCell(record.cells, "question_type");
-    const difficulty = getCell(record.cells, "difficulty") || "medium";
+    const chapterTitleRaw =
+      getCell(record.cells, "chapter_title") ||
+      getCell(record.cells, "topic") ||
+      getCell(record.cells, "chuong") ||
+      getCell(record.cells, "chương");
+    const questionType = normalizeQuestionTypeAlias(
+      getCell(record.cells, "question_type")
+    );
+    const difficulty = (getCell(record.cells, "difficulty") || "medium").toLowerCase();
     const promptMd = getCell(record.cells, "prompt_md");
     const optionA = getCell(record.cells, "option_a");
     const optionB = getCell(record.cells, "option_b");
     const optionC = getCell(record.cells, "option_c");
     const optionD = getCell(record.cells, "option_d");
+    const optionE = getCell(record.cells, "option_e");
+    const optionF = getCell(record.cells, "option_f");
     const correctRaw = getCell(record.cells, "correct_option_ids");
     const explanationRaw = getCell(record.cells, "explanation_md");
     const sourcePageRaw = getCell(record.cells, "source_page");
@@ -296,6 +339,8 @@ export function parseQuestionsCsv(csvText: string): ParseQuestionsCsvResult {
       if (optionB) options.push({ id: "B", text_md: optionB });
       if (optionC) options.push({ id: "C", text_md: optionC });
       if (optionD) options.push({ id: "D", text_md: optionD });
+      if (optionE) options.push({ id: "E", text_md: optionE });
+      if (optionF) options.push({ id: "F", text_md: optionF });
     }
 
     const correctOptionIds = isOpenEnded
@@ -306,6 +351,7 @@ export function parseQuestionsCsv(csvText: string): ParseQuestionsCsvResult {
           .filter(Boolean);
 
     const candidate = {
+      chapter_title: chapterTitleRaw.length > 0 ? chapterTitleRaw : null,
       question_type: questionType,
       difficulty,
       prompt_md: promptMd,
@@ -336,4 +382,81 @@ export function parseQuestionsCsv(csvText: string): ParseQuestionsCsvResult {
   }
 
   return { ok: true, questions };
+}
+
+export type ParseFlexibleQuestionsResult =
+  | {
+      ok: true;
+      format: "json" | "csv";
+      questions: QuizImportQuestion[];
+      repairedLatex?: boolean;
+    }
+  | {
+      ok: false;
+      errorSummary: string;
+      issues: Array<{ path: string; message: string }>;
+    };
+
+/**
+ * Auto-detects JSON or CSV (including ```json / ```csv Markdown code fences)
+ * and parses into validated `QuizImportQuestion[]`.
+ */
+export function parseFlexibleQuestionsInput(
+  rawText: string
+): ParseFlexibleQuestionsResult {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    return {
+      ok: false,
+      errorSummary: "Nội dung dán vào đang trống.",
+      issues: [{ path: "input", message: "Hãy dán kết quả JSON hoặc CSV từ AI." }],
+    };
+  }
+
+  const stripped = stripMarkdownCodeFences(trimmed);
+  const looksLikeJson =
+    stripped.startsWith("{") ||
+    stripped.startsWith("[") ||
+    /^```json/i.test(trimmed);
+
+  if (looksLikeJson) {
+    const jsonCandidate =
+      stripped.startsWith("[")
+        ? `{"version":"1.0","type":"quiz_batch","questions":${stripped}}`
+        : stripped;
+    const parsedJson = sanitizeAndParseAiJson(jsonCandidate, "quiz_batch");
+    if (parsedJson.ok && parsedJson.data.type === "quiz_batch") {
+      return {
+        ok: true,
+        format: "json",
+        questions: parsedJson.data.questions,
+        repairedLatex: parsedJson.repairedLatex,
+      };
+    }
+    if (!parsedJson.ok) {
+      return {
+        ok: false,
+        errorSummary: parsedJson.errorSummary,
+        issues: parsedJson.issues,
+      };
+    }
+  }
+
+  const parsedCsv = parseQuestionsCsv(stripped);
+  if (parsedCsv.ok) {
+    return {
+      ok: true,
+      format: "csv",
+      questions: parsedCsv.questions,
+    };
+  }
+
+  return {
+    ok: false,
+    errorSummary: `CSV chưa hợp lệ (${parsedCsv.errors.length} lỗi).`,
+    issues: parsedCsv.errors.slice(0, 20).map((err) => ({
+      path: `Dòng ${err.row}`,
+      message: err.message,
+    })),
+  };
 }

@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AlertTriangle, BookmarkCheck, Loader2, Play, Send } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { MascotProvider } from "@/components/mascot/MascotContext";
+import { NewYearFireworks } from "@/components/shared/NewYearFireworks";
 import { NoelSnowfall } from "@/components/shared/NoelSnowfall";
 import { StudyTimerProvider } from "@/components/timer/StudyTimerContext";
 import { Badge } from "@/components/ui/badge";
@@ -32,9 +33,14 @@ import {
   type MotionPreference,
 } from "@/lib/sfx";
 
+import {
+  getDefaultSeasonalThemeByDate,
+  type SeasonalTheme,
+} from "@/lib/seasonal-theme";
+
+export type { SeasonalTheme };
 export type ThemeMode = "light" | "dark" | "system";
 export type ResolvedTheme = "light" | "dark";
-export type SeasonalTheme = "default" | "noel";
 
 const THEME_STORAGE_KEY = "studyos-theme";
 export const SEASONAL_THEME_STORAGE_KEY = "tha_seasonal_theme";
@@ -96,13 +102,17 @@ function applySeasonalThemeToDom(seasonal: SeasonalTheme, resolved: ResolvedThem
   root.dataset.seasonalTheme = seasonal;
 
   const themeColor =
-    seasonal === "noel"
+    seasonal === "tet"
       ? resolved === "dark"
-        ? "#0f1915"
-        : "#b91c3c"
-      : resolved === "dark"
-        ? "#141519"
-        : "#D95E8B";
+        ? "#191112"
+        : "#c41e2e"
+      : seasonal === "noel"
+        ? resolved === "dark"
+          ? "#0f1915"
+          : "#b91c3c"
+        : resolved === "dark"
+          ? "#141519"
+          : "#D95E8B";
   const themeMeta = document.querySelector('meta[name="theme-color"]');
   if (themeMeta) {
     themeMeta.setAttribute("content", themeColor);
@@ -333,7 +343,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   const [theme, setThemeState] = useState<ThemeMode>("system");
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>("light");
-  const [seasonalTheme, setSeasonalThemeState] = useState<SeasonalTheme>("noel");
+  const [seasonalTheme, setSeasonalThemeState] = useState<SeasonalTheme>(() =>
+    getDefaultSeasonalThemeByDate()
+  );
   const [soundEnabled, setSoundEnabledState] = useState<boolean>(true);
   const [motionPreference, setMotionPreferenceState] = useState<MotionPreference>("auto");
   const [systemPrefersReducedMotion, setSystemPrefersReducedMotion] = useState<boolean>(false);
@@ -496,10 +508,14 @@ export function Providers({ children }: { children: React.ReactNode }) {
     setResolvedTheme(nextResolved);
     applyThemeToDom(initial, nextResolved);
 
-    let initialSeasonal: SeasonalTheme = "noel";
+    let initialSeasonal: SeasonalTheme = getDefaultSeasonalThemeByDate();
     try {
       const storedSeasonal = window.localStorage.getItem(SEASONAL_THEME_STORAGE_KEY);
-      if (storedSeasonal === "default" || storedSeasonal === "noel") {
+      if (
+        storedSeasonal === "default" ||
+        storedSeasonal === "noel" ||
+        storedSeasonal === "tet"
+      ) {
         initialSeasonal = storedSeasonal;
       }
     } catch {
@@ -580,6 +596,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
               <StudyTimerProvider>
                 {children}
                 <NoelSnowfall />
+                <NewYearFireworks />
                 <Toaster richColors position="top-right" theme={resolvedTheme} />
               </StudyTimerProvider>
             </MascotProvider>

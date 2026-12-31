@@ -2,6 +2,7 @@
 
 import React from "react";
 import { Flame, HelpCircle, Shield, Sparkles, Trophy } from "lucide-react";
+import { useTheme } from "@/components/providers";
 import { Badge } from "@/components/ui/badge";
 import {
   Dialog,
@@ -15,6 +16,7 @@ import {
   ACTION_LABELS_VI,
   computeLevelAndStage,
   GAMIFICATION_RULES,
+  getMascotAssetForTheme,
   getNextEvolutionTarget,
   getStageMeta,
   getStreakMultiplier,
@@ -34,11 +36,13 @@ export function MascotProfileDrawer({
   onOpenChange,
   snapshot,
 }: MascotProfileDrawerProps) {
+  const { seasonalTheme } = useTheme();
   const { profile, todayBaseXp, todayAwardedXp, checkedInToday, todayTransactions } =
     snapshot;
 
   const calc = computeLevelAndStage(profile.total_xp);
   const currentMeta = getStageMeta(profile.current_stage);
+  const currentMascotAsset = getMascotAssetForTheme(currentMeta, seasonalTheme);
   const unlockedStages = getUnlockedStages(profile.current_stage);
   const nextEvolution = getNextEvolutionTarget(
     profile.current_stage,
@@ -69,7 +73,7 @@ export function MascotProfileDrawer({
           <div className="flex flex-col gap-4 rounded-2xl border border-border bg-secondary/35 p-4 sm:flex-row sm:items-center">
             <div className="flex h-24 w-24 shrink-0 items-center justify-center self-center rounded-2xl border border-border/70 bg-card p-2 shadow-sm">
               <img
-                src={currentMeta.asset}
+                src={currentMascotAsset}
                 alt={currentMeta.name}
                 width={84}
                 height={84}
@@ -142,7 +146,7 @@ export function MascotProfileDrawer({
                     )}
                   >
                     <img
-                      src={stageItem.asset}
+                      src={getMascotAssetForTheme(stageItem, seasonalTheme)}
                       alt={stageItem.name}
                       width={52}
                       height={52}

@@ -76,7 +76,7 @@ import type {
   StudyGuideTopic,
 } from "@/types/database";
 
-type ExamsTabKey = "guides" | "questions" | "mistakes" | "history";
+type ExamsTabKey = "questions" | "mistakes" | "history";
 
 const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   single_choice: "1 đáp án",
@@ -306,7 +306,7 @@ function ExamsPageInner() {
   const [mistakeQuestions, setMistakeQuestions] = useState<Question[]>([]);
   const [examSessions, setExamSessions] = useState<ExamSession[]>([]);
 
-  const [activeTab, setActiveTab] = useState<ExamsTabKey>("guides");
+  const [activeTab, setActiveTab] = useState<ExamsTabKey>("questions");
   const [selectedCourseId, setSelectedCourseId] = useState<string>("");
   const [showArchivedCourses, setShowArchivedCourses] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<
@@ -388,12 +388,13 @@ function ExamsPageInner() {
     const tabParam = searchParams.get("tab");
     const courseParam = searchParams.get("courseId");
     if (
-      tabParam === "guides" ||
       tabParam === "questions" ||
       tabParam === "mistakes" ||
       tabParam === "history"
     ) {
       setActiveTab(tabParam);
+    } else if (tabParam === "guides") {
+      setActiveTab("questions");
     }
     if (courseParam) {
       setSelectedCourseId(courseParam);
@@ -961,13 +962,13 @@ function ExamsPageInner() {
 
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <Badge variant="outline" className="font-mono">
-              {visibleStudyGuides.length} đề cương
-            </Badge>
-            <Badge variant="outline" className="font-mono">
               {visibleQuestions.length} câu hỏi
             </Badge>
             <Badge variant={visibleMistakeQuestions.length > 0 ? "destructive" : "outline"} className="font-mono">
               {visibleMistakeQuestions.length} câu sai
+            </Badge>
+            <Badge variant="outline" className="font-mono">
+              {visibleExamSessions.length} lượt thi
             </Badge>
           </div>
         </CardContent>
@@ -1000,11 +1001,7 @@ function ExamsPageInner() {
           syncExamsUrl(next, selectedCourseId);
         }}
       >
-        <TabsList className="grid h-auto grid-cols-2 gap-1 md:grid-cols-4">
-          <TabsTrigger value="guides" className="gap-1.5 whitespace-normal py-2.5 text-center leading-snug">
-            <BookMarked className="h-4 w-4 shrink-0" />
-            <span>Đề cương ôn luyện</span>
-          </TabsTrigger>
+        <TabsList className="grid h-auto grid-cols-3 gap-1">
           <TabsTrigger value="questions" className="gap-1.5 whitespace-normal py-2.5 text-center leading-snug">
             <HelpCircle className="h-4 w-4 shrink-0" />
             <span>Ngân hàng Câu hỏi</span>

@@ -39,7 +39,13 @@ import {
   VolumeX,
 } from "lucide-react";
 import { toast } from "sonner";
-import { usePreferences, useTheme, type ThemeMode } from "@/components/providers";
+import {
+  usePreferences,
+  useTheme,
+  type SeasonalTheme,
+  type ThemeMode,
+} from "@/components/providers";
+import { NoelStocking } from "@/components/shared/NoelDecorations";
 import { playSfx, type MotionPreference } from "@/lib/sfx";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -926,7 +932,8 @@ function SettingsPageInner() {
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div>
+      <div className="relative overflow-hidden rounded-2xl border border-border bg-card p-5 shadow-sm sm:pr-14">
+        <NoelStocking className="absolute right-3 top-2.5 hidden h-9 w-8 opacity-90 sm:block" />
         <h1 className="font-heading text-[26px] font-bold tracking-tight text-foreground sm:text-[32px]">
           Cài đặt
         </h1>
@@ -1019,7 +1026,9 @@ function SettingsPageInner() {
                       <p className="text-[13px] text-muted-foreground">
                         {option.value === "light" && seasonalTheme === "noel"
                           ? "Nền tuyết sáng dịu mắt"
-                          : option.description}
+                          : option.value === "light" && seasonalTheme === "tet"
+                            ? "Nền giấy kem ấm dịu mắt"
+                            : option.description}
                       </p>
                     </div>
                   </button>
@@ -1027,21 +1036,91 @@ function SettingsPageInner() {
               })}
             </div>
 
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-background/60 p-3.5">
-              <div className="min-w-0 space-y-0.5">
-                <p className="flex items-center gap-2 font-heading text-[15px] font-bold text-foreground">
-                  <Snowflake className="h-4 w-4 shrink-0 text-primary" />
-                  Chủ đề Giáng sinh (Noel)
+            <div className="space-y-2.5 pt-1">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-heading text-[15px] font-bold text-foreground">
+                  Chủ đề giao diện
                 </p>
-                <p className="text-[13px] text-muted-foreground">
-                  Bảng màu Noel (Sáng &amp; Tối) kèm tuyết rơi nhẹ, tự ẩn trong Workspace và lúc đang thi.
-                </p>
+                <span className="text-xs text-muted-foreground">
+                  Hiệu ứng rơi tự tắt sau 3 phút
+                </span>
               </div>
-              <Switch
-                checked={seasonalTheme === "noel"}
-                onCheckedChange={(checked) => setSeasonalTheme(checked ? "noel" : "default")}
-                aria-label="Bật chủ đề Giáng sinh (Noel)"
-              />
+              <div
+                role="radiogroup"
+                aria-label="Chọn chủ đề giao diện lễ hội"
+                className="grid grid-cols-1 gap-2.5 sm:grid-cols-3"
+              >
+                {(
+                  [
+                    {
+                      value: "default",
+                      label: "THA Mặc định",
+                      description: "Hồng phấn dịu, tối giản",
+                      swatches: ["#FFFAFB", "#D95E8B", "#FDE6F0"],
+                    },
+                    {
+                      value: "noel",
+                      label: "Giáng sinh (Noel)",
+                      description: "Tuyết rơi & họa tiết Noel",
+                      swatches: ["#F8FAF8", "#B91C3C", "#166534"],
+                    },
+                    {
+                      value: "tet",
+                      label: "Tết Nguyên Đán",
+                      description: "Hoa đào mai & mèo múa lân",
+                      swatches: ["#FFFBF5", "#C41E2E", "#D4941E"],
+                    },
+                  ] as Array<{
+                    value: SeasonalTheme;
+                    label: string;
+                    description: string;
+                    swatches: string[];
+                  }>
+                ).map((item) => {
+                  const selected = seasonalTheme === item.value;
+                  return (
+                    <button
+                      key={item.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => setSeasonalTheme(item.value)}
+                      className={cn(
+                        "flex min-h-[82px] flex-col items-start justify-between rounded-xl border p-3 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        selected
+                          ? "border-primary bg-primary/10 text-foreground shadow-sm"
+                          : "border-border bg-background/60 text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+                      )}
+                    >
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <span className="flex items-center gap-1" aria-hidden="true">
+                          {item.swatches.map((hex) => (
+                            <span
+                              key={hex}
+                              className="h-3.5 w-3.5 rounded-full border border-black/15 dark:border-white/25"
+                              style={{ backgroundColor: hex }}
+                            />
+                          ))}
+                        </span>
+                        {item.value === "noel" && (
+                          <Snowflake className="h-3.5 w-3.5 shrink-0 text-primary" />
+                        )}
+                        {item.value === "tet" && (
+                          <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />
+                        )}
+                      </div>
+                      <div className="mt-2">
+                        <p className="text-[14px] font-semibold text-foreground">
+                          {item.label}
+                        </p>
+                        <p className="text-[12px] text-muted-foreground">
+                          {item.description}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 pt-1">

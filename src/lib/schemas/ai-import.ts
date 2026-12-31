@@ -12,6 +12,7 @@ export const QuizQuestionOptionSchema = z.object({
 
 export const QuizImportQuestionSchema = z
   .object({
+    chapter_title: z.string().trim().max(160).nullable().optional(),
     question_type: z.enum(
       ["single_choice", "multi_choice", "true_false", "open_ended"],
       {
@@ -568,6 +569,50 @@ function formatDifficultyInstruction(
  * Generates a strict Vietnamese Nursing / Medical Master Prompt matching SRS 5.3 for Mode 1 & Mode 2.
  */
 export type QuestionFormatOption = "mixed" | "mcq_only" | "open_ended_only";
+export type AiWorkflowMode = "from_material" | "digitize_handout";
+export type HandoutAnswerMode = "has_answers" | "solve_missing";
+export type PromptExportFormat = "json" | "csv";
+
+export function normalizeQuestionPromptKey(promptMd: string): string {
+  return promptMd
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+export function deduplicateQuizQuestions(
+  existing: QuizImportQuestion[],
+  incoming: QuizImportQuestion[]
+): {
+  merged: QuizImportQuestion[];
+  addedCount: number;
+  skippedCount: number;
+} {
+  const seen = new Set<string>();
+  const merged: QuizImportQuestion[] = [];
+  for (const item of existing) {
+    const key = normalizeQuestionPromptKey(item.prompt_md);
+    if (key) seen.add(key);
+    merged.push(item);
+  }
+
+  let addedCount = 0;
+  let skippedCount = 0;
+  for (const item of incoming) {
+    const key = normalizeQuestionPromptKey(item.prompt_md);
+    if (key && seen.has(key)) {
+      skippedCount += 1;
+      continue;
+    }
+    if (key) seen.add(key);
+    merged.push(item);
+    addedCount += 1;
+  }
+
+  return { merged, addedCount, skippedCount };
+}
 
 export function buildSmartPrompt(options: {
   courseName: string;
@@ -577,19 +622,52 @@ export function buildSmartPrompt(options: {
   difficulty?: Difficulty | "mixed";
   extraNotes?: string;
   questionFormat?: QuestionFormatOption;
+  workflow?: AiWorkflowMode;
+  answerMode?: HandoutAnswerMode;
+  exportFormat?: PromptExportFormat;
+  extractAll?: boolean;
+  autoSplitChapters?: boolean;
+  avoidPrompts?: string[];
 }): string {
   const courseName = options.courseName.trim();
+  const workflow: AiWorkflowMode = options.workflow ?? "from_material";
+  const answerMode: HandoutAnswerMode = options.answerMode ?? "solve_missing";
+  const exportFormat: PromptExportFormat = options.exportFormat ?? "json";
+  const extractAll = Boolean(options.extractAll);
+  const autoSplitChapters = Boolean(options.autoSplitChapters);
+  const avoidPrompts = (options.avoidPrompts ?? [])
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .slice(0, 80);
+
   const chapterLine = options.chapterTitle?.trim()
     ? `- Chương / Chủ đề trọng tâm: ${options.chapterTitle.trim()}\n`
-    : "";
+    : autoSplitChapters
+      ? "- Phân loại chương/chủ đề: TỰ ĐỘNG điền tên chương/chủ đề tương ứng vào trường `chapter_title` cho từng câu dựa trên tiêu đề trong tài liệu.\n"
+      : "";
   const extraNotesBlock = options.extraNotes?.trim()
-    ? `\nNGỮ CẢNH / GHI CHÚ BỔ SUNG TỪ SINH VIÊN:\n"""\n${options.extraNotes.trim()}\n"""\n`
+    ? `\nNGỮ CẢNH / YÊU CẦU BỔ SUNG TỪ SINH VIÊN:\n"""\n${options.extraNotes.trim()}\n"""\n`
     : "";
+  const avoidBlock =
+    avoidPrompts.length > 0
+      ? `\nTRÁNH LẶP LẠI CÁC CÂU ĐÃ CÓ SAU ĐÂY (không tạo lại nội dung trùng ý):\n${avoidPrompts
+          .map((p, idx) => `${idx + 1}. ${p.slice(0, 120)}`)
+          .join("\n")}\n`
+      : "";
+
+  const missionLine =
+    workflow === "digitize_handout"
+      ? answerMode === "has_answers"
+        ? "NHIỆM VỤ (OCR & SỐ HÓA ĐỀ CƯƠNG CÓ ĐÁP ÁN): Đọc/OCR chính xác từng câu hỏi, các phương án và đáp án ĐÃ CÓ trong ảnh chụp/file đề cương đính kèm. Giữ nguyên nội dung gốc, KHÔNG bịa thêm câu hỏi mới ngoài tài liệu."
+        : "NHIỆM VỤ (OCR & GIẢI ĐÁP ÁN ĐỀ CƯƠNG): Đọc/OCR chính xác từng câu hỏi và các phương án từ ảnh chụp/file đề cương đính kèm. Với những câu CHƯA có đáp án hoặc thiếu giải thích, hãy tra cứu/phân tích kiến thức chuẩn y khoa - giáo trình để ĐIỀN đáp án đúng (`correct_option_ids`) và giải thích ngắn gọn, rõ ràng (`explanation_md`)."
+      : "NHIỆM VỤ: Dựa CHÍNH XÁC vào tài liệu PDF/ghi chú đính kèm, tuyệt đối KHÔNG bịa đặt kiến thức ngoài giáo trình để tạo ngân hàng câu hỏi ôn tập cho sinh viên.";
 
   const commonHeader = [
-    "Bạn là Giảng viên Điều dưỡng / Y khoa Việt Nam giàu kinh nghiệm lâm sàng và sư phạm.",
-    "NHIỆM VỤ: Dựa CHÍNH XÁC vào tài liệu PDF/ghi chú đính kèm, tuyệt đối KHÔNG bịa đặt kiến thức ngoài giáo trình để tạo học liệu ôn tập cho sinh viên Điều dưỡng.",
-    "TRỌNG TÂM CHUYÊN MÔN: Ưu tiên tình huống lâm sàng (clinical case), giải phẫu - sinh lý, dược lý (liều dùng, chống chỉ định, theo dõi tác dụng phụ) và quy trình kỹ thuật điều dưỡng / OSCE.",
+    "Bạn là Giảng viên Điều dưỡng / Y khoa Việt Nam giàu kinh nghiệm lâm sàng và biên soạn đề thi đại học.",
+    missionLine,
+    workflow === "from_material"
+      ? "TRỌNG TÂM CHUYÊN MÔN: Bao quát đầy đủ các ý chính, tình huống lâm sàng (nếu có), cơ chế, số liệu/liều lượng, chống chỉ định và quy trình thực hành."
+      : "ĐỘ CHÍNH XÁC OCR: Kiểm tra kỹ dấu tiếng Việt, số liệu, đơn vị, công thức và ký hiệu viết tay/in mờ trước khi xuất kết quả.",
     "",
     "THÔNG TIN MÔN HỌC:",
     `- Môn học: ${courseName}`,
@@ -600,7 +678,7 @@ export function buildSmartPrompt(options: {
 
   const latexAndJsonRules = [
     "QUY TẮC BẮT BUỘC VỀ ĐỊNH DẠNG:",
-    "1. CHỈ sử dụng LaTeX (`$...$` cho inline, `$$...$$` cho công thức đứng riêng dòng) khi nội dung thực sự có công thức tính toán y khoa (như tốc độ truyền dịch, liều thuốc theo kg, huyết áp trung bình MAP, độ thanh thải); KHÔNG ép buộc chèn công thức toán học vào câu hỏi lý thuyết hoặc tình huống lâm sàng thuần túy.",
+    "1. CHỈ sử dụng LaTeX (`$...$` cho inline, `$$...$$` cho công thức đứng riêng dòng) khi nội dung thực sự có công thức tính toán (như tốc độ truyền dịch, liều thuốc theo kg, huyết áp trung bình MAP, độ thanh thải); KHÔNG ép buộc chèn công thức toán học vào câu hỏi lý thuyết thuần túy.",
     "2. Nếu có dùng LaTeX bên trong JSON, mọi dấu gạch chéo ngược `\\` PHẢI được escape thành 2 dấu `\\\\` (ví dụ: `\\\\frac{V \\\\times 20}{t \\\\times 60}`, `\\\\text{giọt/phút}`).",
     "3. CHỈ trả về DUY NHẤT 1 khối JSON thuần (hoặc 1 khối code ```json ... ```), tuyệt đối KHÔNG kèm lời chào, giải thích hay bình luận nào bên ngoài khối JSON.",
   ].join("\n");
@@ -650,12 +728,51 @@ export function buildSmartPrompt(options: {
   const difficultyInstruction = formatDifficultyInstruction(options.difficulty);
   const questionFormat: QuestionFormatOption = options.questionFormat ?? "mixed";
 
+  const countPhrase =
+    workflow === "digitize_handout" && extractAll
+      ? "TOÀN BỘ câu hỏi có trong tài liệu/ảnh (không bỏ sót, không tự cắt ngắn ở 10–20 câu)"
+      : `Bộ ${questionCount} câu`;
+
   const formatInstruction =
-    questionFormat === "open_ended_only"
-      ? `- Loại đầu ra: Bộ ${questionCount} câu TỰ LUẬN ('open_ended' — bắt buộc tất cả ${questionCount} câu đều là 'open_ended', KHÔNG tạo câu trắc nghiệm).`
-      : questionFormat === "mcq_only"
-        ? `- Loại đầu ra: Bộ ${questionCount} câu TRẮC NGHIỆM ('single_choice', 'multi_choice', 'true_false' — chỉ trắc nghiệm, không tạo câu tự luận).`
-        : `- Loại đầu ra: Bộ ${questionCount} câu hỏi đa dạng ('single_choice', 'multi_choice', 'true_false' và ít nhất 20–30% câu TỰ LUẬN 'open_ended' kèm barêm chấm điểm).`;
+    workflow === "digitize_handout"
+      ? `- Số lượng & loại đầu ra: Trích xuất ${countPhrase}. Nhận diện đúng \`question_type\` từng câu ('single_choice', 'multi_choice', 'true_false', hoặc 'open_ended' cho tự luận).`
+      : questionFormat === "open_ended_only"
+        ? `- Loại đầu ra: ${countPhrase} TỰ LUẬN ('open_ended' — bắt buộc tất cả đều là 'open_ended', KHÔNG tạo câu trắc nghiệm).`
+        : questionFormat === "mcq_only"
+          ? `- Loại đầu ra: ${countPhrase} TRẮC NGHIỆM ('single_choice', 'multi_choice', 'true_false' — chỉ trắc nghiệm, không tạo câu tự luận).`
+          : `- Loại đầu ra: ${countPhrase} hỏi đa dạng ('single_choice', 'multi_choice', 'true_false' và khoảng 15–25% câu TỰ LUẬN 'open_ended' kèm barêm chấm điểm).`;
+
+  if (exportFormat === "csv") {
+    const csvRules = [
+      "QUY TẮC BẮT BUỘC VỀ ĐỊNH DẠNG CSV (RFC-4180 — rất gọn, phù hợp tạo đề dài hàng trăm câu):",
+      "1. CHỈ trả về DUY NHẤT 1 khối code ```csv ... ``` (không thêm lời chào hay giải thích bên ngoài).",
+      "2. Dòng 1 bắt buộc là đúng tiêu đề cột sau:",
+      "   `chapter_title,question_type,difficulty,prompt_md,option_a,option_b,option_c,option_d,correct_option_ids,explanation_md,source_page`",
+      "3. Bọc giá trị trong dấu ngoặc kép `\"...\"` bất cứ khi nào ô có dấu phẩy `,`, ngoặc kép `\"` (nhân đôi thành `\"\"`), hoặc xuống dòng.",
+      "4. `question_type`: `single_choice` | `multi_choice` | `true_false` | `open_ended`.",
+      "5. `difficulty`: `easy` | `medium` | `hard`.",
+      "6. `correct_option_ids`: ghi `A` (1 đáp án) hoặc `A,C` (nhiều đáp án); với `open_ended` để trống `option_a..d` và `correct_option_ids`, ghi barêm đáp án trong `explanation_md`.",
+      "7. Nếu `chapter_title` chưa xác định hoặc theo chương đã chọn, có thể để trống hoặc ghi đúng tên chương/chủ đề.",
+      "",
+      "MẪU CSV CHUẨN:",
+      "```csv",
+      "chapter_title,question_type,difficulty,prompt_md,option_a,option_b,option_c,option_d,correct_option_ids,explanation_md,source_page",
+      'Chương 1: Đại cương,single_choice,medium,"Tốc độ truyền 500 mL NaCl 0,9% trong 4 giờ (dây 20 giọt/mL) là:",21 giọt/phút,42 giọt/phút,60 giọt/phút,84 giọt/phút,B,"Áp dụng (500 x 20) / (4 x 60) ≈ 42 giọt/phút.",Trang 18',
+      'Chương 2: Quy trình,open_ended,hard,"Nêu 3 nguyên tắc ưu tiên khi theo dõi người bệnh sau tiêm truyền.",,,,,""Barêm: (1) Theo dõi sinh hiệu; (2) Quan sát dấu hiệu phản vệ; (3) Kiểm tra vị trí tiêm tránh thoát mạch."",Trang 25',
+      "```",
+    ].join("\n");
+
+    return [
+      commonHeader,
+      formatInstruction,
+      `- ${difficultyInstruction}`,
+      extraNotesBlock,
+      avoidBlock,
+      csvRules.replace('""Barêm:', '"Barêm:').replace('."",Trang 25', '.",Trang 25'),
+    ]
+      .filter((line) => line !== undefined && line !== null)
+      .join("\n");
+  }
 
   const quizSchemaExample = JSON.stringify(
     {
@@ -666,6 +783,9 @@ export function buildSmartPrompt(options: {
           ? []
           : [
               {
+                ...(autoSplitChapters
+                  ? { chapter_title: "Chương 1: Đại cương" }
+                  : {}),
                 question_type: "single_choice",
                 difficulty: "medium",
                 prompt_md:
@@ -686,6 +806,9 @@ export function buildSmartPrompt(options: {
           ? []
           : [
               {
+                ...(autoSplitChapters
+                  ? { chapter_title: "Chương 2: Xử trí lâm sàng" }
+                  : {}),
                 question_type: "open_ended",
                 difficulty: "hard",
                 prompt_md:
@@ -710,7 +833,11 @@ export function buildSmartPrompt(options: {
     "- Với 'single_choice' và 'true_false', mảng `correct_option_ids` phải có ĐÚNG 1 phần tử; với 'multi_choice', có thể có từ 1 trở lên và mọi id trong `correct_option_ids` phải khớp với `options[].id`.",
     "- Với 'open_ended' (tự luận / ca lâm sàng), bắt buộc để `options: []`, `correct_option_ids: []` và ghi barêm đáp án chi tiết, rõ ý chấm điểm trong `explanation_md`.",
     "- Ghi rõ `source_page` (ví dụ: `Trang 12`) nếu xác định được số trang trong tài liệu.",
+    autoSplitChapters
+      ? "- Bắt buộc điền `chapter_title` ngắn gọn cho từng câu hỏi theo tên chương/chủ đề trong tài liệu."
+      : "",
     extraNotesBlock,
+    avoidBlock,
     latexAndJsonRules,
     "",
     "CẤU TRÚC JSON BẮT BUỘC (khớp chính xác các tên trường):",
@@ -718,6 +845,6 @@ export function buildSmartPrompt(options: {
     quizSchemaExample,
     "```",
   ]
-    .filter((line) => line !== undefined && line !== null)
+    .filter((line) => line !== undefined && line !== null && line !== "")
     .join("\n");
 }

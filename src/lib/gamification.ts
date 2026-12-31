@@ -306,6 +306,16 @@ export function pickStageDialogue(stage: number, index?: number): string {
   return meta.dialogues[idx];
 }
 
+export function getMascotAssetForTheme(
+  stageMeta: Pick<MascotStageMeta, "stage" | "asset">,
+  seasonalTheme: "default" | "noel" | "tet"
+): string {
+  if (seasonalTheme === "tet") {
+    return `/mascots/tet/stage-${stageMeta.stage}.png`;
+  }
+  return stageMeta.asset;
+}
+
 export function createDefaultMascotProfile(): MascotProfile {
   return {
     total_xp: 0,

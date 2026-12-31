@@ -1,14 +1,17 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { usePathname } from "next/navigation";
 import {
   usePreferences,
   useTheme,
   type SeasonalTheme,
 } from "@/components/providers";
+import { cn } from "@/lib/utils";
 
-interface FlakeConfig {
+export const AMBIENT_AUTO_STOP_MS = 180_000; // 3 minutes (matches daily check-in window)
+
+interface ParticleConfig {
   left: string;
   size: number;
   duration: number;
@@ -17,20 +20,21 @@ interface FlakeConfig {
   driftX: number;
   spinDeg: number;
   variant: "crystal" | "star";
+  blossomKind: "peach" | "apricot";
 }
 
-const SNOWFLAKES: FlakeConfig[] = [
-  { left: "4%", size: 15, duration: 20, delay: -3, opacity: 0.46, driftX: 16, spinDeg: 360, variant: "crystal" },
-  { left: "11%", size: 11, duration: 26, delay: -14, opacity: 0.36, driftX: -12, spinDeg: -360, variant: "star" },
-  { left: "19%", size: 13, duration: 23, delay: -8, opacity: 0.4, driftX: 14, spinDeg: 360, variant: "crystal" },
-  { left: "34%", size: 11, duration: 28, delay: -19, opacity: 0.3, driftX: -10, spinDeg: -360, variant: "star" },
-  { left: "66%", size: 12, duration: 27, delay: -11, opacity: 0.32, driftX: 11, spinDeg: 360, variant: "star" },
-  { left: "81%", size: 14, duration: 22, delay: -5, opacity: 0.42, driftX: -15, spinDeg: -360, variant: "crystal" },
-  { left: "89%", size: 11, duration: 25, delay: -16, opacity: 0.38, driftX: 12, spinDeg: 360, variant: "star" },
-  { left: "95%", size: 16, duration: 19, delay: -9, opacity: 0.48, driftX: -14, spinDeg: -360, variant: "crystal" },
+const AMBIENT_PARTICLES: ParticleConfig[] = [
+  { left: "4%", size: 15, duration: 20, delay: -3, opacity: 0.46, driftX: 16, spinDeg: 360, variant: "crystal", blossomKind: "peach" },
+  { left: "11%", size: 13, duration: 26, delay: -14, opacity: 0.38, driftX: -12, spinDeg: -360, variant: "star", blossomKind: "apricot" },
+  { left: "19%", size: 14, duration: 23, delay: -8, opacity: 0.42, driftX: 14, spinDeg: 360, variant: "crystal", blossomKind: "peach" },
+  { left: "34%", size: 12, duration: 28, delay: -19, opacity: 0.32, driftX: -10, spinDeg: -360, variant: "star", blossomKind: "apricot" },
+  { left: "66%", size: 12, duration: 27, delay: -11, opacity: 0.34, driftX: 11, spinDeg: 360, variant: "star", blossomKind: "peach" },
+  { left: "81%", size: 15, duration: 22, delay: -5, opacity: 0.44, driftX: -15, spinDeg: -360, variant: "crystal", blossomKind: "apricot" },
+  { left: "89%", size: 13, duration: 25, delay: -16, opacity: 0.38, driftX: 12, spinDeg: 360, variant: "star", blossomKind: "peach" },
+  { left: "95%", size: 16, duration: 19, delay: -9, opacity: 0.48, driftX: -14, spinDeg: -360, variant: "crystal", blossomKind: "apricot" },
 ];
 
-export const NOEL_SNOWFLAKE_COUNT = SNOWFLAKES.length;
+export const NOEL_SNOWFLAKE_COUNT = AMBIENT_PARTICLES.length;
 
 function SnowflakeCrystalSvg({ variant }: { variant: "crystal" | "star" }) {
   if (variant === "star") {
@@ -77,12 +81,32 @@ function SnowflakeCrystalSvg({ variant }: { variant: "crystal" | "star" }) {
   );
 }
 
-export function shouldShowNoelSnowfall(
+function TetBlossomSvg({ kind }: { kind: "peach" | "apricot" }) {
+  const petalFill = kind === "peach" ? "#f472b6" : "#f59e0b";
+  const innerFill = kind === "peach" ? "#fbcfe8" : "#fde68a";
+  const centerFill = kind === "peach" ? "#f59e0b" : "#b45309";
+
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className="h-full w-full">
+      <g fill={petalFill}>
+        <ellipse cx="12" cy="6.2" rx="3.3" ry="4.4" />
+        <ellipse cx="17.5" cy="10.2" rx="3.3" ry="4.4" transform="rotate(72 17.5 10.2)" />
+        <ellipse cx="15.4" cy="16.7" rx="3.3" ry="4.4" transform="rotate(144 15.4 16.7)" />
+        <ellipse cx="8.6" cy="16.7" rx="3.3" ry="4.4" transform="rotate(-144 8.6 16.7)" />
+        <ellipse cx="6.5" cy="10.2" rx="3.3" ry="4.4" transform="rotate(-72 6.5 10.2)" />
+      </g>
+      <circle cx="12" cy="12" r="3.1" fill={innerFill} />
+      <circle cx="12" cy="12" r="1.45" fill={centerFill} />
+    </svg>
+  );
+}
+
+export function shouldShowSeasonalAmbient(
   pathname: string | null | undefined,
   seasonalTheme: SeasonalTheme,
   reduceMotion: boolean
 ): boolean {
-  if (seasonalTheme !== "noel" || reduceMotion) {
+  if (seasonalTheme === "default" || reduceMotion) {
     return false;
   }
   const safePath = pathname ?? "";
@@ -92,42 +116,83 @@ export function shouldShowNoelSnowfall(
   return true;
 }
 
+export function shouldShowNoelSnowfall(
+  pathname: string | null | undefined,
+  seasonalTheme: SeasonalTheme,
+  reduceMotion: boolean
+): boolean {
+  if (seasonalTheme !== "noel") return false;
+  return shouldShowSeasonalAmbient(pathname, seasonalTheme, reduceMotion);
+}
+
 export function NoelSnowfall() {
   const pathname = usePathname();
   const { seasonalTheme } = useTheme();
   const { reduceMotion } = usePreferences();
 
+  const [fading, setFading] = useState(false);
+  const [expired, setExpired] = useState(false);
+
   const visible = useMemo(
-    () => shouldShowNoelSnowfall(pathname, seasonalTheme, reduceMotion),
+    () => shouldShowSeasonalAmbient(pathname, seasonalTheme, reduceMotion),
     [pathname, seasonalTheme, reduceMotion]
   );
 
-  if (!visible) return null;
+  // Auto-fade & stop ambient falling particles after 3 minutes to avoid study distraction
+  useEffect(() => {
+    setFading(false);
+    setExpired(false);
+    if (!visible) return;
+
+    const fadeTimer = window.setTimeout(
+      () => setFading(true),
+      Math.max(0, AMBIENT_AUTO_STOP_MS - 1500)
+    );
+    const stopTimer = window.setTimeout(() => setExpired(true), AMBIENT_AUTO_STOP_MS);
+
+    return () => {
+      window.clearTimeout(fadeTimer);
+      window.clearTimeout(stopTimer);
+    };
+  }, [visible, seasonalTheme]);
+
+  if (!visible || expired) return null;
+
+  const isTet = seasonalTheme === "tet";
 
   return (
     <div
       aria-hidden="true"
-      data-testid="noel-snowfall"
-      className="tha-snowfall-layer pointer-events-none fixed inset-0 z-30 overflow-hidden"
+      data-testid={isTet ? "tet-blossoms" : "noel-snowfall"}
+      data-ambient-theme={seasonalTheme}
+      style={{ transitionDuration: "1500ms" }}
+      className={cn(
+        "tha-snowfall-layer pointer-events-none fixed inset-0 z-30 overflow-hidden transition-opacity",
+        fading ? "opacity-0" : "opacity-100"
+      )}
     >
-      {SNOWFLAKES.map((flake, idx) => (
+      {AMBIENT_PARTICLES.map((particle, idx) => (
         <span
           key={idx}
-          className="tha-snowflake"
+          className={isTet ? "tha-snowflake tha-tet-petal" : "tha-snowflake"}
           style={
             {
-              left: flake.left,
-              width: `${flake.size}px`,
-              height: `${flake.size}px`,
-              opacity: flake.opacity,
-              animationDuration: `${flake.duration}s`,
-              animationDelay: `${flake.delay}s`,
-              "--tha-snow-drift": `${flake.driftX}px`,
-              "--tha-snow-spin": `${flake.spinDeg}deg`,
+              left: particle.left,
+              width: `${particle.size}px`,
+              height: `${particle.size}px`,
+              opacity: particle.opacity,
+              animationDuration: `${particle.duration}s`,
+              animationDelay: `${particle.delay}s`,
+              "--tha-snow-drift": `${particle.driftX}px`,
+              "--tha-snow-spin": `${particle.spinDeg}deg`,
             } as React.CSSProperties
           }
         >
-          <SnowflakeCrystalSvg variant={flake.variant} />
+          {isTet ? (
+            <TetBlossomSvg kind={particle.blossomKind} />
+          ) : (
+            <SnowflakeCrystalSvg variant={particle.variant} />
+          )}
         </span>
       ))}
     </div>

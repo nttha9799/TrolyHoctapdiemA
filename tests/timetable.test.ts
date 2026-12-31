@@ -6,6 +6,7 @@ import {
 } from "@/lib/data/repository";
 import {
   addDaysVn,
+  buildCompactWeekAxis,
   buildTomorrowPrepItems,
   expandClassesForDate,
   expandClassesForWeek,
@@ -724,5 +725,92 @@ describe("timetable milestones integration", () => {
 
     const refreshed = await repo.getTimetableData();
     expect(refreshed.milestones.some((m) => m.id === created.id)).toBe(true);
+  });
+});
+
+describe("buildCompactWeekAxis", () => {
+  const makeSessionItem = (startTime: string, endTime: string) => ({
+    schedule: {
+      id: `sch-${startTime}-${endTime}`,
+      user_id: USER_ID,
+      course_id: courseCalc.id,
+      session_type: "lecture" as const,
+      day_of_week: 1 as const,
+      start_time: startTime,
+      end_time: endTime,
+      room: "A101",
+      instructor: null,
+      start_week: 1,
+      end_week: 10,
+      week_parity: "all" as const,
+      created_at: "2026-09-01T00:00:00Z",
+    },
+    course: courseCalc,
+    exception: null,
+    effectiveRoom: "A101",
+    effectiveStartTime: startTime,
+    effectiveEndTime: endTime,
+    isCancelled: false,
+    effectiveDeliveryMode: "offline" as const,
+    effectiveMeetingUrl: null,
+    effectiveMeetingPlatform: null,
+  });
+
+  const makeEmptyWeek = () =>
+    getWeekDates("2026-09-07").map((date, idx) => ({
+      date,
+      dayOfWeek: (idx + 1) as 1 | 2 | 3 | 4 | 5 | 6 | 7,
+      weekNumber: 1,
+      items: [] as ReturnType<typeof makeSessionItem>[],
+    }));
+
+  it("trims unused morning/evening hours and collapses >=60m lunch gap", () => {
+    const week = makeEmptyWeek();
+    week[0].items = [makeSessionItem("07:00", "11:00")];
+    week[2].items = [makeSessionItem("13:30", "16:30")];
+
+    const axis = buildCompactWeekAxis(week);
+    expect(axis.axisStartMin).toBe(420); // 07:00
+    expect(axis.axisEndMin).toBe(990); // 16:30
+    expect(axis.segments).toHaveLength(3);
+    expect(axis.segments[0]?.kind).toBe("active");
+    expect(axis.segments[1]).toMatchObject({
+      kind: "gap",
+      startMin: 660,
+      endMin: 810,
+      heightPx: 26,
+    });
+    expect(axis.segments[2]?.kind).toBe("active");
+    // 7h active * 46px + 26px gap = 348px (< 420px)
+    expect(axis.totalHeightPx).toBe(348);
+  });
+
+  it("merges short gaps (<60m) into one continuous active segment", () => {
+    const week = makeEmptyWeek();
+    week[0].items = [
+      makeSessionItem("09:00", "10:30"),
+      makeSessionItem("10:45", "12:00"),
+    ];
+
+    const axis = buildCompactWeekAxis(week);
+    expect(axis.segments).toHaveLength(1);
+    expect(axis.segments[0]).toMatchObject({
+      kind: "active",
+      startMin: 540,
+      endMin: 720,
+    });
+  });
+
+  it("keeps mapMinutesToPx strictly monotonic across active + gap + active segments", () => {
+    const week = makeEmptyWeek();
+    week[0].items = [makeSessionItem("07:00", "11:00")];
+    week[1].items = [makeSessionItem("13:30", "16:30")];
+
+    const axis = buildCompactWeekAxis(week);
+    const probes = [420, 480, 600, 660, 720, 810, 900, 990];
+    const yValues = probes.map((m) => axis.mapMinutesToPx(m));
+    for (let i = 1; i < yValues.length; i += 1) {
+      expect(yValues[i]).toBeGreaterThan(yValues[i - 1]!);
+    }
   });
 });

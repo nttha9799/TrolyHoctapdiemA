@@ -2,7 +2,7 @@
 
 import React, { useEffect } from "react";
 import { ArrowRight, Sparkles } from "lucide-react";
-import { usePreferences } from "@/components/providers";
+import { usePreferences, useTheme } from "@/components/providers";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,7 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { getStageMeta } from "@/lib/gamification";
+import { getMascotAssetForTheme, getStageMeta } from "@/lib/gamification";
 
 interface EvolutionCelebrationModalProps {
   event: {
@@ -28,6 +28,7 @@ export function EvolutionCelebrationModal({
   onClose,
 }: EvolutionCelebrationModalProps) {
   const { reduceMotion } = usePreferences();
+  const { seasonalTheme } = useTheme();
 
   useEffect(() => {
     if (!event || reduceMotion || typeof window === "undefined") return;
@@ -75,7 +76,7 @@ export function EvolutionCelebrationModal({
             <div className="flex items-center justify-center gap-4 rounded-2xl border border-border bg-secondary/40 p-5">
               <div className="flex flex-col items-center gap-1.5 opacity-75">
                 <img
-                  src={prevMeta.asset}
+                  src={getMascotAssetForTheme(prevMeta, seasonalTheme)}
                   alt={prevMeta.name}
                   width={76}
                   height={76}
@@ -91,7 +92,7 @@ export function EvolutionCelebrationModal({
               <div className="mb-2 flex flex-col items-center gap-1.5">
                 <div className="relative rounded-2xl border-2 border-[#FFD166] bg-card p-2.5 pb-4 shadow-sm">
                   <img
-                    src={nextMeta.asset}
+                    src={getMascotAssetForTheme(nextMeta, seasonalTheme)}
                     alt={nextMeta.name}
                     width={104}
                     height={104}

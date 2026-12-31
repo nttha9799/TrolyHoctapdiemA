@@ -14,13 +14,14 @@ import {
   Zap,
 } from "lucide-react";
 import { useMascot } from "@/components/mascot/MascotContext";
-import { usePreferences } from "@/components/providers";
+import { usePreferences, useTheme } from "@/components/providers";
 import { NoelSantaHat } from "@/components/shared/NoelDecorations";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   computeLevelAndStage,
   GAMIFICATION_RULES,
+  getMascotAssetForTheme,
   getNextEvolutionTarget,
   getStageMeta,
   getStreakMultiplier,
@@ -58,6 +59,7 @@ export function MascotBentoCard({
     demoTestReset,
   } = useMascot();
   const { reduceMotion } = usePreferences();
+  const { seasonalTheme } = useTheme();
 
   const [dialogueIdx, setDialogueIdx] = useState(0);
   const [demoToolsOpen, setDemoToolsOpen] = useState(false);
@@ -65,6 +67,7 @@ export function MascotBentoCard({
   const { profile, todayBaseXp, checkedInToday } = snapshot;
   const calc = computeLevelAndStage(profile.total_xp);
   const stageMeta = getStageMeta(profile.current_stage);
+  const mascotAsset = getMascotAssetForTheme(stageMeta, seasonalTheme);
   const nextTarget = getNextEvolutionTarget(
     profile.current_stage,
     profile.total_xp,
@@ -137,7 +140,7 @@ export function MascotBentoCard({
             className="group relative flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-border/80 bg-secondary/45 p-1 transition-colors hover:border-primary/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <img
-              src={stageMeta.asset}
+              src={mascotAsset}
               alt={stageMeta.name}
               width={52}
               height={52}
@@ -146,7 +149,10 @@ export function MascotBentoCard({
                 getAnimationClass(stageMeta.idleAnimation, reduceMotion)
               )}
             />
-            <NoelSantaHat className="absolute -left-2.5 -top-3 h-7 w-8 -rotate-[20deg]" />
+            <NoelSantaHat
+              hideOnTet
+              className="absolute -left-2.5 -top-3 h-7 w-8 -rotate-[20deg]"
+            />
           </button>
 
           <div className="min-w-0 flex-1 space-y-1.5">
@@ -286,7 +292,7 @@ export function MascotBentoCard({
           className="group relative flex h-24 w-24 shrink-0 items-center justify-center self-center rounded-2xl border border-border/80 bg-secondary/45 p-1.5 transition-colors hover:border-primary/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-28 sm:w-28"
         >
           <img
-            src={stageMeta.asset}
+            src={mascotAsset}
             alt={stageMeta.name}
             width={112}
             height={112}
@@ -295,7 +301,10 @@ export function MascotBentoCard({
               getAnimationClass(stageMeta.idleAnimation, reduceMotion)
             )}
           />
-          <NoelSantaHat className="absolute -left-3 -top-4 h-10 w-11 -rotate-[20deg] sm:-left-3.5 sm:-top-4 sm:h-11 sm:w-12" />
+          <NoelSantaHat
+            hideOnTet
+            className="absolute -left-3 -top-4 h-10 w-11 -rotate-[20deg] sm:-left-3.5 sm:-top-4 sm:h-11 sm:w-12"
+          />
         </button>
 
         {/* Right Column: Header + Full Quote + Compact Short XP Bar */}
