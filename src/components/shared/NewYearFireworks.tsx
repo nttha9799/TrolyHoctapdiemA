@@ -2,16 +2,18 @@
 
 import React, { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { Sparkles, X } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Heart, Sparkles, X } from "lucide-react";
 import { useMascot } from "@/components/mascot/MascotContext";
 import { usePreferences, useTheme } from "@/components/providers";
 import { Button } from "@/components/ui/button";
+import { resolveClientRepository } from "@/lib/data/repository";
 import { getMascotAssetForTheme, getStageMeta } from "@/lib/gamification";
+import { buildNewYearGreeting } from "@/lib/seasonal-theme";
 import { getVnDateString } from "@/lib/timetable";
 
-export const NEW_YEAR_FIREWORKS_STORAGE_KEY = "tha:newyear-fireworks-v1";
-export const NEW_YEAR_GREETING_TEXT =
-  "Năm mới bắt đầu, nhịp học đều tay, qua môn nhẹ nhàng, GPA thăng hạng!";
+export const NEW_YEAR_FIREWORKS_STORAGE_KEY = "tha:newyear-fireworks-v2";
+export const NEW_YEAR_GREETING_TEXT = buildNewYearGreeting(null, null).message;
 
 /**
  * Returns true during the solar New Year celebration window (Dec 30 – Jan 2 in Asia/Ho_Chi_Minh).
@@ -155,17 +157,55 @@ export function NewYearFireworks() {
   const { reduceMotion } = usePreferences();
   const { snapshot } = useMascot();
   const [overlayVisible, setOverlayVisible] = useState(false);
+  const [profileReady, setProfileReady] = useState(false);
 
   const stageMeta = getStageMeta(snapshot.profile.current_stage);
   const mascotSrc = getMascotAssetForTheme(stageMeta, "tet");
   const displayYear = getCelebrationYear();
+  const shouldFetchProfile =
+    pathname === "/" &&
+    seasonalTheme === "tet" &&
+    !reduceMotion &&
+    isNewYearFireworksWindow();
+
+  const { data: sessionUser, isLoading: sessionLoading } = useQuery({
+    queryKey: ["session-user"],
+    enabled: shouldFetchProfile,
+    queryFn: async () => {
+      const repo = await resolveClientRepository();
+      return repo.getCurrentSessionUser();
+    },
+  });
+
+  const { data: userSettings, isLoading: settingsLoading } = useQuery({
+    queryKey: ["user-settings-profile"],
+    enabled: shouldFetchProfile,
+    queryFn: async () => {
+      const repo = await resolveClientRepository();
+      return repo.getUserSettings();
+    },
+  });
+
+  const fullName =
+    userSettings?.display_name?.trim() || sessionUser?.displayName?.trim() || null;
+  const greeting = buildNewYearGreeting(fullName, sessionUser?.email ?? null);
+
+  useEffect(() => {
+    if (!shouldFetchProfile) {
+      setProfileReady(false);
+      return;
+    }
+    if (!sessionLoading && !settingsLoading) {
+      setProfileReady(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setProfileReady(true), 500);
+    return () => window.clearTimeout(timer);
+  }, [shouldFetchProfile, sessionLoading, settingsLoading]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (pathname !== "/" || seasonalTheme !== "tet" || reduceMotion) {
-      return;
-    }
-    if (!isNewYearFireworksWindow(new Date())) {
+    if (!shouldFetchProfile || !profileReady) {
       return;
     }
 
@@ -218,7 +258,7 @@ export function NewYearFireworks() {
         window.clearTimeout(id);
       }
     };
-  }, [pathname, seasonalTheme, reduceMotion]);
+  }, [shouldFetchProfile, profileReady]);
 
   useEffect(() => {
     if (!overlayVisible) return;
@@ -301,10 +341,16 @@ export function NewYearFireworks() {
 
             <div className="space-y-2.5">
               <h2 className="font-heading text-2xl font-extrabold leading-tight tracking-tight text-amber-300 drop-shadow-sm sm:text-4xl">
-                Xuân Sang Đắc Lộc!
+                {greeting.title}
               </h2>
               <p className="mx-auto max-w-md text-base font-semibold leading-relaxed text-amber-50 sm:text-xl">
-                {NEW_YEAR_GREETING_TEXT}
+                {greeting.message}
+                {greeting.isFemale && (
+                  <Heart
+                    aria-hidden="true"
+                    className="ml-1.5 inline-block h-5 w-5 animate-pulse fill-rose-400 align-[-3px] text-rose-400 sm:h-6 sm:w-6"
+                  />
+                )}
               </p>
             </div>
 

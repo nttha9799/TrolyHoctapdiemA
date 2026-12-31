@@ -11,8 +11,11 @@ import {
 } from "@/components/shared/NoelSnowfall";
 import { getMascotAssetForTheme } from "@/lib/gamification";
 import {
+  buildNewYearGreeting,
+  extractFirstName,
   getDefaultSeasonalThemeByDate,
   getSeasonalRolloutKey,
+  isLikelyFemaleVietnameseAccount,
   resolveSeasonalThemeForSession,
 } from "@/lib/seasonal-theme";
 
@@ -56,10 +59,57 @@ describe("seasonal themes (default, noel, tet)", () => {
     });
   });
 
-  it("uses the user-confirmed New Year greeting text", () => {
-    expect(NEW_YEAR_GREETING_TEXT).toBe(
-      "Năm mới bắt đầu, nhịp học đều tay, qua môn nhẹ nhàng, GPA thăng hạng!"
-    );
+  it("extracts Vietnamese first name cleanly and ignores emails/blanks", () => {
+    expect(extractFirstName("Nguyễn Thị Thái Hà")).toBe("Hà");
+    expect(extractFirstName("Lê Minh Quân")).toBe("Quân");
+    expect(extractFirstName("  Hà!  ")).toBe("Hà");
+    expect(extractFirstName("nttha9799@gmail.com")).toBeNull();
+    expect(extractFirstName("   ")).toBeNull();
+    expect(extractFirstName(null)).toBeNull();
+    expect(extractFirstName("12345")).toBeNull();
+  });
+
+  it("detects likely female Vietnamese accounts from display name and email", () => {
+    expect(isLikelyFemaleVietnameseAccount("Nguyễn Thị Thái Hà", null)).toBe(true);
+    expect(isLikelyFemaleVietnameseAccount("Trần Ngọc Linh", null)).toBe(true);
+    expect(isLikelyFemaleVietnameseAccount("Phạm Thu Trang", null)).toBe(true);
+
+    expect(isLikelyFemaleVietnameseAccount(null, "nttha9799@gmail.com")).toBe(true);
+    expect(isLikelyFemaleVietnameseAccount(null, "nguyenthithaiha@gmail.com")).toBe(true);
+    expect(isLikelyFemaleVietnameseAccount(null, "linhnguyen2004@gmail.com")).toBe(true);
+    expect(isLikelyFemaleVietnameseAccount("Trần Anh", "thaiha99@gmail.com")).toBe(true);
+
+    expect(isLikelyFemaleVietnameseAccount("Lê Minh Quân", "leminhquan@gmail.com")).toBe(false);
+    expect(isLikelyFemaleVietnameseAccount("Nguyễn Văn Hùng", null)).toBe(false);
+    expect(isLikelyFemaleVietnameseAccount("Minh Kha", "minhkha@gmail.com")).toBe(false);
+    expect(isLikelyFemaleVietnameseAccount(null, "nguyenvannam99@gmail.com")).toBe(false);
+    expect(isLikelyFemaleVietnameseAccount(null, "quanghuy.dev@gmail.com")).toBe(false);
+    expect(isLikelyFemaleVietnameseAccount(null, "student123@gmail.com")).toBe(false);
+  });
+
+  it("builds personalized New Year greetings for female, male, and fallback accounts", () => {
+    expect(buildNewYearGreeting("Nguyễn Thị Thái Hà", "nttha9799@gmail.com")).toEqual({
+      firstName: "Hà",
+      title: "Chào năm mới, Hà ơi!",
+      message:
+        "Chúc Hà xinh gái năm mới học càng ngày càng giỏi, qua môn nhẹ tênh, gặt thật nhiều điểm A nhé, iu iu",
+      isFemale: true,
+    });
+    expect(buildNewYearGreeting("Lê Minh Quân", "leminhquan@gmail.com")).toEqual({
+      firstName: "Quân",
+      title: "Chào năm mới, Quân ơi!",
+      message:
+        "Chúc Quân năm mới học càng ngày càng giỏi, qua môn nhẹ tênh, gặt thật nhiều điểm A nhé!",
+      isFemale: false,
+    });
+    expect(buildNewYearGreeting(null, null)).toEqual({
+      firstName: "bạn",
+      title: "Chào năm mới, bạn ơi!",
+      message:
+        "Chúc bạn năm mới học càng ngày càng giỏi, qua môn nhẹ tênh, gặt thật nhiều điểm A nhé!",
+      isFemale: false,
+    });
+    expect(NEW_YEAR_GREETING_TEXT).toBe(buildNewYearGreeting(null, null).message);
   });
 
   it("keeps ambient particle count light and auto-stops after 3 minutes", () => {
