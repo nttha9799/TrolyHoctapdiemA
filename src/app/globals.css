@@ -473,22 +473,30 @@ html[data-seasonal-theme="noel"].dark .tha-liquid-orb-active {
 /* Gentle CSS Snowfall (Noel Theme) */
 @keyframes tha-snow-fall {
   0% {
-    transform: translate3d(0, -10vh, 0);
+    transform: translate3d(0, -8vh, 0) rotate(0deg);
   }
-  50% {
-    transform: translate3d(var(--tha-snow-drift, 16px), 48vh, 0);
+  33% {
+    transform: translate3d(var(--tha-snow-drift, 18px), 30vh, 0)
+      rotate(calc(var(--tha-snow-spin, 360deg) * 0.33));
+  }
+  66% {
+    transform: translate3d(calc(var(--tha-snow-drift, 18px) * -0.7), 68vh, 0)
+      rotate(calc(var(--tha-snow-spin, 360deg) * 0.66));
   }
   100% {
-    transform: translate3d(0, 105vh, 0);
+    transform: translate3d(calc(var(--tha-snow-drift, 18px) * 0.35), 108vh, 0)
+      rotate(var(--tha-snow-spin, 360deg));
   }
 }
 
 .tha-snowflake {
   position: absolute;
-  top: -12px;
-  border-radius: 9999px;
-  background-color: rgba(145, 185, 175, 0.52);
-  box-shadow: 0 0 4px rgba(180, 215, 205, 0.35);
+  top: -28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(74, 144, 198, 0.78);
+  filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.95));
   will-change: transform;
   animation-name: tha-snow-fall;
   animation-timing-function: linear;
@@ -496,8 +504,8 @@ html[data-seasonal-theme="noel"].dark .tha-liquid-orb-active {
 }
 
 .dark .tha-snowflake {
-  background-color: rgba(242, 249, 246, 0.72);
-  box-shadow: 0 0 6px rgba(255, 255, 255, 0.45);
+  color: rgba(235, 248, 255, 0.88);
+  filter: drop-shadow(0 0 4px rgba(186, 230, 253, 0.55));
 }
 
 @media (prefers-reduced-motion: reduce) {
