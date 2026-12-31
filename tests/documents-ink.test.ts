@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { resolvePdfInkShortcut } from "@/components/pdf/PdfInkOverlay";
 import { hydrateSceneFiles } from "@/lib/canvas-utils";
 import { createDemoRepository, resetDemoData } from "@/lib/data/demo-repository";
 import {
@@ -604,5 +605,72 @@ describe("Document Grouping & Direct PDF Ink Persistence", () => {
       false
     );
     expect((await repo.listPdfAnnotations(created.id)).length).toBe(0);
+  });
+
+  it("maps Ctrl/Cmd+Z and Ctrl/Cmd+Y / Ctrl+Shift+Z shortcuts for PDF ink undo/redo", () => {
+    expect(
+      resolvePdfInkShortcut({ key: "z", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false })
+    ).toBe("undo");
+    expect(
+      resolvePdfInkShortcut({ key: "Z", ctrlKey: false, metaKey: true, altKey: false, shiftKey: false })
+    ).toBe("undo");
+    expect(
+      resolvePdfInkShortcut({ key: "y", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false })
+    ).toBe("redo");
+    expect(
+      resolvePdfInkShortcut({ key: "Y", ctrlKey: false, metaKey: true, altKey: false, shiftKey: false })
+    ).toBe("redo");
+    expect(
+      resolvePdfInkShortcut({ key: "z", ctrlKey: true, metaKey: false, altKey: false, shiftKey: true })
+    ).toBe("redo");
+    expect(
+      resolvePdfInkShortcut({ key: "z", ctrlKey: false, metaKey: true, altKey: false, shiftKey: true })
+    ).toBe("redo");
+    expect(
+      resolvePdfInkShortcut({ key: "z", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false })
+    ).toBeNull();
+    expect(
+      resolvePdfInkShortcut({ key: "z", ctrlKey: true, metaKey: false, altKey: true, shiftKey: false })
+    ).toBeNull();
+    expect(
+      resolvePdfInkShortcut({ key: "s", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false })
+    ).toBeNull();
+  });
+
+  it("reassigns note chapter cleanly and deduplicates concurrent workspace loads", async () => {
+    const repo = createDemoRepository();
+    const semesters = await repo.listSemesters();
+    const course = await repo.createCourse({
+      semester_id: semesters[0].id,
+      name: "Nội khoa test note",
+      category: "major",
+    });
+    const chapter = await repo.createChapter({
+      course_id: course.id,
+      title: "Hô hấp cơ bản",
+    });
+
+    // Concurrent calls for the same brand-new chapter must only create 1 default note & 1 canvas
+    const [ws1, ws2] = await Promise.all([
+      repo.getChapterWorkspaceData(course.id, chapter.id),
+      repo.getChapterWorkspaceData(course.id, chapter.id),
+    ]);
+    expect(ws1?.notes).toHaveLength(1);
+    expect(ws2?.notes).toHaveLength(1);
+    expect(ws1?.canvasBoards).toHaveLength(1);
+
+    // Create a note in "general" (chapter_id = null), then move it into the chapter
+    const orphanNote = await repo.createNote({
+      course_id: course.id,
+      chapter_id: null,
+      title: "Ghi chú lạc chương",
+    });
+    const moved = await repo.updateNoteChapter(orphanNote.id, chapter.id);
+    expect(moved.chapter_id).toBe(chapter.id);
+
+    const chapterWsAfter = await repo.getChapterWorkspaceData(course.id, chapter.id);
+    expect(chapterWsAfter?.notes.some((n) => n.id === orphanNote.id)).toBe(true);
+    const generalWsAfter = await repo.getChapterWorkspaceData(course.id, "general");
+    expect(generalWsAfter?.notes.some((n) => n.id === orphanNote.id)).toBe(false);
   });
 });

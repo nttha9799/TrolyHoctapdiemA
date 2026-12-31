@@ -10,6 +10,8 @@ import {
 import {
   buildSmartPrompt,
   deduplicateQuizQuestions,
+  matchExistingChapterByTitle,
+  normalizeChapterMatchKey,
 } from "@/lib/schemas/ai-import";
 
 /** Builds a minimal uncompressed (method 0) ZIP archive in memory for testing DOCX/XLSX extraction. */
@@ -183,5 +185,18 @@ describe("flexible AI handout digitization, CSV/JSON auto-parser & dedup", () =>
     });
     const csvOut = await extractCsvFromXlsxArrayBuffer(xlsxZip);
     expect(csvOut).toBe("prompt_md,Đáp án\nTim có 4 buồng?,Đúng");
+  });
+
+  it("matches existing chapters fuzzily across diacritics and prefixes", () => {
+    const existing = [
+      { id: "c1", title: "Đại cương Giải phẫu" },
+      { id: "c2", title: "Hệ Tuần hoàn" },
+    ];
+    expect(normalizeChapterMatchKey("Chương 1: Đại cương Giải phẫu")).toBe("dai cuong giai phau");
+    expect(normalizeChapterMatchKey("Ghi chú: Hệ Tuần hoàn")).toBe("he tuan hoan");
+    expect(matchExistingChapterByTitle("CHƯƠNG 1 - Dai cuong giai phau", existing)?.id).toBe("c1");
+    expect(matchExistingChapterByTitle("Bài 2: hệ tuần hoàn", existing)?.id).toBe("c2");
+    expect(matchExistingChapterByTitle("Mục lạ chưa từng có", existing)).toBeNull();
+    expect(matchExistingChapterByTitle("   ", existing)).toBeNull();
   });
 });

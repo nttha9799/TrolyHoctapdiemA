@@ -30,10 +30,12 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { generateUuid, resolveClientRepository } from "@/lib/data/repository";
-import type {
-  QuizImportPayload,
-  QuizImportQuestion,
-  StudyGuideImportPayload,
+import {
+  matchExistingChapterByTitle,
+  normalizeChapterMatchKey,
+  type QuizImportPayload,
+  type QuizImportQuestion,
+  type StudyGuideImportPayload,
 } from "@/lib/schemas/ai-import";
 import { cn } from "@/lib/utils";
 import type {
@@ -103,6 +105,7 @@ export function JsonDraftReviewer({
   const [previewIds, setPreviewIds] = useState<Record<string, boolean>>({});
   const [saving, setSaving] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [allowAutoCreateChapters, setAllowAutoCreateChapters] = useState(false);
   const [pageIndex, setPageIndex] = useState(0);
   const PAGE_SIZE = 30;
 
@@ -139,6 +142,22 @@ export function JsonDraftReviewer({
     if (!chapters) return [];
     return chapters.filter((ch) => ch.course_id === selectedCourseId);
   }, [chapters, selectedCourseId]);
+
+  const pendingNewChapterTitles = useMemo(() => {
+    if (payload.type !== "quiz_batch" || selectedChapterId) return [];
+    const seen = new Set<string>();
+    const unmatched: string[] = [];
+    for (const q of questions) {
+      const clean = (q.chapter_title ?? "").trim();
+      if (!clean) continue;
+      if (matchExistingChapterByTitle(clean, courseChapters)) continue;
+      const key = normalizeChapterMatchKey(clean) || clean.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      unmatched.push(clean);
+    }
+    return unmatched;
+  }, [payload.type, selectedChapterId, questions, courseChapters]);
 
   const toggleItemPreview = (id: string) => {
     setPreviewIds((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -350,11 +369,10 @@ export function JsonDraftReviewer({
       try {
         const repo = await resolveClientRepository();
 
-        // Auto-match or create chapters from `chapter_title` when no single chapter is pinned
-        const chapterIdByTitle = new Map<string, string>();
-        for (const ch of courseChapters) {
-          chapterIdByTitle.set(ch.title.trim().toLowerCase(), ch.id);
-        }
+        // Match existing chapters fuzzily; only auto-create new ones when user explicitly opts in
+        const liveChapters: Array<{ id: string; title: string }> = courseChapters.map(
+          (ch) => ({ id: ch.id, title: ch.title })
+        );
         let createdChaptersCount = 0;
 
         const resolveQuestionChapterId = async (
@@ -363,14 +381,14 @@ export function JsonDraftReviewer({
           if (resolvedChapterId) return resolvedChapterId;
           const cleanTitle = (rawChapterTitle ?? "").trim();
           if (!cleanTitle) return null;
-          const key = cleanTitle.toLowerCase();
-          const existing = chapterIdByTitle.get(key);
-          if (existing) return existing;
+          const existing = matchExistingChapterByTitle(cleanTitle, liveChapters);
+          if (existing) return existing.id;
+          if (!allowAutoCreateChapters) return null;
           const createdChapter = await repo.createChapter({
             course_id: selectedCourseId,
             title: cleanTitle,
           });
-          chapterIdByTitle.set(key, createdChapter.id);
+          liveChapters.push({ id: createdChapter.id, title: createdChapter.title });
           createdChaptersCount += 1;
           return createdChapter.id;
         };
@@ -1079,6 +1097,37 @@ export function JsonDraftReviewer({
                 );
               })
             )}
+          </div>
+        )}
+
+        {/* Opt-in banner when AI suggested chapter_title values that don't match existing chapters */}
+        {pendingNewChapterTitles.length > 0 && (
+          <div className="rounded-2xl border border-amber-300/80 bg-amber-50/80 p-3.5 text-sm text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/35 dark:text-amber-100">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold sm:text-sm">
+                  Phát hiện {pendingNewChapterTitles.length} tên chương/chủ đề chưa khớp chương hiện có:
+                </p>
+                <p className="text-xs text-amber-900/90 dark:text-amber-200/90">
+                  {pendingNewChapterTitles.slice(0, 5).join(" · ")}
+                  {pendingNewChapterTitles.length > 5
+                    ? ` · +${pendingNewChapterTitles.length - 5} khác`
+                    : ""}
+                </p>
+                <label className="flex cursor-pointer items-center gap-2 pt-0.5 text-xs font-medium">
+                  <input
+                    type="checkbox"
+                    checked={allowAutoCreateChapters}
+                    onChange={(e) => setAllowAutoCreateChapters(e.target.checked)}
+                    className="h-4 w-4 rounded border-amber-500 accent-primary"
+                  />
+                  <span>
+                    Tự tạo {pendingNewChapterTitles.length} chương mới trên (bỏ chọn để lưu câu hỏi vào chung môn, không tạo thêm chương)
+                  </span>
+                </label>
+              </div>
+            </div>
           </div>
         )}
 

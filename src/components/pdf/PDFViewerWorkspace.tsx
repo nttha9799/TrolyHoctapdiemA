@@ -7,6 +7,8 @@ import "react-pdf/dist/Page/TextLayer.css";
 import {
   BookOpen,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cloud,
   Crop,
   Eraser,
@@ -20,6 +22,7 @@ import {
   Lock,
   MapPin,
   Moon,
+  MoreHorizontal,
   MousePointer,
   PenTool,
   Plus,
@@ -38,6 +41,7 @@ import {
 import { toast } from "sonner";
 import {
   PdfInkOverlay,
+  resolvePdfInkShortcut,
   type PdfInkOverlayTool,
   type PdfInkSizePreset,
 } from "@/components/pdf/PdfInkOverlay";
@@ -374,6 +378,9 @@ export function PDFViewerWorkspace({
     typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)").matches)
   );
   const [inkScrollLocked, setInkScrollLocked] = useState<boolean>(false);
+  const [desktopInkCollapsed, setDesktopInkCollapsed] = useState<boolean>(false);
+  const [desktopInkPopover, setDesktopInkPopover] = useState<"style" | "more" | null>(null);
+  const desktopInkDockRef = useRef<HTMLDivElement | null>(null);
   const [mountedPages, setMountedPages] = useState<Set<number>>(() => new Set([1, 2, 3]));
   const [documentLoadedNonce, setDocumentLoadedNonce] = useState<number>(0);
   const [pdfNightMode, setPdfNightMode] = useState<boolean>(false);
@@ -480,25 +487,22 @@ export function PDFViewerWorkspace({
   }, [assistiveOpen]);
 
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      if (assistiveOpen) {
-        e.preventDefault();
-        setAssistiveOpen(false);
-        return;
-      }
-      const target = e.target as HTMLElement | null;
-      const tag = target?.tagName?.toLowerCase();
-      if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
-        return;
-      }
-      if (mode !== "read") {
-        setMode("read");
-      }
+    if (mode !== "ink") {
+      setDesktopInkPopover(null);
+    }
+  }, [mode]);
+
+  useEffect(() => {
+    if (!desktopInkPopover) return;
+    const handleOutside = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (target && desktopInkDockRef.current?.contains(target)) return;
+      setDesktopInkPopover(null);
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [assistiveOpen, mode]);
+    window.addEventListener("pointerdown", handleOutside);
+    return () => window.removeEventListener("pointerdown", handleOutside);
+  }, [desktopInkPopover]);
+
   const [inkSaveState, setInkSaveState] = useState<"idle" | "saving" | "saved">("saved");
   const inkSaveTimerRef = useRef<number | null>(null);
   const dirtyInkRef = useRef<{
@@ -907,21 +911,70 @@ export function PDFViewerWorkspace({
     [doc.id, pageNumber, pageInkAnnotation?.id, inkStrokes, persistInkNow]
   );
 
-  const handleInkUndo = () => {
+  const handleInkUndo = useCallback(() => {
     if (inkUndoStack.length === 0) return;
     const prevStrokes = inkUndoStack[inkUndoStack.length - 1];
     setInkUndoStack((prev) => prev.slice(0, -1));
     setInkRedoStack((prev) => [...prev.slice(-29), inkStrokes]);
     scheduleInkChange(prevStrokes, false);
-  };
+  }, [inkUndoStack, inkStrokes, scheduleInkChange]);
 
-  const handleInkRedo = () => {
+  const handleInkRedo = useCallback(() => {
     if (inkRedoStack.length === 0) return;
     const nextStrokes = inkRedoStack[inkRedoStack.length - 1];
     setInkRedoStack((prev) => prev.slice(0, -1));
     setInkUndoStack((prev) => [...prev.slice(-29), inkStrokes]);
     scheduleInkChange(nextStrokes, false);
-  };
+  }, [inkRedoStack, inkStrokes, scheduleInkChange]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (desktopInkPopover !== null) {
+          e.preventDefault();
+          setDesktopInkPopover(null);
+          return;
+        }
+        if (assistiveOpen) {
+          e.preventDefault();
+          setAssistiveOpen(false);
+          return;
+        }
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName?.toLowerCase();
+        if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
+          return;
+        }
+        if (mode !== "read") {
+          setMode("read");
+        }
+        return;
+      }
+
+      if (mode !== "ink") return;
+      const action = resolvePdfInkShortcut(e);
+      if (!action) return;
+      const target = (e.target as HTMLElement | null) ?? (document.activeElement as HTMLElement | null);
+      const tag = target?.tagName?.toLowerCase();
+      if (
+        tag === "input" ||
+        tag === "textarea" ||
+        tag === "select" ||
+        target?.isContentEditable ||
+        Boolean(target?.closest?.(".excalidraw, [contenteditable='true'], input, textarea, select"))
+      ) {
+        return;
+      }
+      e.preventDefault();
+      if (action === "undo") {
+        handleInkUndo();
+      } else {
+        handleInkRedo();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [assistiveOpen, desktopInkPopover, mode, handleInkUndo, handleInkRedo]);
 
   const handleClearPageInk = () => {
     if (inkStrokes.length === 0) return;
@@ -1589,7 +1642,7 @@ export function PDFViewerWorkspace({
     <section
       aria-label="Trình xem tài liệu PDF"
       className={cn(
-        "flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm",
+        "relative flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm",
         className
       )}
     >
@@ -1875,175 +1928,6 @@ export function PDFViewerWorkspace({
             )}
           </div>
         </div>
-
-        {/* Ink Toolbar (Desktop >= 1024px when mode === "ink"; Mobile/Tablet uses AssistiveTouch) */}
-        {mode === "ink" && (
-          <div
-            role="toolbar"
-            aria-label="Công cụ viết tay"
-            className="hidden flex-nowrap items-center justify-between gap-2 overflow-x-auto rounded-xl border border-primary/25 bg-primary/5 px-2.5 py-2 lg:flex lg:flex-wrap"
-          >
-            <div className="flex shrink-0 items-center gap-1.5">
-              {/* Tool selector */}
-              <Button
-                type="button"
-                size="sm"
-                variant={inkTool === "pen" ? "default" : "outline"}
-                onClick={() => setInkTool("pen")}
-                className="min-h-[38px] shrink-0 px-2.5 text-xs"
-              >
-                <PenTool className="h-3.5 w-3.5" />
-                Bút viết
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={inkTool === "highlighter" ? "default" : "outline"}
-                onClick={() => setInkTool("highlighter")}
-                className="min-h-[38px] shrink-0 px-2.5 text-xs"
-              >
-                <Highlighter className="h-3.5 w-3.5" />
-                Dạ quang
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={inkTool === "eraser" ? "destructive" : "outline"}
-                onClick={() => setInkTool("eraser")}
-                className="min-h-[38px] shrink-0 px-2.5 text-xs"
-              >
-                <Eraser className="h-3.5 w-3.5" />
-                Tẩy nét
-              </Button>
-
-              {/* 5 Ink Colors */}
-              {inkTool !== "eraser" && (
-                <div className="mx-1 flex shrink-0 items-center gap-1.5 border-l border-border/70 pl-2">
-                  {INK_COLOR_PRESETS.map((preset) => {
-                    const activeSwatch = inkColor === preset.hex;
-                    return (
-                      <button
-                        key={preset.hex}
-                        type="button"
-                        aria-label={`Màu ${preset.label}`}
-                        title={preset.label}
-                        onClick={() => setInkColor(preset.hex)}
-                        className={cn(
-                          "h-8 w-8 shrink-0 rounded-full border-2 transition-transform",
-                          preset.swatchClass,
-                          activeSwatch
-                            ? "scale-110 ring-2 ring-primary ring-offset-1"
-                            : "opacity-85 hover:scale-105"
-                        )}
-                      />
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* 3 Stroke Sizes */}
-              {inkTool !== "eraser" && (
-                <div className="flex shrink-0 items-center gap-1 border-l border-border/70 pl-2">
-                  {INK_SIZE_LABELS.map((sz) => (
-                    <button
-                      key={sz.id}
-                      type="button"
-                      onClick={() => setInkSize(sz.id)}
-                      className={cn(
-                        "min-h-[36px] shrink-0 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors",
-                        inkSize === sz.id
-                          ? "border-primary bg-primary text-primary-foreground"
-                          : "border-border bg-card text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      {sz.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="flex shrink-0 items-center gap-1.5">
-              <button
-                type="button"
-                aria-pressed={inkScrollLocked}
-                onClick={() => setInkScrollLocked((prev) => !prev)}
-                title={
-                  inkScrollLocked
-                    ? "Mở khóa cuộn trang"
-                    : "Khóa cứng khung chống tì đè vuốt cuộn khi vẽ"
-                }
-                className={cn(
-                  "inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors",
-                  inkScrollLocked
-                    ? "border-primary bg-primary text-primary-foreground shadow-xs"
-                    : "border-border bg-card text-muted-foreground hover:text-foreground"
-                )}
-              >
-                {inkScrollLocked ? (
-                  <Lock className="h-3.5 w-3.5" />
-                ) : (
-                  <Unlock className="h-3.5 w-3.5" />
-                )}
-                <span className="whitespace-nowrap">
-                  {inkScrollLocked ? "Đã khóa cuộn" : "Khóa cuộn"}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                aria-pressed={pencilOnly}
-                onClick={() => setPencilOnly((prev) => !prev)}
-                title="Bật để chỉ viết bằng bút cảm ứng và cuộn trang bằng ngón tay"
-                className={cn(
-                  "min-h-[36px] shrink-0 whitespace-nowrap rounded-lg border px-2.5 text-xs font-semibold transition-colors",
-                  pencilOnly
-                    ? "border-primary bg-primary/15 text-primary"
-                    : "border-border bg-card text-muted-foreground hover:text-foreground"
-                )}
-              >
-                {pencilOnly ? "Chỉ nhận bút ✓" : "Bút & cảm ứng"}
-              </button>
-
-              <Button
-                type="button"
-                size="icon"
-                variant="outline"
-                aria-label="Hoàn tác nét viết"
-                disabled={inkUndoStack.length === 0}
-                onClick={handleInkUndo}
-                className="h-9 w-9"
-              >
-                <Undo2 className="h-3.5 w-3.5" />
-              </Button>
-              <Button
-                type="button"
-                size="icon"
-                variant="outline"
-                aria-label="Làm lại nét viết"
-                disabled={inkRedoStack.length === 0}
-                onClick={handleInkRedo}
-                className="h-9 w-9"
-              >
-                <Redo2 className="h-3.5 w-3.5" />
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={inkStrokes.length === 0}
-                onClick={handleClearPageInk}
-                className="h-9 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-              >
-                Xóa trang
-              </Button>
-
-              <span className="font-mono text-xs text-muted-foreground">
-                {inkSaveState === "saving" ? "Đang lưu..." : "Đã lưu nét"}
-              </span>
-            </div>
-          </div>
-        )}
 
         {/* Highlight Color Picker Sub-bar (Desktop >= 1024px in Highlight mode; Mobile/Tablet uses AssistiveTouch) */}
         {mode === "highlight" && (
@@ -2989,6 +2873,326 @@ export function PDFViewerWorkspace({
               <X className="h-4 w-4" />
             </Button>
           </div>
+        </div>
+      )}
+
+      {/* Desktop Floating Ink Pill Toolbar (>= 1024px when mode === "ink") */}
+      {mode === "ink" && (
+        <div
+          ref={desktopInkDockRef}
+          data-testid="desktop-ink-floating-pill"
+          className={cn(
+            "absolute bottom-3 z-30 hidden lg:flex",
+            desktopInkCollapsed ? "right-3" : "left-1/2 -translate-x-1/2"
+          )}
+        >
+          {desktopInkCollapsed ? (
+            <button
+              type="button"
+              onClick={() => setDesktopInkCollapsed(false)}
+              aria-label="Mở thanh công cụ viết tay"
+              title="Mở thanh công cụ viết tay"
+              className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-card/95 px-3 py-1.5 text-xs font-semibold text-foreground shadow-lg backdrop-blur-md transition-colors hover:border-primary hover:bg-card"
+            >
+              {inkTool !== "eraser" && (
+                <span
+                  aria-hidden="true"
+                  style={{ backgroundColor: inkColor }}
+                  className="h-3 w-3 rounded-full border border-black/15"
+                />
+              )}
+              {inkTool === "pen" ? (
+                <PenTool className="h-3.5 w-3.5 text-primary" />
+              ) : inkTool === "highlighter" ? (
+                <Highlighter className="h-3.5 w-3.5 text-primary" />
+              ) : (
+                <Eraser className="h-3.5 w-3.5 text-destructive" />
+              )}
+              <ChevronUp className="h-3.5 w-3.5 text-muted-foreground" />
+            </button>
+          ) : (
+            <div
+              role="toolbar"
+              aria-label="Công cụ viết tay"
+              className="relative flex items-center gap-1 rounded-2xl border border-border/90 bg-card/95 px-2 py-1.5 shadow-xl backdrop-blur-md"
+            >
+              <button
+                type="button"
+                aria-label="Bút viết"
+                aria-pressed={inkTool === "pen"}
+                title="Bút viết"
+                onClick={() => setInkTool("pen")}
+                className={cn(
+                  "inline-flex h-8 w-8 items-center justify-center rounded-xl transition-colors",
+                  inkTool === "pen"
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                )}
+              >
+                <PenTool className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Dạ quang"
+                aria-pressed={inkTool === "highlighter"}
+                title="Dạ quang"
+                onClick={() => setInkTool("highlighter")}
+                className={cn(
+                  "inline-flex h-8 w-8 items-center justify-center rounded-xl transition-colors",
+                  inkTool === "highlighter"
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                )}
+              >
+                <Highlighter className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Tẩy nét"
+                aria-pressed={inkTool === "eraser"}
+                title="Tẩy nét"
+                onClick={() => {
+                  setInkTool("eraser");
+                  if (desktopInkPopover === "style") {
+                    setDesktopInkPopover(null);
+                  }
+                }}
+                className={cn(
+                  "inline-flex h-8 w-8 items-center justify-center rounded-xl transition-colors",
+                  inkTool === "eraser"
+                    ? "bg-destructive text-destructive-foreground shadow-xs"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                )}
+              >
+                <Eraser className="h-4 w-4" />
+              </button>
+
+              <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border/80" />
+
+              {inkTool !== "eraser" && (
+                <div className="relative">
+                  <button
+                    type="button"
+                    aria-expanded={desktopInkPopover === "style"}
+                    aria-label="Chọn màu và cỡ nét"
+                    title="Màu & cỡ nét"
+                    onClick={() =>
+                      setDesktopInkPopover((prev) => (prev === "style" ? null : "style"))
+                    }
+                    className={cn(
+                      "inline-flex h-8 items-center gap-1.5 rounded-xl border px-2 text-xs font-semibold transition-colors",
+                      desktopInkPopover === "style"
+                        ? "border-primary bg-primary/10 text-foreground"
+                        : "border-border bg-background/80 text-foreground hover:bg-muted"
+                    )}
+                  >
+                    <span
+                      aria-hidden="true"
+                      style={{ backgroundColor: inkColor }}
+                      className="h-3.5 w-3.5 shrink-0 rounded-full border border-black/15"
+                    />
+                    <span className="whitespace-nowrap">
+                      {INK_SIZE_LABELS.find((sz) => sz.id === inkSize)?.label ?? "Vừa"}
+                    </span>
+                    <ChevronDown
+                      className={cn(
+                        "h-3 w-3 text-muted-foreground transition-transform",
+                        desktopInkPopover === "style" && "rotate-180"
+                      )}
+                    />
+                  </button>
+
+                  {desktopInkPopover === "style" && (
+                    <div
+                      role="dialog"
+                      aria-label="Chọn màu và cỡ nét"
+                      className="absolute bottom-full left-1/2 z-40 mb-2 w-56 -translate-x-1/2 space-y-2.5 rounded-2xl border border-border bg-popover/95 p-2.5 shadow-2xl backdrop-blur-md"
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        {INK_COLOR_PRESETS.map((preset) => {
+                          const activeSwatch = inkColor === preset.hex;
+                          return (
+                            <button
+                              key={preset.hex}
+                              type="button"
+                              aria-label={`Màu ${preset.label}`}
+                              title={preset.label}
+                              onClick={() => {
+                                setInkColor(preset.hex);
+                                setDesktopInkPopover(null);
+                              }}
+                              className={cn(
+                                "h-7 w-7 shrink-0 rounded-full border-2 transition-transform",
+                                preset.swatchClass,
+                                activeSwatch
+                                  ? "scale-110 ring-2 ring-primary ring-offset-1"
+                                  : "opacity-85 hover:scale-105"
+                              )}
+                            />
+                          );
+                        })}
+                      </div>
+                      <div className="grid grid-cols-3 gap-1">
+                        {INK_SIZE_LABELS.map((sz) => (
+                          <button
+                            key={sz.id}
+                            type="button"
+                            onClick={() => {
+                              setInkSize(sz.id);
+                              setDesktopInkPopover(null);
+                            }}
+                            className={cn(
+                              "min-h-[32px] rounded-lg border px-2 py-1 text-xs font-semibold transition-colors",
+                              inkSize === sz.id
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-border bg-card text-muted-foreground hover:text-foreground"
+                            )}
+                          >
+                            {sz.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="button"
+                aria-label="Hoàn tác nét viết"
+                title="Hoàn tác nét viết (Ctrl+Z)"
+                disabled={inkUndoStack.length === 0}
+                onClick={handleInkUndo}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-foreground transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-40"
+              >
+                <Undo2 className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Làm lại nét viết"
+                title="Làm lại nét viết (Ctrl+Y)"
+                disabled={inkRedoStack.length === 0}
+                onClick={handleInkRedo}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-foreground transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-40"
+              >
+                <Redo2 className="h-4 w-4" />
+              </button>
+
+              <div className="relative">
+                <button
+                  type="button"
+                  aria-expanded={desktopInkPopover === "more"}
+                  aria-label="Tùy chọn viết tay khác"
+                  title="Tùy chọn thêm"
+                  onClick={() =>
+                    setDesktopInkPopover((prev) => (prev === "more" ? null : "more"))
+                  }
+                  className={cn(
+                    "inline-flex h-8 w-8 items-center justify-center rounded-xl transition-colors",
+                    desktopInkPopover === "more"
+                      ? "bg-primary/10 text-primary"
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                  )}
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </button>
+
+                {desktopInkPopover === "more" && (
+                  <div
+                    role="menu"
+                    aria-label="Tùy chọn viết tay khác"
+                    className="absolute bottom-full right-0 z-40 mb-2 w-56 space-y-1 rounded-2xl border border-border bg-popover/95 p-1.5 shadow-2xl backdrop-blur-md"
+                  >
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={inkScrollLocked}
+                      onClick={() => {
+                        setInkScrollLocked((prev) => !prev);
+                        setDesktopInkPopover(null);
+                      }}
+                      className="flex min-h-[36px] w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-foreground hover:bg-muted"
+                    >
+                      <span className="flex items-center gap-2">
+                        {inkScrollLocked ? (
+                          <Lock className="h-3.5 w-3.5 text-primary" />
+                        ) : (
+                          <Unlock className="h-3.5 w-3.5 text-muted-foreground" />
+                        )}
+                        Khóa cuộn
+                      </span>
+                      <span className="text-xs font-bold text-primary">
+                        {inkScrollLocked ? "BẬT" : "TẮT"}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={pencilOnly}
+                      onClick={() => {
+                        setPencilOnly((prev) => !prev);
+                        setDesktopInkPopover(null);
+                      }}
+                      className="flex min-h-[36px] w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-foreground hover:bg-muted"
+                    >
+                      <span className="flex items-center gap-2">
+                        <PenTool className="h-3.5 w-3.5 text-muted-foreground" />
+                        Chỉ nhận bút
+                      </span>
+                      <span className="text-xs font-bold text-primary">
+                        {pencilOnly ? "BẬT" : "TẮT"}
+                      </span>
+                    </button>
+
+                    <div className="my-1 border-t border-border" />
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={inkStrokes.length === 0}
+                      onClick={() => {
+                        handleClearPageInk();
+                        setDesktopInkPopover(null);
+                      }}
+                      className="flex min-h-[36px] w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-semibold text-destructive hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-40"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Xóa nét trang {pageNumber}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {inkSaveState === "saving" ? (
+                <Loader2
+                  className="mx-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground"
+                  aria-label="Đang lưu nét"
+                />
+              ) : (
+                <span
+                  title="Đã lưu nét"
+                  aria-label="Đã lưu nét"
+                  className="mx-0.5 inline-flex shrink-0 items-center"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                </span>
+              )}
+
+              <button
+                type="button"
+                aria-label="Thu gọn thanh viết tay"
+                title="Thu gọn thanh viết tay"
+                onClick={() => {
+                  setDesktopInkPopover(null);
+                  setDesktopInkCollapsed(true);
+                }}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <ChevronDown className="h-4 w-4" />
+              </button>
+            </div>
+          )}
         </div>
       )}
 

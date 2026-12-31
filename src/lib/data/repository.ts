@@ -595,6 +595,7 @@ export interface StudyOSRepository {
       content_text: string;
     }
   ): Promise<{ note: Note; syncState: SyncState }>;
+  updateNoteChapter(noteId: string, chapterId: string | null): Promise<Note>;
   deleteNote(id: string): Promise<void>;
   listCanvasBoards(courseId: string, chapterId: string | null): Promise<CanvasBoard[]>;
   createCanvasBoard(input: {

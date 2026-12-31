@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   BookOpen,
+  Check,
   ChevronDown,
   ChevronRight,
   Download,
@@ -31,6 +32,7 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  StickyNote,
   Trash2,
   Video,
   X,
@@ -76,15 +78,30 @@ import { cn, formatBytes } from "@/lib/utils";
 import type {
   Chapter,
   DocumentFolder,
+  Note,
   StudyDocument,
 } from "@/types/database";
 
-const FILTER_OPTIONS: Array<{ value: DocumentFilterGroup; label: string }> = [
+type ExplorerFilterGroup = DocumentFilterGroup | "note";
+type ExplorerViewMode = "tree" | "list" | "chapter";
+
+const FILTER_OPTIONS: Array<{ value: ExplorerFilterGroup; label: string }> = [
   { value: "all", label: "Tất cả" },
   { value: "pdf", label: "PDF" },
   { value: "office", label: "Office" },
   { value: "media", label: "Media" },
   { value: "link", label: "Link" },
+  { value: "note", label: "Ghi chú" },
+];
+
+const VIEW_MODE_OPTIONS: Array<{
+  value: ExplorerViewMode;
+  label: string;
+  Icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { value: "tree", label: "Cây thư mục", Icon: FolderTree },
+  { value: "list", label: "Danh sách", Icon: List },
+  { value: "chapter", label: "Theo chương", Icon: BookOpen },
 ];
 
 function MaterialIcon({ doc }: { doc: StudyDocument }) {
@@ -196,6 +213,7 @@ export interface CourseMaterialsExplorerProps {
   folders: DocumentFolder[];
   groupedDocuments: GroupedCourseDocument[];
   trashedDocuments?: StudyDocument[];
+  notes?: Note[];
   isCloudMode?: boolean;
   chapters: Chapter[];
   fallbackWorkspaceChapterId: string;
@@ -212,6 +230,7 @@ export function CourseMaterialsExplorer({
   folders,
   groupedDocuments,
   trashedDocuments = [],
+  notes = [],
   isCloudMode = false,
   chapters,
   fallbackWorkspaceChapterId,
@@ -222,11 +241,14 @@ export function CourseMaterialsExplorer({
   onDeleteGroup,
   onMutated,
 }: CourseMaterialsExplorerProps) {
-  const [viewMode, setViewMode] = useState<"list" | "tree">("tree");
+  const [viewMode, setViewMode] = useState<ExplorerViewMode>("tree");
+  const [viewMenuOpen, setViewMenuOpen] = useState(false);
+  const viewMenuRef = useRef<HTMLDivElement | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [filterGroup, setFilterGroup] = useState<DocumentFilterGroup>("all");
+  const [filterGroup, setFilterGroup] = useState<ExplorerFilterGroup>("all");
   const [selectedFolderFilter, setSelectedFolderFilter] = useState<string>("all");
   const [expandedFolderIds, setExpandedFolderIds] = useState<Record<string, boolean>>({});
+  const [expandedChapterIds, setExpandedChapterIds] = useState<Record<string, boolean>>({});
   const [openMenuKey, setOpenMenuKey] = useState<string | null>(null);
 
   // Folder Create / Rename modal
@@ -246,9 +268,10 @@ export function CourseMaterialsExplorer({
   const [deleteFolderTarget, setDeleteFolderTarget] = useState<DocumentFolder | null>(null);
   const [deletingFolder, setDeletingFolder] = useState(false);
 
-  // Reassign Chapter modal
+  // Reassign Chapter modal (document or note)
   const [reassignChapterGroup, setReassignChapterGroup] =
     useState<GroupedCourseDocument | null>(null);
+  const [reassignChapterNote, setReassignChapterNote] = useState<Note | null>(null);
   const [reassignChapterId, setReassignChapterId] = useState<string>("");
   const [savingChapterReassign, setSavingChapterReassign] = useState(false);
 
@@ -277,12 +300,48 @@ export function CourseMaterialsExplorer({
     };
   }, [openMenuKey]);
 
+  // Close view mode switcher popover on outside click or Escape
+  useEffect(() => {
+    if (!viewMenuOpen) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (target && viewMenuRef.current?.contains(target)) return;
+      setViewMenuOpen(false);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setViewMenuOpen(false);
+    };
+    window.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [viewMenuOpen]);
+
   const chapterMap = useMemo(
     () => new Map(chapters.map((c, idx) => [c.id, `Chương ${idx + 1}`])),
     [chapters]
   );
 
+  const chapterFullTitleMap = useMemo(
+    () =>
+      new Map(
+        chapters.map((c, idx) => [
+          c.id,
+          /^chương\s+\d+/i.test(c.title.trim()) ? c.title.trim() : `Chương ${idx + 1}: ${c.title}`,
+        ])
+      ),
+    [chapters]
+  );
+
+  const chapterOrderMap = useMemo(
+    () => new Map(chapters.map((c, idx) => [c.id, idx])),
+    [chapters]
+  );
+
   const filteredGroups = useMemo(() => {
+    if (filterGroup === "note") return [];
     return groupedDocuments.filter((group) => {
       if (!matchesDocumentFilter(group, filterGroup, searchQuery)) {
         return false;
@@ -295,6 +354,30 @@ export function CourseMaterialsExplorer({
       return true;
     });
   }, [groupedDocuments, filterGroup, searchQuery, viewMode, selectedFolderFilter]);
+
+  const filteredNotes = useMemo(() => {
+    if (filterGroup !== "all" && filterGroup !== "note") return [];
+    const q = searchQuery.trim().toLowerCase();
+    return notes
+      .filter((note) => {
+        if (!q) return true;
+        const chTitle = note.chapter_id
+          ? (chapterFullTitleMap.get(note.chapter_id) ?? "").toLowerCase()
+          : "goc hoc chung chung";
+        return (
+          note.title.toLowerCase().includes(q) ||
+          (note.content_text ?? "").toLowerCase().includes(q) ||
+          chTitle.includes(q)
+        );
+      })
+      .slice()
+      .sort((a, b) => {
+        const orderA = a.chapter_id ? (chapterOrderMap.get(a.chapter_id) ?? 9999) : 10000;
+        const orderB = b.chapter_id ? (chapterOrderMap.get(b.chapter_id) ?? 9999) : 10000;
+        if (orderA !== orderB) return orderA - orderB;
+        return b.updated_at.localeCompare(a.updated_at);
+      });
+  }, [notes, filterGroup, searchQuery, chapterFullTitleMap, chapterOrderMap]);
 
   const foldersByParent = useMemo(() => {
     const map = new Map<string, DocumentFolder[]>();
@@ -444,20 +527,26 @@ export function CourseMaterialsExplorer({
   };
 
   const handleConfirmReassignChapter = async () => {
-    if (!reassignChapterGroup || savingChapterReassign) return;
+    if ((!reassignChapterGroup && !reassignChapterNote) || savingChapterReassign) return;
     setSavingChapterReassign(true);
     try {
       const repo = await resolveClientRepository();
       const targetChapterId = reassignChapterId || null;
-      const allDocs = [reassignChapterGroup.primary, ...reassignChapterGroup.companions];
-      for (const doc of allDocs) {
-        await repo.updateDocument(doc.id, { chapter_id: targetChapterId });
+      if (reassignChapterNote) {
+        await repo.updateNoteChapter(reassignChapterNote.id, targetChapterId);
+        toast.success(`Đã cập nhật chương học cho ghi chú "${reassignChapterNote.title}".`);
+        setReassignChapterNote(null);
+      } else if (reassignChapterGroup) {
+        const allDocs = [reassignChapterGroup.primary, ...reassignChapterGroup.companions];
+        for (const doc of allDocs) {
+          await repo.updateDocument(doc.id, { chapter_id: targetChapterId });
+        }
+        toast.success("Đã cập nhật chương học cho tài liệu.");
+        setReassignChapterGroup(null);
       }
-      toast.success("Đã cập nhật chương học cho tài liệu.");
-      setReassignChapterGroup(null);
       onMutated();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Không thể đổi chương cho tài liệu.");
+      toast.error(err instanceof Error ? err.message : "Không thể đổi chương học.");
     } finally {
       setSavingChapterReassign(false);
     }
@@ -967,8 +1056,258 @@ export function CourseMaterialsExplorer({
     );
   };
 
+  const renderNoteRow = (note: Note, showChapterBadge: boolean) => {
+    const targetChapterId = note.chapter_id ?? "general";
+    const workspaceHref = `/courses/${courseId}/workspace/${targetChapterId}?tab=note&note=${note.id}`;
+    const chapterLabel = note.chapter_id
+      ? (chapterMap.get(note.chapter_id) ?? "Chương")
+      : "Chung";
+    const preview = (note.content_text ?? "").replace(/\s+/g, " ").trim().slice(0, 72);
+    const menuId = `note:${note.id}`;
+    const menuOpen = openMenuKey === menuId;
+
+    return (
+      <div
+        key={`note-${note.id}`}
+        className={cn(
+          "relative flex items-center gap-2.5 rounded-xl border border-border/85 bg-background/60 px-2.5 py-2 transition-colors hover:border-primary/40 hover:bg-card",
+          menuOpen && "z-20 border-primary/50 bg-card"
+        )}
+      >
+        <Link
+          href={workspaceHref}
+          className="flex min-w-0 flex-1 items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
+        >
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-300 bg-amber-50 text-amber-600 dark:border-amber-800/80 dark:bg-amber-950/60 dark:text-amber-300">
+            <StickyNote className="h-4 w-4" />
+          </span>
+
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold text-foreground">
+              {note.title}
+            </p>
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+              <span className="inline-flex items-center rounded-md border border-amber-200 bg-amber-50/80 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300">
+                Ghi chú
+              </span>
+              {showChapterBadge && (
+                <span className="inline-flex items-center rounded-md border border-border bg-muted/60 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                  {chapterLabel}
+                </span>
+              )}
+              {preview && <span className="truncate max-w-[240px]">{preview}</span>}
+            </div>
+          </div>
+        </Link>
+
+        <div className="relative shrink-0" data-material-menu>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={`Tùy chọn cho ghi chú ${note.title}`}
+            aria-expanded={menuOpen}
+            onClick={() => setOpenMenuKey((prev) => (prev === menuId ? null : menuId))}
+            className="h-8 w-8 text-muted-foreground hover:text-foreground"
+          >
+            <MoreHorizontal className="h-4 w-4" />
+          </Button>
+
+          {menuOpen && (
+            <div
+              role="menu"
+              className="absolute right-0 top-full z-30 mt-1 w-48 space-y-0.5 rounded-xl border border-border bg-popover p-1 text-xs shadow-xl"
+            >
+              <Link
+                href={workspaceHref}
+                onClick={() => setOpenMenuKey(null)}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-foreground hover:bg-muted"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                Mở trong Workspace
+              </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenuKey(null);
+                  setReassignChapterGroup(null);
+                  setReassignChapterId(note.chapter_id ?? "");
+                  setReassignChapterNote(note);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-foreground hover:bg-muted"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                Đổi chương học
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const renderVirtualNotesFolder = () => {
+    const isExpanded =
+      filterGroup === "note" ||
+      (searchQuery.trim().length > 0 && filteredNotes.length > 0) ||
+      Boolean(expandedFolderIds["virtual:notes"]);
+
+    return (
+      <div key="virtual:notes" className="space-y-1.5">
+        <div className="relative flex items-center gap-2 rounded-xl border border-amber-200/80 bg-amber-50/45 px-2.5 py-2 transition-colors hover:border-amber-300 dark:border-amber-900/60 dark:bg-amber-950/20">
+          <button
+            type="button"
+            onClick={() =>
+              setExpandedFolderIds((prev) => ({
+                ...prev,
+                "virtual:notes": !isExpanded,
+              }))
+            }
+            aria-expanded={isExpanded}
+            className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {isExpanded ? (
+              <ChevronDown className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            ) : (
+              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+            )}
+            <StickyNote className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span className="truncate font-heading text-sm font-semibold text-foreground">
+              Ghi chú của môn
+            </span>
+            <span className="ml-1 shrink-0 rounded-full bg-background/80 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-muted-foreground tabular-nums">
+              {filteredNotes.length}
+            </span>
+          </button>
+        </div>
+
+        {isExpanded && (
+          <div className="space-y-1.5 border-l-2 border-amber-200/80 pl-3 dark:border-amber-900/60 sm:pl-4">
+            {filteredNotes.length === 0 ? (
+              <p className="py-1.5 pl-1 text-xs text-muted-foreground">
+                Chưa có ghi chú phù hợp.
+              </p>
+            ) : (
+              filteredNotes.map((note) => renderNoteRow(note, true))
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderChapterView = () => {
+    const groupsByChapter = new Map<string, GroupedCourseDocument[]>();
+    const notesByChapter = new Map<string, Note[]>();
+
+    for (const g of filteredGroups) {
+      const key = g.primary.chapter_id ?? "unassigned";
+      const list = groupsByChapter.get(key) ?? [];
+      list.push(g);
+      groupsByChapter.set(key, list);
+    }
+    for (const n of filteredNotes) {
+      const key = n.chapter_id ?? "unassigned";
+      const list = notesByChapter.get(key) ?? [];
+      list.push(n);
+      notesByChapter.set(key, list);
+    }
+
+    const sections: Array<{
+      id: string;
+      title: string;
+      docs: GroupedCourseDocument[];
+      notes: Note[];
+    }> = chapters.map((ch, idx) => ({
+      id: ch.id,
+      title: /^chương\s+\d+/i.test(ch.title.trim())
+        ? ch.title.trim()
+        : `Chương ${idx + 1}: ${ch.title}`,
+      docs: groupsByChapter.get(ch.id) ?? [],
+      notes: notesByChapter.get(ch.id) ?? [],
+    }));
+
+    const unassignedDocs = groupsByChapter.get("unassigned") ?? [];
+    const unassignedNotes = notesByChapter.get("unassigned") ?? [];
+    if (unassignedDocs.length > 0 || unassignedNotes.length > 0) {
+      sections.push({
+        id: "unassigned",
+        title: "Chung cả môn (chưa gắn chương)",
+        docs: unassignedDocs,
+        notes: unassignedNotes,
+      });
+    }
+
+    const visibleSections = hasActiveSearchOrTypeFilter
+      ? sections.filter((s) => s.docs.length > 0 || s.notes.length > 0)
+      : sections;
+
+    if (visibleSections.length === 0) {
+      return (
+        <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+          Không có tài liệu hoặc ghi chú nào khớp bộ lọc.
+        </p>
+      );
+    }
+
+    return (
+      <div className="space-y-2.5">
+        {visibleSections.map((sec) => {
+          const isExpanded = expandedChapterIds[sec.id] ?? true;
+          return (
+            <div key={sec.id} className="space-y-1.5">
+              <button
+                type="button"
+                aria-expanded={isExpanded}
+                onClick={() =>
+                  setExpandedChapterIds((prev) => ({
+                    ...prev,
+                    [sec.id]: !isExpanded,
+                  }))
+                }
+                className="flex w-full items-center justify-between gap-2 rounded-xl border border-border/80 bg-secondary/35 px-3 py-2 text-left transition-colors hover:border-primary/40 hover:bg-secondary/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  {isExpanded ? (
+                    <ChevronDown className="h-4 w-4 shrink-0 text-primary" />
+                  ) : (
+                    <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  )}
+                  <BookOpen className="h-4 w-4 shrink-0 text-primary" />
+                  <span className="truncate font-heading text-sm font-bold text-foreground">
+                    {sec.title}
+                  </span>
+                </span>
+                <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+                  {sec.docs.length} tài liệu · {sec.notes.length} ghi chú
+                </span>
+              </button>
+
+              {isExpanded && (
+                <div className="space-y-1.5 border-l-2 border-border/70 pl-3 sm:pl-4">
+                  {sec.docs.length === 0 && sec.notes.length === 0 ? (
+                    <p className="py-1.5 pl-1 text-xs text-muted-foreground">
+                      Chương này chưa có tài liệu hoặc ghi chú nào.
+                    </p>
+                  ) : (
+                    <>
+                      {sec.docs.map((g) => renderDocumentRow(g, false))}
+                      {sec.notes.map((n) => renderNoteRow(n, false))}
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
   const rootFolders = foldersByParent.get("root") ?? [];
   const rootDocuments = groupsByFolder.get("root") ?? [];
+  const ActiveViewIcon =
+    VIEW_MODE_OPTIONS.find((opt) => opt.value === viewMode)?.Icon ?? FolderTree;
 
   return (
     <div>
@@ -978,7 +1317,12 @@ export function CourseMaterialsExplorer({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
               <FileText className="h-5 w-5 text-primary" />
-              Tài liệu ({groupedDocuments.length})
+              <span>Tài liệu ({groupedDocuments.length})</span>
+              {notes.length > 0 && (
+                <span className="font-mono text-xs font-medium text-muted-foreground tabular-nums">
+                  · {notes.length} ghi chú
+                </span>
+              )}
             </CardTitle>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -1086,29 +1430,58 @@ export function CourseMaterialsExplorer({
                 className="hidden h-5 w-px bg-border sm:inline-block"
               />
 
-              <button
-                type="button"
-                onClick={() =>
-                  setViewMode((prev) => (prev === "tree" ? "list" : "tree"))
-                }
-                aria-label={
-                  viewMode === "tree"
-                    ? "Đang xem dạng cây thư mục (bấm để đổi sang danh sách)"
-                    : "Đang xem dạng danh sách (bấm để đổi sang cây thư mục)"
-                }
-                title={
-                  viewMode === "tree"
-                    ? "Cây thư mục · Bấm để chuyển sang danh sách"
-                    : "Danh sách · Bấm để chuyển sang cây thư mục"
-                }
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-border bg-background text-foreground transition-colors hover:border-primary/45 hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {viewMode === "tree" ? (
-                  <FolderTree className="h-4 w-4 text-primary" />
-                ) : (
-                  <List className="h-4 w-4 text-primary" />
+              <div className="relative" ref={viewMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setViewMenuOpen((prev) => !prev)}
+                  aria-haspopup="menu"
+                  aria-expanded={viewMenuOpen}
+                  aria-label="Chọn chế độ xem tài liệu"
+                  title="Chế độ xem"
+                  className={cn(
+                    "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border bg-background text-foreground transition-colors hover:border-primary/45 hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    viewMenuOpen ? "border-primary bg-primary/10" : "border-border"
+                  )}
+                >
+                  <ActiveViewIcon className="h-4 w-4 text-primary" />
+                </button>
+
+                {viewMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Chế độ xem tài liệu"
+                    className="absolute right-0 top-full z-30 mt-1.5 w-48 space-y-0.5 rounded-xl border border-border bg-popover p-1 shadow-xl"
+                  >
+                    {VIEW_MODE_OPTIONS.map(({ value, label, Icon }) => {
+                      const active = viewMode === value;
+                      return (
+                        <button
+                          key={value}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={active}
+                          onClick={() => {
+                            setViewMode(value);
+                            setViewMenuOpen(false);
+                          }}
+                          className={cn(
+                            "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors",
+                            active
+                              ? "bg-primary/10 font-semibold text-primary"
+                              : "text-foreground hover:bg-muted"
+                          )}
+                        >
+                          <span className="flex items-center gap-2">
+                            <Icon className="h-4 w-4 shrink-0" />
+                            <span>{label}</span>
+                          </span>
+                          {active && <Check className="h-3.5 w-3.5 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
-              </button>
+              </div>
             </div>
           </div>
 
@@ -1170,7 +1543,7 @@ export function CourseMaterialsExplorer({
         </CardHeader>
 
         <CardContent className="space-y-2">
-          {groupedDocuments.length === 0 && folders.length === 0 ? (
+          {groupedDocuments.length === 0 && folders.length === 0 && notes.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-border bg-secondary/25 p-6 text-center space-y-2">
               <p className="text-sm font-medium text-foreground">
                 Chưa có tài liệu nào trong môn học này.
@@ -1184,25 +1557,58 @@ export function CourseMaterialsExplorer({
                 Thêm tài liệu đầu tiên
               </Button>
             </div>
+          ) : viewMode === "chapter" ? (
+            renderChapterView()
           ) : viewMode === "list" ? (
-            filteredGroups.length === 0 ? (
+            filterGroup === "note" ? (
+              filteredNotes.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+                  Không tìm thấy ghi chú phù hợp.
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {filteredNotes.map((note) => renderNoteRow(note, true))}
+                </div>
+              )
+            ) : filteredGroups.length === 0 && filteredNotes.length === 0 ? (
               <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
                 Không tìm thấy tài liệu phù hợp.
               </p>
             ) : (
-              <div className="space-y-1.5">
-                {filteredGroups.map((group) => renderDocumentRow(group, true))}
+              <div className="space-y-3">
+                {filteredGroups.length > 0 && (
+                  <div className="space-y-1.5">
+                    {filteredGroups.map((group) => renderDocumentRow(group, true))}
+                  </div>
+                )}
+                {filterGroup === "all" &&
+                  selectedFolderFilter === "all" &&
+                  filteredNotes.length > 0 && (
+                    <div className="space-y-1.5 border-t border-border/70 pt-3">
+                      <p className="px-1 text-xs font-semibold text-muted-foreground">
+                        Ghi chú ({filteredNotes.length})
+                      </p>
+                      {filteredNotes.map((note) => renderNoteRow(note, true))}
+                    </div>
+                  )}
               </div>
             )
           ) : (
             <div className="space-y-2">
-              {rootFolders.map((folder) => renderFolderTreeNode(folder, 0))}
-              {rootDocuments.map((group) => renderDocumentRow(group, false))}
-              {filteredGroups.length === 0 && hasActiveSearchOrTypeFilter && (
-                <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-                  Không tìm thấy tài liệu phù hợp trong cây thư mục.
-                </p>
-              )}
+              {filterGroup !== "note" &&
+                rootFolders.map((folder) => renderFolderTreeNode(folder, 0))}
+              {filterGroup !== "note" &&
+                rootDocuments.map((group) => renderDocumentRow(group, false))}
+              {(filterGroup === "all" || filterGroup === "note") &&
+                (notes.length > 0 || filterGroup === "note") &&
+                renderVirtualNotesFolder()}
+              {filteredGroups.length === 0 &&
+                filteredNotes.length === 0 &&
+                hasActiveSearchOrTypeFilter && (
+                  <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+                    Không tìm thấy tài liệu hoặc ghi chú phù hợp trong cây thư mục.
+                  </p>
+                )}
             </div>
           )}
         </CardContent>
@@ -1328,12 +1734,13 @@ export function CourseMaterialsExplorer({
         </DialogContent>
       </Dialog>
 
-      {/* Dialog: Reassign Document Chapter */}
+      {/* Dialog: Reassign Document or Note Chapter */}
       <Dialog
-        open={Boolean(reassignChapterGroup)}
+        open={Boolean(reassignChapterGroup || reassignChapterNote)}
         onOpenChange={(nextOpen) => {
           if (!nextOpen && !savingChapterReassign) {
             setReassignChapterGroup(null);
+            setReassignChapterNote(null);
           }
         }}
       >
@@ -1344,9 +1751,10 @@ export function CourseMaterialsExplorer({
               Đổi chương học
             </DialogTitle>
             <DialogDescription>
-              Chọn chương gắn với tài liệu{" "}
+              Chọn chương gắn với{" "}
+              {reassignChapterNote ? "ghi chú" : "tài liệu"}{" "}
               <strong className="text-foreground">
-                {reassignChapterGroup?.primary.title}
+                {reassignChapterNote?.title ?? reassignChapterGroup?.primary.title}
               </strong>
               .
             </DialogDescription>

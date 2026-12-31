@@ -848,3 +848,51 @@ export function buildSmartPrompt(options: {
     .filter((line) => line !== undefined && line !== null && line !== "")
     .join("\n");
 }
+
+function stripDiacriticsLower(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[đĐ]/g, "d")
+    .toLowerCase();
+}
+
+/**
+ * Normalizes a Vietnamese chapter title for fuzzy matching against existing course chapters
+ * (ignores diacritics, casing, punctuation, and leading "Chương/Bài/Phần/Ghi chú/Mục" prefixes).
+ */
+export function normalizeChapterMatchKey(title: string): string {
+  return stripDiacriticsLower(title)
+    .trim()
+    .replace(/^(?:chuong|bai|phan|ghi\s*chu|muc|ch\.?)\s*\d*\s*[:.\-–—]?\s*/i, "")
+    .replace(/[:.\-–—]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Finds an existing chapter whose title matches `rawTitle` (exact normalized first, then stripped prefix).
+ */
+export function matchExistingChapterByTitle<T extends { id: string; title: string }>(
+  rawTitle: string | null | undefined,
+  chapters: T[]
+): T | null {
+  const clean = (rawTitle ?? "").trim();
+  if (!clean) return null;
+
+  const exactLower = clean.toLowerCase();
+  const exactHit = chapters.find((ch) => ch.title.trim().toLowerCase() === exactLower);
+  if (exactHit) return exactHit;
+
+  const exactAscii = stripDiacriticsLower(clean).replace(/\s+/g, " ").trim();
+  const asciiHit = chapters.find(
+    (ch) => stripDiacriticsLower(ch.title).replace(/\s+/g, " ").trim() === exactAscii
+  );
+  if (asciiHit) return asciiHit;
+
+  const targetKey = normalizeChapterMatchKey(clean);
+  if (!targetKey) return null;
+  return (
+    chapters.find((ch) => normalizeChapterMatchKey(ch.title) === targetKey) ?? null
+  );
+}

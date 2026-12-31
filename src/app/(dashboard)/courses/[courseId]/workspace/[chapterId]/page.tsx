@@ -244,6 +244,7 @@ function ChapterWorkspaceInner() {
   const scopedChapterId = isGeneralWorkspace ? null : chapterId;
   const queryDocId = searchParams.get("doc");
   const queryTab = searchParams.get("tab");
+  const queryNoteId = searchParams.get("note");
   const queryCanvasId = searchParams.get("canvasId");
   const queryPageRaw = searchParams.get("page");
   const queryPage = queryPageRaw ? Number.parseInt(queryPageRaw, 10) : undefined;
@@ -310,6 +311,9 @@ function ChapterWorkspaceInner() {
   const [deleteNoteTarget, setDeleteNoteTarget] = useState<Note | null>(null);
   const [deleteCanvasTarget, setDeleteCanvasTarget] = useState<CanvasBoard | null>(null);
   const [deletingAsset, setDeletingAsset] = useState(false);
+  const [reassignNoteTarget, setReassignNoteTarget] = useState<Note | null>(null);
+  const [reassignNoteChapterId, setReassignNoteChapterId] = useState<string>("");
+  const [savingNoteChapter, setSavingNoteChapter] = useState(false);
 
   const loadWorkspace = useCallback(async () => {
     if (!courseId || !chapterId) return;
@@ -342,11 +346,14 @@ function ChapterWorkspaceInner() {
           ? data.documents.find((d) => d.id === queryDocId) ?? chapterScopedDoc
           : chapterScopedDoc;
         setActiveDocId(matchedDoc?.id ?? "");
-        setActiveNoteId((prev) =>
-          prev && data.notes.some((n) => n.id === prev)
+        setActiveNoteId((prev) => {
+          if (queryNoteId && data.notes.some((n) => n.id === queryNoteId)) {
+            return queryNoteId;
+          }
+          return prev && data.notes.some((n) => n.id === prev)
             ? prev
-            : data.notes[0]?.id ?? ""
-        );
+            : data.notes[0]?.id ?? "";
+        });
         setActiveCanvasId((prev) => {
           if (queryCanvasId && data.canvasBoards.some((c) => c.id === queryCanvasId)) {
             return queryCanvasId;
@@ -361,7 +368,7 @@ function ChapterWorkspaceInner() {
     } finally {
       setLoading(false);
     }
-  }, [courseId, chapterId, scopedChapterId, queryDocId, queryCanvasId]);
+  }, [courseId, chapterId, scopedChapterId, queryDocId, queryNoteId, queryCanvasId]);
 
   const refreshClarifyEntries = useCallback(async () => {
     if (!courseId) return;
@@ -378,7 +385,7 @@ function ChapterWorkspaceInner() {
     void loadWorkspace();
   }, [loadWorkspace]);
 
-  // Honor ?tab=canvas|clarify&canvasId=... and live refresh events (e.g., from QuickCaptureModal)
+  // Honor ?tab=note|canvas|clarify&note=...&canvasId=... and live refresh events (e.g., from QuickCaptureModal)
   useEffect(() => {
     if (queryTab === "canvas") {
       setRightTab("canvas");
@@ -386,11 +393,17 @@ function ChapterWorkspaceInner() {
     } else if (queryTab === "clarify") {
       setRightTab("clarify");
       setMobileView("clarify");
+    } else if (queryTab === "note" || queryNoteId) {
+      setRightTab("note");
+      setMobileView("note");
+    }
+    if (queryNoteId) {
+      setActiveNoteId(queryNoteId);
     }
     if (queryCanvasId) {
       setActiveCanvasId(queryCanvasId);
     }
-  }, [queryTab, queryCanvasId]);
+  }, [queryTab, queryNoteId, queryCanvasId]);
 
   useEffect(() => {
     const handleWorkspaceRefresh = (event: Event) => {
@@ -658,6 +671,26 @@ function ChapterWorkspaceInner() {
       toast.success("Đã tạo bảng vẽ mới.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Không thể tạo bảng vẽ mới.");
+    }
+  };
+
+  const handleConfirmReassignNoteChapter = async () => {
+    if (!reassignNoteTarget || savingNoteChapter) return;
+    setSavingNoteChapter(true);
+    try {
+      const repo = await resolveClientRepository();
+      const targetChapterId = reassignNoteChapterId || null;
+      await repo.updateNoteChapter(reassignNoteTarget.id, targetChapterId);
+      const targetLabel = targetChapterId
+        ? courseChapters.find((c) => c.id === targetChapterId)?.title ?? "chương đã chọn"
+        : "Góc học chung";
+      toast.success(`Đã chuyển "${reassignNoteTarget.title}" sang ${targetLabel}.`);
+      setReassignNoteTarget(null);
+      await loadWorkspace();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Không thể đổi chương cho ghi chú.");
+    } finally {
+      setSavingNoteChapter(false);
     }
   };
 
@@ -1162,6 +1195,22 @@ function ChapterWorkspaceInner() {
           />
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
+          {activeNote && courseChapters.length > 0 && (
+            <Button
+              type="button"
+              size="icon"
+              variant="outline"
+              aria-label="Chuyển ghi chú sang chương khác"
+              title="Chuyển ghi chú sang chương khác"
+              className="h-10 w-10 min-h-[40px] min-w-[40px] shrink-0"
+              onClick={() => {
+                setReassignNoteChapterId(activeNote.chapter_id ?? "");
+                setReassignNoteTarget(activeNote);
+              }}
+            >
+              <BookOpen className="h-4 w-4" />
+            </Button>
+          )}
           <Button
             type="button"
             size="icon"
@@ -1818,6 +1867,74 @@ function ChapterWorkspaceInner() {
         onChooseAnother={handleChooseAnotherAttachFile}
         onConfirm={handleConfirmAttachCompanion}
       />
+
+      <Dialog
+        open={Boolean(reassignNoteTarget)}
+        onOpenChange={(open) => {
+          if (!open && !savingNoteChapter) {
+            setReassignNoteTarget(null);
+          }
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <BookOpen className="h-5 w-5 text-primary" />
+              Đổi chương cho ghi chú
+            </DialogTitle>
+            <DialogDescription>
+              Chuyển ghi chú{" "}
+              <strong className="text-foreground">
+                {reassignNoteTarget?.title}
+              </strong>{" "}
+              sang đúng chương học.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="mt-3 space-y-1.5">
+            <label
+              htmlFor="workspace-reassign-note-chapter"
+              className="text-xs font-semibold text-foreground"
+            >
+              Chương học đích
+            </label>
+            <Select
+              id="workspace-reassign-note-chapter"
+              value={reassignNoteChapterId}
+              onValueChange={setReassignNoteChapterId}
+              options={[
+                { value: "", label: "Góc học chung (không gắn chương)" },
+                ...courseChapters.map((ch, idx) => {
+                  const clean = ch.title.trim();
+                  return {
+                    value: ch.id,
+                    label: /^chương\s+\d+/i.test(clean)
+                      ? clean
+                      : `Chương ${idx + 1}: ${clean}`,
+                  };
+                }),
+              ]}
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={savingNoteChapter}
+              onClick={() => setReassignNoteTarget(null)}
+            >
+              Hủy
+            </Button>
+            <Button
+              type="button"
+              disabled={savingNoteChapter}
+              onClick={() => void handleConfirmReassignNoteChapter()}
+            >
+              {savingNoteChapter && <Loader2 className="h-4 w-4 animate-spin" />}
+              Chuyển
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={Boolean(deleteNoteTarget || deleteCanvasTarget)}

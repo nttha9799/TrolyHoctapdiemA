@@ -20,6 +20,20 @@ export const INK_SIZE_PX: Record<PdfInkTool, Record<PdfInkSizePreset, number>> =
   },
 };
 
+export function resolvePdfInkShortcut(event: {
+  key: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+}): "undo" | "redo" | null {
+  if ((!event.ctrlKey && !event.metaKey) || event.altKey) return null;
+  const k = event.key.toLowerCase();
+  if (k === "z" && !event.shiftKey) return "undo";
+  if ((k === "z" && event.shiftKey) || k === "y") return "redo";
+  return null;
+}
+
 export interface PdfInkOverlayProps {
   strokes: PdfInkStroke[];
   visible: boolean;

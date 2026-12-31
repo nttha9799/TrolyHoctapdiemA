@@ -325,6 +325,40 @@ function GenerateAiPageInner() {
     [documents, selectedDocId]
   );
 
+  const chapterOrderById = useMemo(() => {
+    const map = new Map<string, number>();
+    chapters.forEach((ch, idx) => map.set(ch.id, idx));
+    return map;
+  }, [chapters]);
+
+  const chapterLabelById = useMemo(() => {
+    const map = new Map<string, string>();
+    chapters.forEach((ch, idx) => {
+      const clean = ch.title.trim();
+      map.set(ch.id, /^chương\s+\d+/i.test(clean) ? clean : `Chương ${idx + 1}: ${clean}`);
+    });
+    return map;
+  }, [chapters]);
+
+  const visibleCourseNotes = useMemo(() => {
+    const scoped = chapterId
+      ? chapterNotes.filter((n) => n.chapter_id === chapterId)
+      : chapterNotes;
+    return scoped.slice().sort((a, b) => {
+      const orderA = a.chapter_id ? (chapterOrderById.get(a.chapter_id) ?? 9999) : 10000;
+      const orderB = b.chapter_id ? (chapterOrderById.get(b.chapter_id) ?? 9999) : 10000;
+      if (orderA !== orderB) return orderA - orderB;
+      return b.updated_at.localeCompare(a.updated_at);
+    });
+  }, [chapterNotes, chapterId, chapterOrderById]);
+
+  useEffect(() => {
+    setSelectedNoteId((prev) => {
+      if (prev && visibleCourseNotes.some((n) => n.id === prev)) return prev;
+      return visibleCourseNotes[0]?.id ?? "";
+    });
+  }, [visibleCourseNotes]);
+
   const generatedPrompt = useMemo(() => {
     return buildSmartPrompt({
       courseName: selectedCourse?.name ?? "Môn học",
@@ -1497,7 +1531,7 @@ function GenerateAiPageInner() {
                       variant={courseSubSource === "note" ? "default" : "outline"}
                       onClick={() => setCourseSubSource("note")}
                     >
-                      Ghi chú ({chapterNotes.length})
+                      Ghi chú ({visibleCourseNotes.length})
                     </Button>
                   </div>
 
@@ -1538,9 +1572,24 @@ function GenerateAiPageInner() {
                       value={selectedNoteId}
                       onValueChange={setSelectedNoteId}
                       options={
-                        chapterNotes.length > 0
-                          ? chapterNotes.map((n) => ({ value: n.id, label: n.title }))
-                          : [{ value: "", label: "Chưa có ghi chú nào" }]
+                        visibleCourseNotes.length > 0
+                          ? visibleCourseNotes.map((n) => {
+                              const prefix = n.chapter_id
+                                ? `[${chapterLabelById.get(n.chapter_id) ?? "Chương"}] `
+                                : "[Góc học chung] ";
+                              return {
+                                value: n.id,
+                                label: chapterId ? n.title : `${prefix}${n.title}`,
+                              };
+                            })
+                          : [
+                              {
+                                value: "",
+                                label: chapterId
+                                  ? "Chương này chưa có ghi chú nào"
+                                  : "Chưa có ghi chú nào",
+                              },
+                            ]
                       }
                     />
                   )}

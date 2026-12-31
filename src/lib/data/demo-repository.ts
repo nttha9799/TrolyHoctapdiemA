@@ -314,6 +314,10 @@ function cascadeRemoveCourses(
 
 export class DemoRepository implements StudyOSRepository {
   readonly mode = "demo" as const;
+  private workspaceLoadPromises = new Map<
+    string,
+    Promise<ChapterWorkspaceData | null>
+  >();
 
   async getCurrentSessionUser(): Promise<SessionUser> {
     const dataset = await loadDemoDataset();
@@ -1764,6 +1768,22 @@ export class DemoRepository implements StudyOSRepository {
     courseId: string,
     chapterId: string
   ): Promise<ChapterWorkspaceData | null> {
+    const key = `${courseId}:${chapterId}`;
+    const existing = this.workspaceLoadPromises.get(key);
+    if (existing) return existing;
+    const promise = this.loadChapterWorkspaceDataInternal(courseId, chapterId).finally(
+      () => {
+        this.workspaceLoadPromises.delete(key);
+      }
+    );
+    this.workspaceLoadPromises.set(key, promise);
+    return promise;
+  }
+
+  private async loadChapterWorkspaceDataInternal(
+    courseId: string,
+    chapterId: string
+  ): Promise<ChapterWorkspaceData | null> {
     const dataset = await loadDemoDataset();
     const course = dataset.courses.find((c) => c.id === courseId);
     if (!course) {
@@ -1939,6 +1959,27 @@ export class DemoRepository implements StudyOSRepository {
     });
 
     return { note: updated, syncState: "demo" };
+  }
+
+  async updateNoteChapter(
+    noteId: string,
+    chapterId: string | null
+  ): Promise<Note> {
+    const dataset = await loadDemoDataset();
+    const target = dataset.notes.find((n) => n.id === noteId);
+    if (!target) {
+      throw new Error("Không tìm thấy ghi chú.");
+    }
+    const updated: Note = {
+      ...target,
+      chapter_id: chapterId,
+      updated_at: new Date().toISOString(),
+    };
+    await saveDemoDataset({
+      ...dataset,
+      notes: dataset.notes.map((n) => (n.id === noteId ? updated : n)),
+    });
+    return updated;
   }
 
   async deleteNote(id: string): Promise<void> {

@@ -574,7 +574,7 @@ function CourseHubPageInner() {
 
             <div className="flex flex-wrap items-center gap-2">
               <Link
-                href={`/courses/${courseId}/workspace/general`}
+                href={`/courses/${courseId}/workspace/${fallbackWorkspaceChapterId}`}
                 className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-sm hover:bg-primary/90"
               >
                 <FileText className="h-4 w-4" />
@@ -1152,6 +1152,7 @@ function CourseHubPageInner() {
           folders={folders}
           groupedDocuments={groupedDocuments}
           trashedDocuments={trashedDocuments}
+          notes={notes}
           isCloudMode={isCloudDocumentsMode}
           chapters={orderedChapters}
           fallbackWorkspaceChapterId={fallbackWorkspaceChapterId}

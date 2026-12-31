@@ -203,6 +203,10 @@ export class SupabaseRepository implements StudyOSRepository {
   readonly mode = "supabase" as const;
   private noteMetaCache = new Map<string, Note>();
   private canvasMetaCache = new Map<string, CanvasBoard>();
+  private workspaceLoadPromises = new Map<
+    string,
+    Promise<ChapterWorkspaceData | null>
+  >();
 
   private getClient() {
     if (!isSupabaseConfigured()) {
@@ -2301,6 +2305,22 @@ export class SupabaseRepository implements StudyOSRepository {
     courseId: string,
     chapterId: string
   ): Promise<ChapterWorkspaceData | null> {
+    const key = `${courseId}:${chapterId}`;
+    const existing = this.workspaceLoadPromises.get(key);
+    if (existing) return existing;
+    const promise = this.loadChapterWorkspaceDataInternal(courseId, chapterId).finally(
+      () => {
+        this.workspaceLoadPromises.delete(key);
+      }
+    );
+    this.workspaceLoadPromises.set(key, promise);
+    return promise;
+  }
+
+  private async loadChapterWorkspaceDataInternal(
+    courseId: string,
+    chapterId: string
+  ): Promise<ChapterWorkspaceData | null> {
     const supabase = this.getClient();
     const user = await this.getCurrentSessionUser();
     if (!user) return null;
@@ -2597,6 +2617,31 @@ export class SupabaseRepository implements StudyOSRepository {
       }
       throw err;
     }
+  }
+
+  async updateNoteChapter(
+    noteId: string,
+    chapterId: string | null
+  ): Promise<Note> {
+    const supabase = this.getClient();
+    const user = await this.requireUser();
+    const updatedAt = new Date().toISOString();
+
+    const { data, error } = await supabase
+      .from("notes")
+      .update({ chapter_id: chapterId, updated_at: updatedAt })
+      .eq("id", noteId)
+      .eq("user_id", user.id)
+      .select("*")
+      .single();
+
+    if (error) {
+      throw new Error(`Không thể chuyển chương cho ghi chú: ${error.message}`);
+    }
+
+    const updated = data as Note;
+    this.noteMetaCache.set(updated.id, updated);
+    return updated;
   }
 
   async deleteNote(id: string): Promise<void> {
