@@ -35,6 +35,9 @@ import {
 
 import {
   getDefaultSeasonalThemeByDate,
+  getSeasonalRolloutKey,
+  resolveSeasonalThemeForSession,
+  SEASONAL_ROLLOUT_STORAGE_KEY,
   type SeasonalTheme,
 } from "@/lib/seasonal-theme";
 
@@ -510,13 +513,14 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
     let initialSeasonal: SeasonalTheme = getDefaultSeasonalThemeByDate();
     try {
-      const storedSeasonal = window.localStorage.getItem(SEASONAL_THEME_STORAGE_KEY);
-      if (
-        storedSeasonal === "default" ||
-        storedSeasonal === "noel" ||
-        storedSeasonal === "tet"
-      ) {
-        initialSeasonal = storedSeasonal;
+      const resolved = resolveSeasonalThemeForSession(
+        window.localStorage.getItem(SEASONAL_THEME_STORAGE_KEY),
+        window.localStorage.getItem(SEASONAL_ROLLOUT_STORAGE_KEY)
+      );
+      initialSeasonal = resolved.theme;
+      if (resolved.forced) {
+        window.localStorage.setItem(SEASONAL_THEME_STORAGE_KEY, resolved.theme);
+        window.localStorage.setItem(SEASONAL_ROLLOUT_STORAGE_KEY, resolved.rolloutKey);
       }
     } catch {
       // Ignore storage access errors
@@ -563,6 +567,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
       applySeasonalThemeToDom(next, resolvedTheme);
       try {
         window.localStorage.setItem(SEASONAL_THEME_STORAGE_KEY, next);
+        window.localStorage.setItem(
+          SEASONAL_ROLLOUT_STORAGE_KEY,
+          getSeasonalRolloutKey()
+        );
       } catch {
         // Ignore storage write errors
       }

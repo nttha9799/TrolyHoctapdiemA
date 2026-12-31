@@ -10,7 +10,11 @@ import {
   shouldShowSeasonalAmbient,
 } from "@/components/shared/NoelSnowfall";
 import { getMascotAssetForTheme } from "@/lib/gamification";
-import { getDefaultSeasonalThemeByDate } from "@/lib/seasonal-theme";
+import {
+  getDefaultSeasonalThemeByDate,
+  getSeasonalRolloutKey,
+  resolveSeasonalThemeForSession,
+} from "@/lib/seasonal-theme";
 
 describe("seasonal themes (default, noel, tet)", () => {
   it("picks default seasonal theme automatically from Vietnam calendar date", () => {
@@ -21,6 +25,35 @@ describe("seasonal themes (default, noel, tet)", () => {
     expect(getDefaultSeasonalThemeByDate(new Date("2027-02-10T05:00:00.000Z"))).toBe("tet");
     expect(getDefaultSeasonalThemeByDate(new Date("2027-03-01T05:00:00.000Z"))).toBe("default");
     expect(getDefaultSeasonalThemeByDate(new Date("2026-09-10T05:00:00.000Z"))).toBe("default");
+  });
+
+  it("uses versioned seasonal rollout keys to force new seasons over stale preferences while keeping in-season user overrides", () => {
+    expect(getSeasonalRolloutKey(new Date("2026-12-20T05:00:00.000Z"))).toBe("2026-noel");
+    expect(getSeasonalRolloutKey(new Date("2026-12-31T08:00:00.000Z"))).toBe("2027-tet");
+    expect(getSeasonalRolloutKey(new Date("2027-01-10T08:00:00.000Z"))).toBe("2027-tet");
+    expect(getSeasonalRolloutKey(new Date("2026-09-10T05:00:00.000Z"))).toBe("2026-default");
+
+    // Stale "noel" saved without current rollout key -> forces "tet" on refresh
+    expect(
+      resolveSeasonalThemeForSession("noel", null, new Date("2026-12-31T08:00:00.000Z"))
+    ).toEqual({
+      theme: "tet",
+      rolloutKey: "2027-tet",
+      forced: true,
+    });
+
+    // User manually chose "default" DURING the 2027-tet rollout -> preserved
+    expect(
+      resolveSeasonalThemeForSession(
+        "default",
+        "2027-tet",
+        new Date("2026-12-31T08:00:00.000Z")
+      )
+    ).toEqual({
+      theme: "default",
+      rolloutKey: "2027-tet",
+      forced: false,
+    });
   });
 
   it("uses the user-confirmed New Year greeting text", () => {

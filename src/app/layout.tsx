@@ -3,6 +3,7 @@ import { JetBrains_Mono, Nunito, Nunito_Sans } from "next/font/google";
 import { Providers } from "@/components/providers";
 import { cn } from "@/lib/utils";
 import "./globals.css";
+import "@excalidraw/excalidraw/index.css";
 
 const nunito = Nunito({
   subsets: ["vietnamese", "latin"],
@@ -63,7 +64,7 @@ export const metadata: Metadata = {
 
 import { getDefaultSeasonalThemeByDate } from "@/lib/seasonal-theme";
 
-const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('studyos-theme')||'system';var d=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);var st=localStorage.getItem('tha_seasonal_theme');var vn=new Date(Date.now()+7*3600000);var m=vn.getUTCMonth()+1;var dy=vn.getUTCDate();var def=(m===12&&dy>=10&&dy<=26)?'noel':((m===12&&dy>=27)||m===1||m===2)?'tet':'default';var s=(st==='default'||st==='noel'||st==='tet')?st:def;var r=document.documentElement;r.classList.toggle('dark',d);r.classList.toggle('light',!d);r.dataset.seasonalTheme=s;var mc=document.querySelector('meta[name="color-scheme"]');if(mc){mc.setAttribute('content',d?'dark':'light');}var tc=document.querySelector('meta[name="theme-color"]');if(tc){tc.setAttribute('content',s==='tet'?(d?'#191112':'#c41e2e'):s==='noel'?(d?'#0f1915':'#b91c3c'):(d?'#141519':'#D95E8B'));}var rm=localStorage.getItem('tha_reduce_motion')||'auto';var sysRm=window.matchMedia('(prefers-reduced-motion: reduce)').matches;r.dataset.reduceMotion=(rm==='on'||(rm==='auto'&&sysRm))?'true':'false';}catch(e){}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('studyos-theme')||'system';var d=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);var st=localStorage.getItem('tha_seasonal_theme');var sr=localStorage.getItem('tha_seasonal_theme_rollout');var vn=new Date(Date.now()+7*3600000);var y=vn.getUTCFullYear();var m=vn.getUTCMonth()+1;var dy=vn.getUTCDate();var def=(m===12&&dy>=10&&dy<=26)?'noel':((m===12&&dy>=27)||m===1||m===2)?'tet':'default';var rk=def==='tet'?((m===12?y+1:y)+'-tet'):(y+'-'+def);var s=def;if(sr===rk&&(st==='default'||st==='noel'||st==='tet')){s=st;}else{localStorage.setItem('tha_seasonal_theme',def);localStorage.setItem('tha_seasonal_theme_rollout',rk);}var r=document.documentElement;r.classList.toggle('dark',d);r.classList.toggle('light',!d);r.dataset.seasonalTheme=s;var mc=document.querySelector('meta[name="color-scheme"]');if(mc){mc.setAttribute('content',d?'dark':'light');}var tc=document.querySelector('meta[name="theme-color"]');if(tc){tc.setAttribute('content',s==='tet'?(d?'#191112':'#c41e2e'):s==='noel'?(d?'#0f1915':'#b91c3c'):(d?'#141519':'#D95E8B'));}var rm=localStorage.getItem('tha_reduce_motion')||'auto';var sysRm=window.matchMedia('(prefers-reduced-motion: reduce)').matches;r.dataset.reduceMotion=(rm==='on'||(rm==='auto'&&sysRm))?'true':'false';}catch(e){}})();`;
 
 export default function RootLayout({
   children,

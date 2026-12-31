@@ -6,7 +6,6 @@ import {
   convertToExcalidrawElements,
   restoreElements,
 } from "@excalidraw/excalidraw";
-import "@excalidraw/excalidraw/index.css";
 import {
   AlertTriangle,
   Cloud,
