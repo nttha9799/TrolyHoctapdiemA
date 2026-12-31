@@ -42,6 +42,12 @@ import { MilestoneModal } from "@/components/academic/MilestoneModal";
 import { QuickCaptureModal } from "@/components/academic/QuickCaptureModal";
 import { MascotBentoCard } from "@/components/mascot/MascotBentoCard";
 import { useMascot } from "@/components/mascot/MascotContext";
+import {
+  NoelMiniTree,
+  NoelSnowCap,
+  NoelStocking,
+  NoelWreath,
+} from "@/components/shared/NoelDecorations";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -650,7 +656,8 @@ export default function TodayDashboardPage() {
   return (
     <div className="space-y-5">
       {/* Layer 1: Minimal Calm Greeting Header */}
-      <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 shadow-sm">
+      <section className="relative flex flex-col gap-4 overflow-hidden rounded-2xl border border-border bg-card p-5 shadow-sm">
+        <NoelSnowCap className="absolute inset-x-0 top-0" />
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
             <p className="text-xs font-semibold uppercase tracking-wider text-primary">
@@ -872,7 +879,8 @@ export default function TodayDashboardPage() {
                     <Skeleton className="h-20 w-full rounded-2xl" />
                   </div>
                 ) : !summary || summary.todayClasses.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-border bg-secondary/25 p-5 text-center space-y-2">
+                  <div className="flex flex-col items-center rounded-2xl border border-dashed border-border bg-secondary/25 p-5 text-center space-y-2">
+                    <NoelMiniTree className="h-9 w-8" />
                     <p className="font-heading text-sm font-bold text-foreground">
                       Hôm nay chưa có lịch cố định nào
                     </p>
@@ -892,8 +900,9 @@ export default function TodayDashboardPage() {
             </Card>
 
             {/* Ôn lại hôm nay */}
-            <Card id="ebbinghaus-section" className="lg:col-span-6">
-              <CardHeader className="pb-3">
+            <Card id="ebbinghaus-section" className="relative overflow-hidden lg:col-span-6">
+              <NoelStocking className="absolute right-2 top-2 hidden h-9 w-8 opacity-90 sm:block" />
+              <CardHeader className="pb-3 sm:pr-12">
                 <div className="flex items-center justify-between gap-2">
                   <CardTitle className="flex items-center gap-2 text-base sm:text-lg">
                     <GraduationCap className="h-5 w-5 text-primary" />
@@ -1073,8 +1082,9 @@ export default function TodayDashboardPage() {
           </div>
 
           {/* Layer 3B: Secondary Tabbed Card (Ngày mai | Kỳ thi | Cần hỏi lại) */}
-          <Card>
-            <CardHeader className="pb-3">
+          <Card className="relative overflow-hidden">
+            <NoelWreath className="absolute right-2.5 top-2.5 hidden h-9 w-9 opacity-90 sm:block" />
+            <CardHeader className="pb-3 sm:pr-14">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div
                   role="tablist"

@@ -32,6 +32,7 @@ import { toast } from "sonner";
 import { QuickCaptureModal } from "@/components/academic/QuickCaptureModal";
 import { GlobalSearchModal } from "@/components/layout/GlobalSearchModal";
 import { MiniMascotPill } from "@/components/mascot/MiniMascotPill";
+import { NoelMiniTree, NoelSantaHat } from "@/components/shared/NoelDecorations";
 import { MiniTimerBar } from "@/components/timer/MiniTimerBar";
 import { useExamGuard, useTheme } from "@/components/providers";
 import { Badge } from "@/components/ui/badge";
@@ -433,7 +434,7 @@ export function AppShell({ children }: AppShellProps) {
                 onClick={(e) => handleLinkClick(e, "/")}
                 title="THA - Thietbi Hotro diemA"
                 aria-label="Trang chủ THA"
-                className="flex h-10 w-10 items-center justify-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="relative flex h-10 w-10 items-center justify-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <img
                   src="/icons/icon-192.png"
@@ -442,6 +443,7 @@ export function AppShell({ children }: AppShellProps) {
                   height={36}
                   className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-sm"
                 />
+                <NoelSantaHat className="absolute -left-2 -top-3 h-7 w-8 -rotate-[18deg]" />
               </Link>
             ) : (
               <>
@@ -450,13 +452,16 @@ export function AppShell({ children }: AppShellProps) {
                   onClick={(e) => handleLinkClick(e, "/")}
                   className="flex items-center gap-2.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <img
-                    src="/icons/icon-192.png"
-                    alt="Logo THA"
-                    width={36}
-                    height={36}
-                    className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-sm"
-                  />
+                  <span className="relative shrink-0">
+                    <img
+                      src="/icons/icon-192.png"
+                      alt="Logo THA"
+                      width={36}
+                      height={36}
+                      className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-sm"
+                    />
+                    <NoelSantaHat className="absolute -left-2 -top-3 h-7 w-8 -rotate-[18deg]" />
+                  </span>
                   <div className="leading-tight">
                     <span className="font-heading text-base font-extrabold tracking-tight text-foreground">
                       THA
@@ -601,7 +606,10 @@ export function AppShell({ children }: AppShellProps) {
           </nav>
 
           {/* Sidebar Footer: Mascot Pill, Theme & Clickable Profile Account */}
-          <div className="space-y-2 border-t border-border p-2.5">
+          <div className="relative space-y-2 border-t border-border p-2.5">
+            {!collapsed && (
+              <NoelMiniTree className="absolute -top-8 right-2 h-8 w-7 opacity-90" />
+            )}
             <MiniMascotPill variant="sidebar" collapsed={collapsed} />
 
             <button
@@ -723,13 +731,16 @@ export function AppShell({ children }: AppShellProps) {
               onClick={(e) => handleLinkClick(e, "/")}
               className="flex items-center gap-2 rounded-xl py-1 pr-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <img
-                src="/icons/icon-192.png"
-                alt="Logo THA"
-                width={32}
-                height={32}
-                className="h-8 w-8 shrink-0 rounded-xl object-cover shadow-sm"
-              />
+              <span className="relative shrink-0">
+                <img
+                  src="/icons/icon-192.png"
+                  alt="Logo THA"
+                  width={32}
+                  height={32}
+                  className="h-8 w-8 shrink-0 rounded-xl object-cover shadow-sm"
+                />
+                <NoelSantaHat className="absolute -left-1.5 -top-2.5 h-6 w-7 -rotate-[18deg]" />
+              </span>
               <div className="leading-tight">
                 <span className="block font-heading text-base font-extrabold tracking-tight text-foreground">
                   THA

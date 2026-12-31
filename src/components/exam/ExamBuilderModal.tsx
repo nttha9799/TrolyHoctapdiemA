@@ -101,7 +101,9 @@ export function ExamBuilderModal({
       .then((repo) => repo.listCourses())
       .then((items) => {
         if (!active) return;
-        const nextCourses = items.map((item) => item.course);
+        const nextCourses = items
+          .map((item) => item.course)
+          .filter((course) => !course.archived_at || course.id === defaultCourseId);
         const nextMap: Record<string, Chapter[]> = {};
         for (const item of items) {
           nextMap[item.course.id] = item.chapters;

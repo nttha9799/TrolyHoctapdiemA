@@ -542,6 +542,7 @@ export class DemoRepository implements StudyOSRepository {
       emoji: parsed.emoji ?? "🩺",
       instructor_name: parsed.instructor_name ?? null,
       target_grade: parsed.target_grade ?? null,
+      archived_at: null,
       created_at: new Date().toISOString(),
     };
 
@@ -603,6 +604,9 @@ export class DemoRepository implements StudyOSRepository {
       ...(parsed.target_grade !== undefined
         ? { target_grade: parsed.target_grade }
         : {}),
+      ...(parsed.archived_at !== undefined
+        ? { archived_at: parsed.archived_at }
+        : {}),
     };
 
     await saveDemoDataset({
@@ -611,6 +615,41 @@ export class DemoRepository implements StudyOSRepository {
     });
 
     return updated;
+  }
+
+  async setCourseArchived(
+    id: string,
+    archived: boolean
+  ): Promise<{ course: Course; completedMilestonesCount: number }> {
+    const dataset = await loadDemoDataset();
+    const target = dataset.courses.find((c) => c.id === id);
+    if (!target) {
+      throw new Error("Không tìm thấy môn học.");
+    }
+
+    const updatedCourse: Course = {
+      ...target,
+      archived_at: archived ? new Date().toISOString() : null,
+    };
+
+    let completedMilestonesCount = 0;
+    const nextMilestones = archived
+      ? dataset.courseMilestones.map((m) => {
+          if (m.course_id === id && !m.is_done) {
+            completedMilestonesCount += 1;
+            return { ...m, is_done: true };
+          }
+          return m;
+        })
+      : dataset.courseMilestones;
+
+    await saveDemoDataset({
+      ...dataset,
+      courses: dataset.courses.map((c) => (c.id === id ? updatedCourse : c)),
+      courseMilestones: nextMilestones,
+    });
+
+    return { course: updatedCourse, completedMilestonesCount };
   }
 
   async deleteCourse(id: string): Promise<void> {

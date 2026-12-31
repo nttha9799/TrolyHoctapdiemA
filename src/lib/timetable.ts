@@ -333,6 +333,12 @@ export function expandClassesForDate(
   for (const schedule of schedules) {
     const course = courseMap.get(schedule.course_id);
     if (!course) continue;
+    const archivedVnDate = course.archived_at
+      ? getVnDateAndTimeFromIso(course.archived_at)?.date ?? null
+      : null;
+    if (archivedVnDate && targetDate >= archivedVnDate) {
+      continue;
+    }
 
     // 1. Incoming rescheduled session moved TO targetDate from another exception_date
     const incomingReschedule = exceptions.find(

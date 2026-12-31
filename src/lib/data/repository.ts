@@ -122,6 +122,7 @@ export interface CreateCourseInput {
   emoji?: string;
   instructor_name?: string | null;
   target_grade?: string | null;
+  archived_at?: string | null;
 }
 
 export interface UpdateCourseInput {
@@ -134,6 +135,7 @@ export interface UpdateCourseInput {
   emoji?: string;
   instructor_name?: string | null;
   target_grade?: string | null;
+  archived_at?: string | null;
 }
 
 export interface CreateChapterInput {
@@ -499,6 +501,10 @@ export interface StudyOSRepository {
   listCourses(semesterId?: string): Promise<CourseListItem[]>;
   createCourse(input: CreateCourseInput): Promise<Course>;
   updateCourse(id: string, patch: UpdateCourseInput): Promise<Course>;
+  setCourseArchived(
+    id: string,
+    archived: boolean
+  ): Promise<{ course: Course; completedMilestonesCount: number }>;
   deleteCourse(id: string): Promise<void>;
   getCourseHubData(courseId: string): Promise<CourseHubData | null>;
 
@@ -826,6 +832,7 @@ export const createCourseSchema = z.object({
   emoji: z.string().trim().min(1).max(16).optional(),
   instructor_name: z.string().trim().max(120).nullable().optional(),
   target_grade: z.string().trim().max(16).nullable().optional(),
+  archived_at: z.string().datetime().nullable().optional(),
 });
 
 export const updateCourseSchema = z.object({
@@ -838,6 +845,7 @@ export const updateCourseSchema = z.object({
   emoji: z.string().trim().min(1).max(16).optional(),
   instructor_name: z.string().trim().max(120).nullable().optional(),
   target_grade: z.string().trim().max(16).nullable().optional(),
+  archived_at: z.string().datetime().nullable().optional(),
 });
 
 export const createChapterSchema = z.object({
@@ -2187,6 +2195,8 @@ export function buildDashboardSummaryFromData(
   for (const c of input.courses) {
     courseMap.set(c.id, c);
   }
+  const isCourseArchived = (courseId: string) =>
+    Boolean(courseMap.get(courseId)?.archived_at);
 
   const chapterMap = new Map<string, Chapter>();
   for (const ch of input.chapters) {
@@ -2212,7 +2222,10 @@ export function buildDashboardSummaryFromData(
   const milestones = input.milestones ?? [];
 
   const overdueReviewCount = input.reviewSchedules.filter(
-    (r) => !r.is_mastered && r.next_review_date < todayDate
+    (r) =>
+      !r.is_mastered &&
+      !isCourseArchived(r.course_id) &&
+      r.next_review_date < todayDate
   ).length;
 
   const candidateReviewItems: DashboardReviewItem[] = input.reviewSchedules
@@ -2220,7 +2233,7 @@ export function buildDashboardSummaryFromData(
     .map((review) => {
       const chapter = chapterMap.get(review.chapter_id);
       const course = courseMap.get(review.course_id);
-      if (!chapter || !course) return null;
+      if (!chapter || !course || course.archived_at) return null;
       return {
         review,
         chapter,
@@ -2240,7 +2253,7 @@ export function buildDashboardSummaryFromData(
     .filter((m) => !m.is_done)
     .map((milestone) => {
       const course = courseMap.get(milestone.course_id);
-      if (!course) return null;
+      if (!course || course.archived_at) return null;
       const parsedDue = new Date(milestone.due_at);
       if (Number.isNaN(parsedDue.getTime())) return null;
       const milestoneVnDate = getVnDateString(0, parsedDue);
@@ -2264,7 +2277,9 @@ export function buildDashboardSummaryFromData(
     .sort((a, b) => a.milestone.due_at.localeCompare(b.milestone.due_at));
 
   const openClarifyItems = input.clarifyItems.filter(
-    (item) => item.status === "open" || item.status === "in_progress"
+    (item) =>
+      (item.status === "open" || item.status === "in_progress") &&
+      !isCourseArchived(item.course_id)
   );
 
   const recentClarifyItems = openClarifyItems
@@ -2354,7 +2369,7 @@ export function buildDashboardSummaryFromData(
   for (const [courseId, checklist] of existingTomorrowByCourse.entries()) {
     if (includedCourseIds.has(courseId)) continue;
     const course = courseMap.get(courseId);
-    if (course) {
+    if (course && !course.archived_at) {
       tomorrowPrepChecklists.push({ checklist, course });
     }
   }

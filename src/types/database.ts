@@ -274,6 +274,7 @@ export interface Course {
   emoji: string;
   instructor_name: string | null;
   target_grade: string | null;
+  archived_at?: string | null;
   created_at: string;
 }
 

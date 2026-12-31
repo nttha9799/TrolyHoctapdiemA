@@ -20,27 +20,17 @@ interface FlakeConfig {
 }
 
 const SNOWFLAKES: FlakeConfig[] = [
-  { left: "3%", size: 16, duration: 13, delay: -2, opacity: 0.78, driftX: 22, spinDeg: 360, variant: "crystal" },
-  { left: "8%", size: 11, duration: 18, delay: -11, opacity: 0.56, driftX: -16, spinDeg: -360, variant: "star" },
-  { left: "13%", size: 19, duration: 15, delay: -5, opacity: 0.72, driftX: 26, spinDeg: 360, variant: "crystal" },
-  { left: "18%", size: 12, duration: 20, delay: -14, opacity: 0.58, driftX: -20, spinDeg: -360, variant: "star" },
-  { left: "23%", size: 14, duration: 16, delay: -7, opacity: 0.64, driftX: 16, spinDeg: 360, variant: "star" },
-  { left: "29%", size: 18, duration: 14, delay: -1, opacity: 0.74, driftX: -24, spinDeg: -360, variant: "crystal" },
-  { left: "34%", size: 11, duration: 21, delay: -9, opacity: 0.52, driftX: 18, spinDeg: 360, variant: "star" },
-  { left: "40%", size: 15, duration: 17, delay: -15, opacity: 0.62, driftX: -15, spinDeg: -360, variant: "crystal" },
-  { left: "46%", size: 20, duration: 13.5, delay: -4, opacity: 0.76, driftX: 24, spinDeg: 360, variant: "crystal" },
-  { left: "51%", size: 12, duration: 19, delay: -12, opacity: 0.55, driftX: -18, spinDeg: -360, variant: "star" },
-  { left: "57%", size: 16, duration: 15.5, delay: -6, opacity: 0.7, driftX: 20, spinDeg: 360, variant: "crystal" },
-  { left: "62%", size: 10, duration: 22, delay: -17, opacity: 0.48, driftX: -14, spinDeg: -360, variant: "star" },
-  { left: "68%", size: 18, duration: 12.5, delay: -3, opacity: 0.74, driftX: 22, spinDeg: 360, variant: "crystal" },
-  { left: "73%", size: 13, duration: 18.5, delay: -8, opacity: 0.6, driftX: -19, spinDeg: -360, variant: "star" },
-  { left: "79%", size: 15, duration: 16.5, delay: -13, opacity: 0.66, driftX: 16, spinDeg: 360, variant: "crystal" },
-  { left: "84%", size: 11, duration: 19.5, delay: -10, opacity: 0.54, driftX: -18, spinDeg: -360, variant: "star" },
-  { left: "89%", size: 17, duration: 14.5, delay: -16, opacity: 0.72, driftX: 20, spinDeg: 360, variant: "crystal" },
-  { left: "94%", size: 12, duration: 20.5, delay: -18, opacity: 0.56, driftX: -15, spinDeg: -360, variant: "star" },
-  { left: "26%", size: 10, duration: 21.5, delay: -19, opacity: 0.46, driftX: 14, spinDeg: 360, variant: "star" },
-  { left: "76%", size: 11, duration: 19, delay: -15, opacity: 0.5, driftX: -14, spinDeg: -360, variant: "star" },
+  { left: "4%", size: 15, duration: 20, delay: -3, opacity: 0.46, driftX: 16, spinDeg: 360, variant: "crystal" },
+  { left: "11%", size: 11, duration: 26, delay: -14, opacity: 0.36, driftX: -12, spinDeg: -360, variant: "star" },
+  { left: "19%", size: 13, duration: 23, delay: -8, opacity: 0.4, driftX: 14, spinDeg: 360, variant: "crystal" },
+  { left: "34%", size: 11, duration: 28, delay: -19, opacity: 0.3, driftX: -10, spinDeg: -360, variant: "star" },
+  { left: "66%", size: 12, duration: 27, delay: -11, opacity: 0.32, driftX: 11, spinDeg: 360, variant: "star" },
+  { left: "81%", size: 14, duration: 22, delay: -5, opacity: 0.42, driftX: -15, spinDeg: -360, variant: "crystal" },
+  { left: "89%", size: 11, duration: 25, delay: -16, opacity: 0.38, driftX: 12, spinDeg: 360, variant: "star" },
+  { left: "95%", size: 16, duration: 19, delay: -9, opacity: 0.48, driftX: -14, spinDeg: -360, variant: "crystal" },
 ];
+
+export const NOEL_SNOWFLAKE_COUNT = SNOWFLAKES.length;
 
 function SnowflakeCrystalSvg({ variant }: { variant: "crystal" | "star" }) {
   if (variant === "star") {

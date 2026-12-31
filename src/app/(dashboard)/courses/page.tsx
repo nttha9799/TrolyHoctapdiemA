@@ -5,12 +5,16 @@ import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  Archive,
   CalendarCog,
+  ChevronDown,
+  ChevronRight,
   FileText,
   HelpCircle,
   MoreHorizontal,
   Pencil,
   Plus,
+  RotateCcw,
   Search,
   Sparkles,
   Trash2,
@@ -25,6 +29,7 @@ import {
   SemesterManagerModal,
   type SemesterInputValues,
 } from "@/components/academic/SemesterManagerModal";
+import { NoelStocking } from "@/components/shared/NoelDecorations";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -64,6 +69,7 @@ export default function CoursesPage() {
   const [semesterModalOpen, setSemesterModalOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Course | null>(null);
   const [openMenuCourseId, setOpenMenuCourseId] = useState<string | null>(null);
+  const [showArchivedSection, setShowArchivedSection] = useState(false);
 
   useEffect(() => {
     if (!openMenuCourseId) return;
@@ -130,9 +136,36 @@ export default function CoursesPage() {
   const invalidateAcademic = () => {
     queryClient.invalidateQueries({ queryKey: ["semesters"] });
     queryClient.invalidateQueries({ queryKey: ["courses"] });
+    queryClient.invalidateQueries({ queryKey: ["course-hub"] });
     queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] });
     queryClient.invalidateQueries({ queryKey: ["timetable"] });
+    queryClient.invalidateQueries({ queryKey: ["timer-courses"] });
+    queryClient.invalidateQueries({ queryKey: ["clarify-items"] });
   };
+
+  const archiveCourseMutation = useMutation({
+    mutationFn: async (vars: { course: Course; archived: boolean }) => {
+      const repo = await resolveClientRepository();
+      return repo.setCourseArchived(vars.course.id, vars.archived);
+    },
+    onSuccess: (result, vars) => {
+      invalidateAcademic();
+      if (vars.archived) {
+        const suffix =
+          result.completedMilestonesCount > 0
+            ? ` và tự động đánh dấu xong ${result.completedMilestonesCount} mốc thi.`
+            : ".";
+        toast.success(`Đã chuyển "${vars.course.name}" sang Đã kết thúc${suffix}`);
+      } else {
+        toast.success(`Đã khôi phục "${vars.course.name}" về đang học.`);
+      }
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Không thể cập nhật trạng thái môn học."
+      );
+    },
+  });
 
   const createSemesterMutation = useMutation({
     mutationFn: async (input: SemesterInputValues) => {
@@ -221,6 +254,197 @@ export default function CoursesPage() {
     });
   }, [courseItems, categoryFilter, searchQuery]);
 
+  const activeCourses = useMemo(
+    () => filteredCourses.filter(({ course }) => !course.archived_at),
+    [filteredCourses]
+  );
+
+  const archivedCourses = useMemo(
+    () => filteredCourses.filter(({ course }) => Boolean(course.archived_at)),
+    [filteredCourses]
+  );
+
+  const archivedSectionExpanded =
+    showArchivedSection || searchQuery.trim().length > 0;
+
+  const renderCourseCard = ({
+    course,
+    chapters,
+    openClarifyCount,
+    documentCount,
+  }: CourseListItem) => {
+    const token = getCourseColorToken(course.color_token);
+    const totalChapters = chapters.length;
+    const completedChapters = chapters.filter((ch) => ch.status === "completed").length;
+    const progressPct =
+      totalChapters > 0 ? Math.round((completedChapters / totalChapters) * 100) : 0;
+    const isArchived = Boolean(course.archived_at);
+    const menuOpen = openMenuCourseId === course.id;
+
+    return (
+      <article
+        key={course.id}
+        className={cn(
+          "group relative flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xs transition-all hover:border-primary/45 hover:shadow-md",
+          isArchived && "opacity-85 hover:opacity-100",
+          menuOpen && "z-20 border-primary/50"
+        )}
+      >
+        {/* Thin 4px Course Color Stripe */}
+        <div className={cn("h-1 w-full shrink-0", isArchived ? "bg-muted-foreground/45" : token.dot)} />
+
+        <div className="flex flex-1 flex-col justify-between gap-3.5 p-4 sm:p-5">
+          {/* Header Row: Icon + Name + Compact ⋯ Menu */}
+          <div className="flex items-start justify-between gap-2.5">
+            <Link
+              href={`/courses/${course.id}`}
+              className="flex min-w-0 flex-1 items-start gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span
+                className={cn(
+                  "flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border text-xl shadow-xs",
+                  token.bg,
+                  token.border
+                )}
+              >
+                {course.emoji || "📚"}
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <h2 className="truncate font-heading text-[17px] font-bold leading-snug text-foreground transition-colors group-hover:text-primary">
+                    {course.name}
+                  </h2>
+                  {isArchived && (
+                    <span className="shrink-0 rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                      Đã kết thúc
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 truncate text-xs font-medium text-muted-foreground">
+                  {COURSE_CATEGORY_LABELS[course.category]} · {course.credits} TC
+                </p>
+              </div>
+            </Link>
+
+            <div className="relative shrink-0" data-course-card-menu>
+              <button
+                type="button"
+                aria-label={`Tùy chọn môn ${course.name}`}
+                aria-expanded={menuOpen}
+                onClick={() =>
+                  setOpenMenuCourseId((prev) =>
+                    prev === course.id ? null : course.id
+                  )
+                }
+                className="inline-flex h-10 w-10 items-center justify-center rounded-[8px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-8 lg:w-8"
+              >
+                <MoreHorizontal className="h-4 w-4" />
+              </button>
+
+              {menuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 top-9 z-30 w-52 rounded-xl border border-border bg-popover p-1 text-xs shadow-lg"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenMenuCourseId(null);
+                      setEditingCourse(course);
+                      setCourseModalOpen(true);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-foreground hover:bg-muted"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    Sửa môn học
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={archiveCourseMutation.isPending}
+                    onClick={() => {
+                      setOpenMenuCourseId(null);
+                      archiveCourseMutation.mutate({
+                        course,
+                        archived: !isArchived,
+                      });
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-foreground hover:bg-muted disabled:opacity-50"
+                  >
+                    {isArchived ? (
+                      <>
+                        <RotateCcw className="h-3.5 w-3.5 text-primary" />
+                        Khôi phục về đang học
+                      </>
+                    ) : (
+                      <>
+                        <Archive className="h-3.5 w-3.5 text-primary" />
+                        Đánh dấu đã thi xong
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenMenuCourseId(null);
+                      setDeleteTarget(course);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-semibold text-destructive hover:bg-destructive/10"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Xóa môn học
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Card Body + Minimal Footer (clickable to open Course Detail) */}
+          <Link
+            href={`/courses/${course.id}`}
+            className="flex flex-1 flex-col justify-between gap-3.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <div className="space-y-2.5">
+              <p className="truncate text-xs text-muted-foreground">
+                GV: {course.instructor_name || "Chưa cập nhật"}
+              </p>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-muted-foreground">Tiến độ chương</span>
+                  <span className="font-sans font-semibold tabular-nums text-foreground">
+                    {completedChapters}/{totalChapters} ({progressPct}%)
+                  </span>
+                </div>
+                <Progress value={progressPct} className="h-1.5" />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 border-t border-border/70 pt-3 text-xs">
+              <span className="inline-flex items-center gap-1.5 text-muted-foreground tabular-nums">
+                <FileText className="h-3.5 w-3.5" />
+                {documentCount} tài liệu
+              </span>
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1.5 tabular-nums",
+                  !isArchived && openClarifyCount > 0
+                    ? "font-semibold text-amber-600 dark:text-amber-400"
+                    : "text-muted-foreground"
+                )}
+              >
+                <HelpCircle className="h-3.5 w-3.5" />
+                {openClarifyCount} thắc mắc
+              </span>
+            </div>
+          </Link>
+        </div>
+      </article>
+    );
+  };
+
   const openAddCourse = () => {
     if (!effectiveSemesterId) {
       toast.info("Hãy tạo ít nhất một học kỳ trước khi thêm môn học.");
@@ -234,8 +458,9 @@ export default function CoursesPage() {
   return (
     <div className="space-y-6">
       {/* Page Header & Semester Controls */}
-      <section className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+      <section className="relative overflow-hidden rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
+        <NoelStocking className="absolute right-2.5 top-2 hidden h-9 w-8 opacity-90 sm:block" />
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between sm:pr-8">
           <div className="space-y-1">
             <h1 className="font-heading text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
               Danh sách Môn học
@@ -391,146 +616,67 @@ export default function CoursesPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {filteredCourses.map(({ course, chapters, openClarifyCount, documentCount }) => {
-            const token = getCourseColorToken(course.color_token);
-            const totalChapters = chapters.length;
-            const completedChapters = chapters.filter((ch) => ch.status === "completed").length;
-            const progressPct =
-              totalChapters > 0 ? Math.round((completedChapters / totalChapters) * 100) : 0;
-
-            const menuOpen = openMenuCourseId === course.id;
-
-            return (
-              <article
-                key={course.id}
-                className={cn(
-                  "group relative flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xs transition-all hover:border-primary/45 hover:shadow-md",
-                  menuOpen && "z-20 border-primary/50"
-                )}
-              >
-                {/* Thin 4px Course Color Stripe */}
-                <div className={cn("h-1 w-full shrink-0", token.dot)} />
-
-                <div className="flex flex-1 flex-col justify-between gap-3.5 p-4 sm:p-5">
-                  {/* Header Row: Icon + Name + Compact ⋯ Menu */}
-                  <div className="flex items-start justify-between gap-2.5">
-                    <Link
-                      href={`/courses/${course.id}`}
-                      className="flex min-w-0 flex-1 items-start gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <span
-                        className={cn(
-                          "flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border text-xl shadow-xs",
-                          token.bg,
-                          token.border
-                        )}
-                      >
-                        {course.emoji || "📚"}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <h2 className="truncate font-heading text-[17px] font-bold leading-snug text-foreground transition-colors group-hover:text-primary">
-                          {course.name}
-                        </h2>
-                        <p className="mt-0.5 truncate text-xs font-medium text-muted-foreground">
-                          {COURSE_CATEGORY_LABELS[course.category]} · {course.credits} TC
-                        </p>
-                      </div>
-                    </Link>
-
-                    <div className="relative shrink-0" data-course-card-menu>
-                      <button
-                        type="button"
-                        aria-label={`Tùy chọn môn ${course.name}`}
-                        aria-expanded={menuOpen}
-                        onClick={() =>
-                          setOpenMenuCourseId((prev) =>
-                            prev === course.id ? null : course.id
-                          )
-                        }
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-[8px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-8 lg:w-8"
-                      >
-                        <MoreHorizontal className="h-4 w-4" />
-                      </button>
-
-                      {menuOpen && (
-                        <div
-                          role="menu"
-                          className="absolute right-0 top-9 z-30 w-40 rounded-xl border border-border bg-popover p-1 text-xs shadow-lg"
-                        >
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setOpenMenuCourseId(null);
-                              setEditingCourse(course);
-                              setCourseModalOpen(true);
-                            }}
-                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium text-foreground hover:bg-muted"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                            Sửa môn học
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setOpenMenuCourseId(null);
-                              setDeleteTarget(course);
-                            }}
-                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-semibold text-destructive hover:bg-destructive/10"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            Xóa môn học
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Card Body + Minimal Footer (clickable to open Course Detail) */}
-                  <Link
-                    href={`/courses/${course.id}`}
-                    className="flex flex-1 flex-col justify-between gap-3.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        <div className="space-y-6">
+          {activeCourses.length > 0 ? (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {activeCourses.map(renderCourseCard)}
+            </div>
+          ) : (
+            <Card>
+              <CardContent className="flex flex-col items-center justify-center gap-3 p-8 text-center">
+                <p className="font-heading text-base font-semibold text-foreground">
+                  Tất cả môn học trong học kỳ này đã kết thúc
+                </p>
+                <p className="max-w-md text-sm text-muted-foreground">
+                  Dữ liệu PDF, ghi chú, bảng vẽ và đề thi vẫn được giữ nguyên trong mục Đã kết thúc bên dưới.
+                </p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-[44px]"
+                    onClick={() => setShowArchivedSection(true)}
                   >
-                    <div className="space-y-2.5">
-                      <p className="truncate text-xs text-muted-foreground">
-                        GV: {course.instructor_name || "Chưa cập nhật"}
-                      </p>
-
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-muted-foreground">Tiến độ chương</span>
-                          <span className="font-sans font-semibold tabular-nums text-foreground">
-                            {completedChapters}/{totalChapters} ({progressPct}%)
-                          </span>
-                        </div>
-                        <Progress value={progressPct} className="h-1.5" />
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-3 border-t border-border/70 pt-3 text-xs">
-                      <span className="inline-flex items-center gap-1.5 text-muted-foreground tabular-nums">
-                        <FileText className="h-3.5 w-3.5" />
-                        {documentCount} tài liệu
-                      </span>
-                      <span
-                        className={cn(
-                          "inline-flex items-center gap-1.5 tabular-nums",
-                          openClarifyCount > 0
-                            ? "font-semibold text-amber-600 dark:text-amber-400"
-                            : "text-muted-foreground"
-                        )}
-                      >
-                        <HelpCircle className="h-3.5 w-3.5" />
-                        {openClarifyCount} thắc mắc
-                      </span>
-                    </div>
-                  </Link>
+                    Xem {archivedCourses.length} môn đã kết thúc
+                  </Button>
+                  <Button type="button" className="min-h-[44px]" onClick={openAddCourse}>
+                    <Plus className="h-4 w-4" />
+                    Thêm môn học mới
+                  </Button>
                 </div>
-              </article>
-            );
-          })}
+              </CardContent>
+            </Card>
+          )}
+
+          {archivedCourses.length > 0 && (
+            <section className="space-y-4">
+              <button
+                type="button"
+                aria-expanded={archivedSectionExpanded}
+                onClick={() => setShowArchivedSection((prev) => !prev)}
+                className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-2xl border border-border bg-muted/40 px-4 py-2.5 text-left transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span className="flex items-center gap-2 font-heading text-sm font-bold text-foreground">
+                  {archivedSectionExpanded ? (
+                    <ChevronDown className="h-4 w-4 text-primary" />
+                  ) : (
+                    <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                  )}
+                  <Archive className="h-4 w-4 text-muted-foreground" />
+                  Đã kết thúc ({archivedCourses.length})
+                </span>
+                <span className="text-xs font-medium text-muted-foreground">
+                  {archivedSectionExpanded ? "Thu gọn" : "Mở để tra cứu lại"}
+                </span>
+              </button>
+
+              {archivedSectionExpanded && (
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  {archivedCourses.map(renderCourseCard)}
+                </div>
+              )}
+            </section>
+          )}
         </div>
       )}
 

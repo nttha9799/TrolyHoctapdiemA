@@ -232,20 +232,21 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
         ]);
         if (!active) return;
 
+        const activeCourses = timetable.courses.filter((c) => !c.archived_at);
         setRepoMode(repo.mode);
         setUserSettings(settings);
-        setCourses(timetable.courses);
+        setCourses(activeCourses);
 
         const detected = findCurrentOrNextCourseForCapture(
           timetable.activeSemester,
           timetable.schedules,
           timetable.exceptions,
-          timetable.courses,
+          activeCourses,
           []
         );
 
         const initialCourseId =
-          detected?.courseId ?? timetable.courses[0]?.id ?? "";
+          detected?.courseId ?? activeCourses[0]?.id ?? "";
         setSelectedCourseId(initialCourseId);
         setAutoDetectedLabel(detected?.sessionLabel ?? null);
 

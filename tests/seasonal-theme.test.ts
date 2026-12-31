@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { shouldShowNoelSnowfall } from "@/components/shared/NoelSnowfall";
+import {
+  NOEL_SNOWFLAKE_COUNT,
+  shouldShowNoelSnowfall,
+} from "@/components/shared/NoelSnowfall";
 
 describe("seasonal Noel theme snowfall visibility", () => {
+  it("keeps snowfall subtle and light to avoid distraction", () => {
+    expect(NOEL_SNOWFLAKE_COUNT).toBe(8);
+    expect(NOEL_SNOWFLAKE_COUNT).toBeLessThanOrEqual(10);
+  });
+
   it("shows snowfall on normal study routes when Noel is enabled and motion is allowed", () => {
     expect(shouldShowNoelSnowfall("/", "noel", false)).toBe(true);
     expect(shouldShowNoelSnowfall("/timetable", "noel", false)).toBe(true);

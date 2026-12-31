@@ -202,6 +202,18 @@ export default function TimetablePage() {
     return map;
   }, [timetable?.courses]);
 
+  const activeCourses = useMemo(
+    () => (timetable?.courses ?? []).filter((c) => !c.archived_at),
+    [timetable?.courses]
+  );
+
+  const milestoneModalCourses = useMemo(() => {
+    if (!editingMilestone) return activeCourses;
+    const editingCourse = courseMap.get(editingMilestone.course_id);
+    if (!editingCourse || !editingCourse.archived_at) return activeCourses;
+    return [editingCourse, ...activeCourses];
+  }, [activeCourses, courseMap, editingMilestone]);
+
   const milestonesByDate = useMemo(() => {
     const map = new Map<string, TimetableMilestoneEntry[]>();
     for (const milestone of timetable?.milestones ?? []) {
@@ -508,7 +520,7 @@ export default function TimetablePage() {
       <ScheduleFormModal
         open={addScheduleOpen}
         onOpenChange={setAddScheduleOpen}
-        courses={timetable?.courses ?? []}
+        courses={activeCourses}
         defaultDayOfWeek={activeDayEntry?.dayOfWeek ?? 1}
         defaultSemesterEndDate={activeSemester?.end_date}
         onSubmit={async (values) => {
@@ -523,7 +535,7 @@ export default function TimetablePage() {
           setMilestoneModalOpen(open);
           if (!open) setEditingMilestone(null);
         }}
-        courses={timetable?.courses ?? []}
+        courses={milestoneModalCourses}
         defaultDate={activeDayEntry?.date ?? selectedDate}
         initialMilestone={editingMilestone}
         onSaved={invalidateTimetable}

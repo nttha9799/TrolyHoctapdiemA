@@ -281,7 +281,9 @@ export async function GET(request: Request) {
     const userChapters = chaptersByUser.get(userId) ?? [];
     const userDocs = documentsByUser.get(userId) ?? [];
     const userClarify = clarifyByUser.get(userId) ?? [];
-    const userDueReviews = dueReviewsByUser.get(userId) ?? [];
+    const userDueReviews = (dueReviewsByUser.get(userId) ?? []).filter(
+      (review) => !courseMap.get(review.course_id)?.archived_at
+    );
     const userMilestones = milestonesByUser.get(userId) ?? [];
     const userPrepChecklists = prepByUser.get(userId) ?? [];
     const existingPrepByCourse = new Map(

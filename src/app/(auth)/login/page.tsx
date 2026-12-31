@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useTheme } from "@/components/providers";
+import { NoelSantaHat, NoelSnowCap } from "@/components/shared/NoelDecorations";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -233,13 +234,16 @@ function LoginFormInner() {
       {/* Top Bar */}
       <div className="mx-auto flex w-full max-w-5xl items-center justify-between">
         <div className="flex items-center gap-2.5">
-          <img
-            src="/icons/icon-192.png"
-            alt="Logo THA"
-            width={40}
-            height={40}
-            className="h-10 w-10 shrink-0 rounded-xl object-cover shadow-sm"
-          />
+          <span className="relative shrink-0">
+            <img
+              src="/icons/icon-192.png"
+              alt="Logo THA"
+              width={40}
+              height={40}
+              className="h-10 w-10 shrink-0 rounded-xl object-cover shadow-sm"
+            />
+            <NoelSantaHat className="absolute -left-2 -top-3.5 h-7 w-8 -rotate-[18deg]" />
+          </span>
           <div>
             <p className="font-heading text-lg font-extrabold tracking-tight text-foreground">
               THA
@@ -316,8 +320,9 @@ function LoginFormInner() {
         </div>
 
         {/* Right Auth Card */}
-        <Card className="lg:col-span-6">
-          <CardHeader>
+        <Card className="relative overflow-hidden lg:col-span-6">
+          <NoelSnowCap className="absolute inset-x-0 top-0" />
+          <CardHeader className="pt-7">
             <CardTitle className="text-[20px]">Đăng nhập tài khoản cá nhân</CardTitle>
             <CardDescription className="text-[15px]">
               Đăng nhập để đồng bộ bài học trên mọi thiết bị và kết nối Google Drive.

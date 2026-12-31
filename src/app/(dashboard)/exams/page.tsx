@@ -31,6 +31,7 @@ import { toast } from "sonner";
 import { JsonDraftReviewer } from "@/components/ai/JsonDraftReviewer";
 import { ExamBuilderModal } from "@/components/exam/ExamBuilderModal";
 import { MarkdownLatex } from "@/components/shared/MarkdownLatex";
+import { NoelWreath } from "@/components/shared/NoelDecorations";
 import { VisualMathModal } from "@/components/shared/VisualMathModal";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -307,6 +308,7 @@ function ExamsPageInner() {
 
   const [activeTab, setActiveTab] = useState<ExamsTabKey>("guides");
   const [selectedCourseId, setSelectedCourseId] = useState<string>("");
+  const [showArchivedCourses, setShowArchivedCourses] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<
     | { kind: "guide"; item: StudyGuide }
     | { kind: "question"; item: Question }
@@ -455,6 +457,49 @@ function ExamsPageInner() {
     courses.forEach((c) => map.set(c.id, c));
     return map;
   }, [courses]);
+
+  const hasArchivedCourses = useMemo(
+    () => courses.some((c) => Boolean(c.archived_at)),
+    [courses]
+  );
+
+  // Auto-enable archived toggle when deep-linking directly to an archived course
+  useEffect(() => {
+    if (!selectedCourseId) return;
+    if (courseMap.get(selectedCourseId)?.archived_at) {
+      setShowArchivedCourses(true);
+    }
+  }, [courseMap, selectedCourseId]);
+
+  const visibleCourses = useMemo(
+    () => (showArchivedCourses ? courses : courses.filter((c) => !c.archived_at)),
+    [courses, showArchivedCourses]
+  );
+
+  const isVisibleCourse = useCallback(
+    (courseId: string) => {
+      if (showArchivedCourses || selectedCourseId) return true;
+      return !courseMap.get(courseId)?.archived_at;
+    },
+    [courseMap, selectedCourseId, showArchivedCourses]
+  );
+
+  const visibleStudyGuides = useMemo(
+    () => studyGuides.filter((g) => isVisibleCourse(g.course_id)),
+    [studyGuides, isVisibleCourse]
+  );
+  const visibleQuestions = useMemo(
+    () => questions.filter((q) => isVisibleCourse(q.course_id)),
+    [questions, isVisibleCourse]
+  );
+  const visibleMistakeQuestions = useMemo(
+    () => mistakeQuestions.filter((q) => isVisibleCourse(q.course_id)),
+    [mistakeQuestions, isVisibleCourse]
+  );
+  const visibleExamSessions = useMemo(
+    () => examSessions.filter((s) => isVisibleCourse(s.course_id)),
+    [examSessions, isVisibleCourse]
+  );
 
   const chapterMap = useMemo(() => {
     const map = new Map<string, Chapter>();
@@ -826,7 +871,8 @@ function ExamsPageInner() {
   return (
     <div className="space-y-6">
       {/* Top CTA Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="relative flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 shadow-sm lg:flex-row lg:items-center lg:justify-between sm:pr-14">
+        <NoelWreath className="absolute right-3 top-3 hidden h-9 w-9 opacity-90 sm:block" />
         <div className="space-y-1">
           <h1 className="font-heading text-[26px] font-extrabold tracking-tight text-foreground sm:text-[32px]">
             Phòng thi
@@ -878,24 +924,50 @@ function ExamsPageInner() {
                 }}
                 options={[
                   { value: "", label: "Tất cả môn học" },
-                  ...courses.map((c) => ({
+                  ...visibleCourses.map((c) => ({
                     value: c.id,
-                    label: `${c.emoji} ${c.name}`,
+                    label: c.archived_at
+                      ? `${c.emoji} ${c.name} (Đã kết thúc)`
+                      : `${c.emoji} ${c.name}`,
                   })),
                 ]}
               />
             </div>
+
+            {hasArchivedCourses && (
+              <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-xl border border-border bg-secondary/40 px-3 text-xs font-medium text-foreground">
+                <input
+                  type="checkbox"
+                  checked={showArchivedCourses}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setShowArchivedCourses(checked);
+                    if (
+                      !checked &&
+                      selectedCourseId &&
+                      courseMap.get(selectedCourseId)?.archived_at
+                    ) {
+                      setSelectedCourseId("");
+                      setFilterChapterId("");
+                      syncExamsUrl(activeTab, "");
+                    }
+                  }}
+                  className="h-4 w-4 rounded border-input accent-primary"
+                />
+                <span>Hiện môn đã kết thúc</span>
+              </label>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <Badge variant="outline" className="font-mono">
-              {studyGuides.length} đề cương
+              {visibleStudyGuides.length} đề cương
             </Badge>
             <Badge variant="outline" className="font-mono">
-              {questions.length} câu hỏi
+              {visibleQuestions.length} câu hỏi
             </Badge>
-            <Badge variant={mistakeQuestions.length > 0 ? "destructive" : "outline"} className="font-mono">
-              {mistakeQuestions.length} câu sai
+            <Badge variant={visibleMistakeQuestions.length > 0 ? "destructive" : "outline"} className="font-mono">
+              {visibleMistakeQuestions.length} câu sai
             </Badge>
           </div>
         </CardContent>
@@ -939,7 +1011,7 @@ function ExamsPageInner() {
           </TabsTrigger>
           <TabsTrigger value="mistakes" className="gap-1.5 whitespace-normal py-2.5 text-center leading-snug">
             <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span>Sổ tay Câu sai ({mistakeQuestions.length})</span>
+            <span>Sổ tay Câu sai ({visibleMistakeQuestions.length})</span>
           </TabsTrigger>
           <TabsTrigger value="history" className="gap-1.5 whitespace-normal py-2.5 text-center leading-snug">
             <History className="h-4 w-4 shrink-0" />
@@ -961,7 +1033,7 @@ function ExamsPageInner() {
               <div className="h-32 animate-pulse rounded-2xl bg-muted" />
               <div className="h-32 animate-pulse rounded-2xl bg-muted" />
             </div>
-          ) : studyGuides.length === 0 ? (
+          ) : visibleStudyGuides.length === 0 ? (
             <Card>
               <CardContent className="flex flex-col items-center justify-center gap-3 py-12 text-center">
                 <BookMarked className="h-10 w-10 text-muted-foreground" />
@@ -986,7 +1058,7 @@ function ExamsPageInner() {
             </Card>
           ) : (
             <div className="space-y-4">
-              {studyGuides.map((guide) => {
+              {visibleStudyGuides.map((guide) => {
                 const course = courseMap.get(guide.course_id) ?? null;
                 const chapter = guide.chapter_id
                   ? chapterMap.get(guide.chapter_id) ?? null
@@ -1255,7 +1327,7 @@ function ExamsPageInner() {
               <div className="h-40 animate-pulse rounded-2xl bg-muted" />
               <div className="h-40 animate-pulse rounded-2xl bg-muted" />
             </div>
-          ) : questions.length === 0 ? (
+          ) : visibleQuestions.length === 0 ? (
             <Card>
               <CardContent className="flex flex-col items-center justify-center gap-3 py-12 text-center">
                 <HelpCircle className="h-10 w-10 text-muted-foreground" />
@@ -1286,7 +1358,7 @@ function ExamsPageInner() {
             </Card>
           ) : (
             <div className="space-y-4">
-              {questions.map((q) => (
+              {visibleQuestions.map((q) => (
                 <QuestionCard
                   key={q.id}
                   question={q}
@@ -1317,16 +1389,16 @@ function ExamsPageInner() {
             </div>
             <Button
               type="button"
-              disabled={mistakeQuestions.length === 0}
+              disabled={visibleMistakeQuestions.length === 0}
               onClick={() => openExamLauncher(true)}
               className="min-h-[44px] shrink-0"
             >
               <Play className="h-4 w-4" />
-              Luyện lại {mistakeQuestions.length} câu sai ngay
+              Luyện lại {visibleMistakeQuestions.length} câu sai ngay
             </Button>
           </div>
 
-          {mistakeQuestions.length === 0 ? (
+          {visibleMistakeQuestions.length === 0 ? (
             <Card>
               <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
                 <CheckCircle2 className="h-10 w-10 text-emerald-500" />
@@ -1341,7 +1413,7 @@ function ExamsPageInner() {
             </Card>
           ) : (
             <div className="space-y-4">
-              {mistakeQuestions.map((q) => (
+              {visibleMistakeQuestions.map((q) => (
                 <QuestionCard
                   key={q.id}
                   question={q}
@@ -1360,7 +1432,7 @@ function ExamsPageInner() {
 
         {/* TAB 4: EXAM HISTORY */}
         <TabsContent value="history" className="space-y-4">
-          {examSessions.length === 0 ? (
+          {visibleExamSessions.length === 0 ? (
             <Card>
               <CardContent className="flex flex-col items-center justify-center gap-3 py-12 text-center">
                 <History className="h-10 w-10 text-muted-foreground" />
@@ -1377,7 +1449,7 @@ function ExamsPageInner() {
             </Card>
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {examSessions.map((session) => {
+              {visibleExamSessions.map((session) => {
                 const course = courseMap.get(session.course_id) ?? null;
                 const colorToken = course ? getCourseColorToken(course.color_token) : null;
                 const scoreText =
@@ -2082,7 +2154,7 @@ function ExamsPageInner() {
         onOpenChange={setExamBuilderOpen}
         defaultCourseId={selectedCourseId || undefined}
         defaultMistakesOnly={examBuilderPresetMistakes}
-        courses={courses}
+        courses={visibleCourses}
         chaptersByCourse={chaptersByCourse}
       />
 

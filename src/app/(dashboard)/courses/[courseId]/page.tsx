@@ -6,6 +6,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  Archive,
   ArrowDown,
   ArrowLeft,
   ArrowUp,
@@ -25,6 +26,7 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  RotateCcw,
   Sparkles,
   Trash2,
 } from "lucide-react";
@@ -209,9 +211,35 @@ function CourseHubPageInner() {
     queryClient.invalidateQueries({ queryKey: ["courses"] });
     queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] });
     queryClient.invalidateQueries({ queryKey: ["timetable"] });
+    queryClient.invalidateQueries({ queryKey: ["timer-courses"] });
+    queryClient.invalidateQueries({ queryKey: ["clarify-items"] });
     queryClient.invalidateQueries({ queryKey: ["tomorrow-prep-checklists"] });
     queryClient.invalidateQueries({ queryKey: ["openClarifyCount"] });
   };
+
+  const archiveCourseMutation = useMutation({
+    mutationFn: async (archived: boolean) => {
+      const repo = await resolveClientRepository();
+      return repo.setCourseArchived(courseId, archived);
+    },
+    onSuccess: (result, archived) => {
+      invalidateHub();
+      if (archived) {
+        const suffix =
+          result.completedMilestonesCount > 0
+            ? ` và tự động đánh dấu xong ${result.completedMilestonesCount} mốc thi.`
+            : ".";
+        toast.success(`Đã đánh dấu môn học đã kết thúc${suffix}`);
+      } else {
+        toast.success("Đã khôi phục môn học về đang học.");
+      }
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Không thể cập nhật trạng thái môn học."
+      );
+    },
+  });
 
   const updateCourseMutation = useMutation({
     mutationFn: async (values: CourseFormValues) => {
@@ -523,6 +551,12 @@ function CourseHubPageInner() {
                       {semester.name}
                     </span>
                   )}
+                  {course.archived_at && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2.5 py-0.5 text-[12px] font-semibold text-muted-foreground">
+                      <Archive className="h-3 w-3" />
+                      Đã kết thúc
+                    </span>
+                  )}
                 </div>
 
                 <h1 className="font-heading text-[26px] font-extrabold tracking-tight text-foreground sm:text-[32px]">
@@ -564,8 +598,46 @@ function CourseHubPageInner() {
                 <Pencil className="h-4 w-4" />
                 Sửa
               </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-[44px]"
+                disabled={archiveCourseMutation.isPending}
+                onClick={() => archiveCourseMutation.mutate(!course.archived_at)}
+              >
+                {course.archived_at ? (
+                  <>
+                    <RotateCcw className="h-4 w-4 text-primary" />
+                    Khôi phục
+                  </>
+                ) : (
+                  <>
+                    <Archive className="h-4 w-4 text-primary" />
+                    Đã thi xong
+                  </>
+                )}
+              </Button>
             </div>
           </div>
+
+          {course.archived_at && (
+            <div className="mt-4 ml-2 flex flex-col gap-2 rounded-xl border border-border bg-muted/45 px-3.5 py-2.5 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:text-sm">
+              <span>
+                Môn đã kết thúc — tài liệu, ghi chú, bảng vẽ và đề thi vẫn giữ nguyên để tra cứu. App đã dừng nhắc ôn và lịch học tương lai.
+              </span>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={archiveCourseMutation.isPending}
+                onClick={() => archiveCourseMutation.mutate(false)}
+                className="shrink-0"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Khôi phục về đang học
+              </Button>
+            </div>
+          )}
         </section>
       </div>
 

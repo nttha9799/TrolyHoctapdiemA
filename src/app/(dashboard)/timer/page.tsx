@@ -21,6 +21,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { NoelMiniTree } from "@/components/shared/NoelDecorations";
 import { formatMmSs } from "@/components/timer/MiniTimerBar";
 import { useStudyTimer } from "@/components/timer/StudyTimerContext";
 import { Badge } from "@/components/ui/badge";
@@ -136,16 +137,21 @@ export default function StudyTimerPage() {
     return () => window.removeEventListener("tha:study-stats-updated", refreshStats);
   }, [refreshStats]);
 
-  // Auto-select first course if unset
+  const activeCourses = useMemo(
+    () => courses.filter((c) => !c.archived_at),
+    [courses]
+  );
+
+  // Auto-select first active course if unset
   useEffect(() => {
-    if (courses.length === 0) return;
-    if (!state.courseId || !courses.some((c) => c.id === state.courseId)) {
-      setCourse(courses[0].id, courses[0].name);
+    if (activeCourses.length === 0) return;
+    if (!state.courseId || !activeCourses.some((c) => c.id === state.courseId)) {
+      setCourse(activeCourses[0].id, activeCourses[0].name);
     }
-    if (!goalCourseId || !courses.some((c) => c.id === goalCourseId)) {
-      setGoalCourseId(courses[0].id);
+    if (!goalCourseId || !activeCourses.some((c) => c.id === goalCourseId)) {
+      setGoalCourseId(activeCourses[0].id);
     }
-  }, [courses, state.courseId, goalCourseId, setCourse]);
+  }, [activeCourses, state.courseId, goalCourseId, setCourse]);
 
   const courseMap = useMemo(
     () => new Map(courses.map((c) => [c.id, c])),
@@ -424,7 +430,8 @@ export default function StudyTimerPage() {
       {activeTab === "clock" && (
         <div className="grid grid-cols-1 gap-5 md:grid-cols-12">
           {/* Clock Card */}
-          <Card className="md:col-span-7">
+          <Card className="relative overflow-hidden md:col-span-7">
+            <NoelMiniTree className="absolute right-3 top-3 hidden h-9 w-8 opacity-90 sm:block" />
             <CardContent className="flex flex-col items-center gap-6 p-6">
               {/* Mode Selector */}
               <div className="inline-flex flex-wrap justify-center gap-1.5 rounded-2xl bg-secondary/75 p-1">
@@ -630,9 +637,9 @@ export default function StudyTimerPage() {
                 </div>
                 {coursesLoading ? (
                   <Skeleton className="h-11 w-full rounded-xl" />
-                ) : courses.length === 0 ? (
+                ) : activeCourses.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">
-                    Bạn chưa có môn học nào. Hãy tạo ít nhất 1 môn trong mục Học liệu.
+                    Bạn chưa có môn học đang mở nào. Hãy tạo ít nhất 1 môn trong mục Học liệu.
                   </p>
                 ) : (
                   <Select
@@ -643,7 +650,7 @@ export default function StudyTimerPage() {
                       const found = courseMap.get(nextId);
                       setCourse(nextId, found?.name ?? "");
                     }}
-                    options={courses.map((c) => ({
+                    options={activeCourses.map((c) => ({
                       value: c.id,
                       label: `${c.emoji} ${c.name}`,
                     }))}
@@ -821,7 +828,7 @@ export default function StudyTimerPage() {
                     id="goal-course"
                     value={goalCourseId}
                     onValueChange={setGoalCourseId}
-                    options={courses.map((c) => ({
+                    options={activeCourses.map((c) => ({
                       value: c.id,
                       label: `${c.emoji} ${c.name}`,
                     }))}
@@ -865,7 +872,7 @@ export default function StudyTimerPage() {
                   <span>Lặp lại mục tiêu này hàng ngày</span>
                 </label>
 
-                <Button type="submit" disabled={savingGoal || courses.length === 0} className="w-full">
+                <Button type="submit" disabled={savingGoal || activeCourses.length === 0} className="w-full">
                   <Plus className="h-4 w-4" />
                   Lưu mục tiêu
                 </Button>

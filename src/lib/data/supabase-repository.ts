@@ -834,6 +834,7 @@ export class SupabaseRepository implements StudyOSRepository {
       updatePayload.instructor_name = parsed.instructor_name;
     }
     if (parsed.target_grade !== undefined) updatePayload.target_grade = parsed.target_grade;
+    if (parsed.archived_at !== undefined) updatePayload.archived_at = parsed.archived_at;
 
     const { data, error } = await supabase
       .from("courses")
@@ -848,6 +849,52 @@ export class SupabaseRepository implements StudyOSRepository {
     }
 
     return data as Course;
+  }
+
+  async setCourseArchived(
+    id: string,
+    archived: boolean
+  ): Promise<{ course: Course; completedMilestonesCount: number }> {
+    const supabase = this.getClient();
+    const user = await this.requireUser();
+    const archivedAt = archived ? new Date().toISOString() : null;
+
+    const { data, error } = await supabase
+      .from("courses")
+      .update({ archived_at: archivedAt })
+      .eq("id", id)
+      .eq("user_id", user.id)
+      .select("*")
+      .single();
+
+    if (error) {
+      if (error.message?.toLowerCase().includes("archived_at")) {
+        throw new Error(
+          "Cơ sở dữ liệu chưa có cột archived_at. Hãy chạy migration supabase/migrations/0014_add_course_archived_at.sql trong Supabase SQL Editor."
+        );
+      }
+      throw new Error(`Failed to update course archive state: ${error.message}`);
+    }
+
+    let completedMilestonesCount = 0;
+    if (archived) {
+      const { data: updatedMilestones, error: msErr } = await supabase
+        .from("course_milestones")
+        .update({ is_done: true })
+        .eq("course_id", id)
+        .eq("user_id", user.id)
+        .eq("is_done", false)
+        .select("id");
+
+      if (!msErr && Array.isArray(updatedMilestones)) {
+        completedMilestonesCount = updatedMilestones.length;
+      }
+    }
+
+    return {
+      course: data as Course,
+      completedMilestonesCount,
+    };
   }
 
   async deleteCourse(id: string): Promise<void> {

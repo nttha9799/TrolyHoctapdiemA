@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useMascot } from "@/components/mascot/MascotContext";
 import { usePreferences } from "@/components/providers";
+import { NoelSantaHat } from "@/components/shared/NoelDecorations";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -145,6 +146,7 @@ export function MascotBentoCard({
                 getAnimationClass(stageMeta.idleAnimation, reduceMotion)
               )}
             />
+            <NoelSantaHat className="absolute -left-2.5 -top-3 h-7 w-8 -rotate-[20deg]" />
           </button>
 
           <div className="min-w-0 flex-1 space-y-1.5">
@@ -293,6 +295,7 @@ export function MascotBentoCard({
               getAnimationClass(stageMeta.idleAnimation, reduceMotion)
             )}
           />
+          <NoelSantaHat className="absolute -left-3 -top-4 h-10 w-11 -rotate-[20deg] sm:-left-3.5 sm:-top-4 sm:h-11 sm:w-12" />
         </button>
 
         {/* Right Column: Header + Full Quote + Compact Short XP Bar */}

@@ -319,12 +319,14 @@ export function buildUpcomingMilestoneReminderCandidates(params: {
 
   for (const milestone of milestones) {
     if (milestone.is_done) continue;
+    const course = courseMap.get(milestone.course_id);
+    if (course?.archived_at) continue;
     const eventStart = new Date(milestone.due_at);
     const eventStartMs = eventStart.getTime();
     if (Number.isNaN(eventStartMs) || nowMs >= eventStartMs) continue;
 
     const vnTime = getCurrentVnTimeInfo(eventStart);
-    const courseName = courseMap.get(milestone.course_id)?.name ?? "Môn học";
+    const courseName = course?.name ?? "Môn học";
     const typeLabel = MILESTONE_TYPE_BADGE[milestone.milestone_type] ?? "Lịch thi";
     const locationSuffix = milestone.location?.trim()
       ? ` · ${milestone.location.trim()}`
